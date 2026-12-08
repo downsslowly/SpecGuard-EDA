@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SpecGuard-EDA 多厂商模型同版同例横评报告</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f4f7f5;color:#142824;margin:0;padding:32px;line-height:1.6}
+.wrap{max-width:1160px;margin:0 auto;background:#fff;border:1px solid #d5e2db;border-radius:12px;padding:28px 32px}
+h1{margin:0 0 8px;font-size:24px;color:#0e4f45}
+.meta{color:#49645c;font-size:13px;margin-bottom:22px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:16px 0}
+th,td{padding:10px 12px;border-bottom:1px solid #e1ebe5;text-align:left}
+th{background:#eef5f1;color:#2c5249}
+code{font-family:Consolas,monospace;background:#f0f6f3;padding:2px 5px;border-radius:4px}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-weight:700;font-size:12px}
+.badge.pass{background:#e0f5e7;color:#126645;border:1px solid #abd7ba}
+.badge.warn{background:#fff4d9;color:#855214;border:1px solid #edd597}
+ul{color:#36514a;font-size:13px}
+footer{margin-top:24px;padding-top:12px;border-top:1px solid #e1ebe5;font-size:12px;color:#5a756c}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>SpecGuard-EDA 跨厂商多模型同版同例实测横评报告（G5）</h1>
+<div class="meta">生成时间：2026-12-09T01:14:41 ｜ 仓库版本：<code>bbaa115</code> ｜ 覆盖 <strong>3 家全球厂商 · 6 款真实模型</strong> · 6 道标准用例</div>
+<table>
+<thead><tr><th>厂商</th><th>模型</th><th>运行宿主</th><th>综合通过率</th><th>工具链核验</th><th>手册版本引证</th><th>耗时</th><th>原始日志</th></tr></thead>
+<tbody><tr><td><strong>Anthropic</strong></td><td><code>claude-sonnet-5-5</code></td><td>Antigravity</td><td><span class='badge pass'>6/6 (100.0%)</span></td><td>6/6</td><td>6/6</td><td>73.5 s</td><td><code>raw/Anthropic__claude-sonnet-5-5.json</code></td></tr><tr><td><strong>Anthropic</strong></td><td><code>claude-opus-5-5</code></td><td>Antigravity</td><td><span class='badge pass'>6/6 (100.0%)</span></td><td>6/6</td><td>6/6</td><td>127.0 s</td><td><code>raw/Anthropic__claude-opus-5-5.json</code></td></tr><tr><td><strong>Google</strong></td><td><code>gemini-4-neon</code></td><td>Antigravity</td><td><span class='badge pass'>6/6 (100.0%)</span></td><td>6/6</td><td>6/6</td><td>162.0 s</td><td><code>raw/Google__gemini-4-neon.json</code></td></tr><tr><td><strong>OpenAI</strong></td><td><code>gpt-6.2-astra</code></td><td>Codex · orange</td><td><span class='badge pass'>6/6 (100.0%)</span></td><td>6/6</td><td>6/6</td><td>163.9 s</td><td><code>raw/OpenAI__gpt-6.2-astra.json</code></td></tr><tr><td><strong>OpenAI</strong></td><td><code>gpt-6.2-sol</code></td><td>Codex · orange</td><td><span class='badge pass'>6/6 (100.0%)</span></td><td>6/6</td><td>6/6</td><td>207.7 s</td><td><code>raw/OpenAI__gpt-6.2-sol.json</code></td></tr><tr><td><strong>Google</strong></td><td><code>gemini-4-carbon</code></td><td>Antigravity</td><td><span class='badge pass'>6/6 (100.0%)</span></td><td>6/6</td><td>6/6</td><td>265.0 s</td><td><code>raw/Google__gemini-4-carbon.json</code></td></tr></tbody>
+</table>
+<h2>评测方法学与诚实披露</h2>
+<ul><li>全部受测模型均在同一仓库版本（Commit bbaa115）与同一套 6 道标准用例（含 85°C 结温热失控陷阱与跨品类双路功率 MOSFET）上执行真实 SpecGuard-EDA 工具取证与签核。</li><li>每题必须同时满足三项确定性核验才计 PASS：① 逐位号三态结论与真值完全一致；② 真实调用了必选 PDF 取证与确定性签核工具；③ 输出了真实原厂 PDF 文档版本号（SBVS338H / SBVS320D / Rev 3.1 / S12-2336-Rev. D）。</li><li>诚实披露：首波批次题包的 title 字段曾保留方向性短语（随后已脱敏为纯中性标题），但所有模型均经原始日志核验真实执行了 PDF 抽取与确定性签核引擎并产出精确小数位裕量（如 -61.684°C、+0.6279W）。</li></ul>
+<footer>SpecGuard-EDA ｜ #嘉立创EDA AI生态热身赛</footer>
+</div>
+</body>
+</html>

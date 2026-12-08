@@ -1,6 +1,8 @@
 # SpecGuard-EDA：板级替代料适配审查与事务级 ECO 复验 Agent
 
-> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道自选参赛作品
+[![SpecGuard-EDA CI](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml/badge.svg)](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml)
+
+> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道自选参赛作品 ｜ 公开仓库：[downsslowly/SpecGuard-EDA](https://github.com/downsslowly/SpecGuard-EDA)
 
 **SpecGuard-EDA** 是面向使用 **嘉立创EDA专业版（`.eprj3`）** 的硬件工程师打造的**板级替代料适配审查与事务级 ECO 复验 Agent**。
 
@@ -83,6 +85,19 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | **Q1** | `12V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `+8.00V`，ID `+1.40A`，Vth `+2.45V`，PD `+0.6279W` | **PASS** | 沙箱副本精准替换 `Q1`，BOM 拆分为 `1+1`，布线指纹 `08ab2631ffe3` 零旁改，7/7 断言 PASS |
 | **Q2** | `24V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `20 - 24 = -4.00 V` | **REJECT** | 拦截并保留 `Q2` 原件 `AO3400A` |
+
+### 案例 C：全球多厂商大模型同版同例实测横评（Commit `bbaa115` · 6 道标准用例，完整报告见 [`benchmark_matrix.md`](reports/benchmark_live/benchmark_matrix.md)）
+
+全部模型均在同一仓库版本与同一套 6 道用例（LDO PASS / 6.0V 绝对最大值陷阱拦截 / 双位号拆 BOM / 缺证拒猜 / 85°C 结温热失控 / 双路 MOSFET）上真实调用 `SpecGuardToolSession` 抽取原厂 PDF 并由 [`scripts/grade_live_benchmark.py`](scripts/grade_live_benchmark.py) 确定性核验（结论 + 必选工具链 + 原厂手册版本引证）：
+
+| 厂商 (Vendor) | 模型 (Model) | 运行宿主 | 通过率 | 工具链 / 手册版本核验 | 端到端耗时 | 原始日志 |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **Anthropic** | `claude-sonnet-5-5` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `73.5 s` | [`JSON`](reports/benchmark_live/raw/Anthropic__claude-sonnet-5-5.json) |
+| **Anthropic** | `claude-opus-5-5` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `127.0 s` | [`JSON`](reports/benchmark_live/raw/Anthropic__claude-opus-5-5.json) |
+| **Google** | `gemini-4-neon` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `162.0 s` | [`JSON`](reports/benchmark_live/raw/Google__gemini-4-neon.json) |
+| **OpenAI** | `gpt-6.2-astra` | Codex · orange | **6/6 (100%)** | 6/6 · 6/6 | `163.9 s` | [`JSON`](reports/benchmark_live/raw/OpenAI__gpt-6.2-astra.json) |
+| **OpenAI** | `gpt-6.2-sol` | Codex · orange | **6/6 (100%)** | 6/6 · 6/6 | `207.7 s` | [`JSON`](reports/benchmark_live/raw/OpenAI__gpt-6.2-sol.json) |
+| **Google** | `gemini-4-carbon` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `265.0 s` | [`JSON`](reports/benchmark_live/raw/Google__gemini-4-carbon.json) |
 
 ---
 

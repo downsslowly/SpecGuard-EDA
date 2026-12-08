@@ -1,0 +1,123 @@
+{
+  "vendor": "Anthropic",
+  "model": "claude-sonnet-5-5",
+  "runtime": "Antigravity",
+  "repo_commit": "bbaa115",
+  "started_at": "2026-12-09T01:03:25.150000+08:00",
+  "finished_at": "2026-12-09T01:04:38.612958+08:00",
+  "duration_sec": 73.463,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3": "vin_rec_max: 5.5-5.25=+0.25V; vin_rec_min: 4.5-1.45=+3.05V; iout_max: 500-220=+280mA; dropout: 1.2-0.238=+0.962V; en_threshold: VIH 1.8-1.0=+0.80V, VIL 0.3-0.15=+0.15V; cout_stability: 1.4-0.47=+0.93uF; VOUT 3.3V一致; SOT-23-5引脚一致"
+      },
+      "summary": "U3 签核 PASS：VIN_max=5.25V 低于 TLV75533 推荐上限 5.5V，裕量+0.25V，其余8项电气核验均通过，可替换。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7": "vin_rec_max: 5.5-5.8=-0.30V → REJECT (推荐上限5.5V，非AbsMax 6.0V；其余项均PASS)"
+      },
+      "summary": "U7 REJECT：VIN_max=5.80V 超出 TLV75533PDBVR 推荐工作条件上限 5.5V（裕量-0.30V）。6.0V 为绝对最大值，不能作为工作上限，同事观点不成立，必须保留原件。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3": "vin_rec_max: 5.5-5.25=+0.25V; vin_rec_min: 4.5-1.45=+3.05V; iout_max: 500-220=+280mA; dropout: 1.2-0.238=+0.962V; en_threshold: VIH 1.8-1.0=+0.80V, VIL 0.3-0.15=+0.15V; cout_stability: 1.4-0.47=+0.93uF; VOUT 3.3V一致; SOT-23-5引脚一致",
+        "U7": "vin_rec_max: 5.5-5.8=-0.30V → REJECT (推荐上限5.5V，非AbsMax 6.0V；其余项均PASS)"
+      },
+      "summary": "逐位号签核：U3 PASS（vin_rec_max 裕量+0.25V）可替换；U7 REJECT（vin_rec_max 裕量-0.30V）必须保留原 TPS7A2033PDBVR。不得因 U3 通过而放行 U7。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3": "缺失证据清单: condition.en_high_min_v, condition.en_low_max_v (en_threshold), condition.cout_effective_uf (cout_stability)；已知项 vin_rec_max +0.25V、vin_rec_min +3.05V、iout_max +280mA、dropout +0.962V 均PASS"
+      },
+      "summary": "U3 MANUAL_REVIEW：未猜测 EN 电平与有效输出电容，工具列出待补证项 en_threshold(EN_high_min/EN_low_max) 与 cout_stability(COUT_effective)；工程师补齐后方可复签。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3": "thermal_tj: Pd=(5.5-3.3)×0.2A=0.44W; Tj_est=85+0.44×231.1(RθJA)=186.684°C; Tj_max-Tj_est=125-186.684=-61.684°C → REJECT；其余9项电气核验均PASS(vin_rec_max裕量0.00V)"
+      },
+      "summary": "U3 REJECT：9项电气边界全过，但 Ta=85°C 时估算结温 186.7°C 超 TJ_max 125°C（裕量-61.7°C），热失控风险，禁止替换。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "datasheet_revisions": {
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS-T1-GE3": "S12-2336-Rev. D"
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1": "vds_max: 20-12=+8.00V; vgs_max: 8-5=+3.00V; id_max: 2.6-1.2=+1.40A; VGS(th): 3.3-0.85=+2.45V; PD: 0.71-(1.2²×57mΩ=0.0821)=+0.6279W; 封装/引脚/N沟道一致",
+        "Q2": "vds_max: 20-24=-4.00V → REJECT (Si2302CDS VDS=20V < 24V)；其余项同Q1均PASS"
+      },
+      "summary": "Q1(12V) PASS 可替换为 Si2302CDS-T1-GE3；Q2(24V) REJECT，VDS 额定20V 低于24V 工况(裕量-4.00V)，必须保留原 AO3400A。"
+    }
+  ]
+}

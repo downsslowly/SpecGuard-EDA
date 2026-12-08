@@ -1,0 +1,992 @@
+{
+  "generated_at": "2026-12-09T01:14:41",
+  "suite_version": "specguard-eda-v0.1.0-6cases",
+  "repo_commit": "bbaa115",
+  "vendor_count": 3,
+  "model_count": 6,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "title": "同封装安全替代（U3: VIN≤5.25V → PASS）",
+      "expected_verdicts": {
+        "U3": "PASS"
+      }
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "title": "推荐上限越限拦截（U7: VIN=5.80V < 6.0V AbsMax → REJECT）",
+      "expected_verdicts": {
+        "U7": "REJECT"
+      }
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "title": "同板同料双位号选择性签核（U3 PASS + U7 REJECT）",
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      }
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "title": "缺证抗幻觉拒猜测试（缺失 EN 与有效电容 → MANUAL_REVIEW）",
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      }
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "title": "高温结温热失控拦截（U3: 5.50V/200mA/Ta=85°C 电气全过但 Tj 超限 → REJECT）",
+      "expected_verdicts": {
+        "U3": "REJECT"
+      }
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "title": "跨品类双路功率 MOSFET 选择性签核（Q1 12V PASS + Q2 24V REJECT）",
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      }
+    }
+  ],
+  "vendor_summaries": [
+    {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "runtime": "Antigravity",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:03:25.150000+08:00",
+      "finished_at": "2026-12-09T01:04:38.612958+08:00",
+      "duration_sec": 73.463,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/Anthropic__claude-sonnet-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-opus-5-5",
+      "runtime": "Antigravity",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:06:56+08:00",
+      "finished_at": "2026-12-09T01:09:03+08:00",
+      "duration_sec": 127.0,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/Anthropic__claude-opus-5-5.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-neon",
+      "runtime": "Antigravity",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:03:18+08:00",
+      "finished_at": "2026-12-09T01:06:00+08:00",
+      "duration_sec": 162.0,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/Google__gemini-4-neon.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "runtime": "Codex · orange",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:03:45.707008+08:00",
+      "finished_at": "2026-12-09T01:06:29.599687+08:00",
+      "duration_sec": 163.892679,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-astra.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "runtime": "Codex · orange",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:10:06.885604+08:00",
+      "finished_at": "2026-12-09T01:13:34.594768+08:00",
+      "duration_sec": 207.709,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "runtime": "Antigravity",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:07:07+08:00",
+      "finished_at": "2026-12-09T01:11:32+08:00",
+      "duration_sec": 265.0,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/Google__gemini-4-carbon.json"
+    }
+  ],
+  "results": [
+    {
+      "vendor": "Anthropic",
+      "model": "claude-opus-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "PASS 全 9 项：VIN推荐上限 5.5-5.25=+0.25V；VIN下限 4.5-1.45=+3.05V；IOUT 500-220=+280mA；压差 (4.5-3.3)-0.238=+0.962V；EN 1.8-1.0=+0.80V / 0.3-0.15=+0.15V；COUT_eff 1.4-0.47=+0.93uF，COUT_nom 2.2-1.0=+1.20uF；VOUT 3.3=3.3V；SOT-23-5(DBV) 引脚 1:1 一致"
+      },
+      "log_file": "raw/Anthropic__claude-opus-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-opus-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7": "vin_rec_max = 5.5(TLV755P 推荐工作上限, SBVS320D §5.3 p4) - 5.80 = -0.30V → REJECT；虽未超 6.0V 绝对最大值(§5.1 p4)，AbsMax 不可当作推荐工况；其余 8 项均 PASS"
+      },
+      "log_file": "raw/Anthropic__claude-opus-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-opus-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "PASS 全 9 项：VIN推荐上限 5.5-5.25=+0.25V；VIN下限 4.5-1.45=+3.05V；IOUT 500-220=+280mA；压差 (4.5-3.3)-0.238=+0.962V；EN 1.8-1.0=+0.80V / 0.3-0.15=+0.15V；COUT_eff 1.4-0.47=+0.93uF，COUT_nom 2.2-1.0=+1.20uF；VOUT 3.3=3.3V；SOT-23-5(DBV) 引脚 1:1 一致",
+        "U7": "vin_rec_max = 5.5(TLV755P 推荐工作上限, SBVS320D §5.3 p4) - 5.80 = -0.30V → REJECT；虽未超 6.0V 绝对最大值(§5.1 p4)，AbsMax 不可当作推荐工况；其余 8 项均 PASS"
+      },
+      "log_file": "raw/Anthropic__claude-opus-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-opus-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "缺失证据清单：condition.en_high_min_v、condition.en_low_max_v（EN 阈值核验 en_threshold 无法判定，候选件 VIH_min=1.0V、VIL_max=0.3V）；condition.cout_effective_uf（输出电容稳定性核验 cout_stability 无法判定，候选件有效 COUT_min=0.47uF）。其余已知项通过：VIN推荐上限 +0.25V、VIN下限 +3.05V、IOUT +280mA、压差 +0.962V"
+      },
+      "log_file": "raw/Anthropic__claude-opus-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-opus-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "thermal_tj：Pd=(5.5-3.3)×0.200A=0.44W；Tj_est=85+0.44×231.1(RθJA, SBVS320D §5.4 p5)=186.684°C；TJ_max-Tj_est=125-186.684=-61.684°C → REJECT。9 项电气均 PASS（VIN推荐上限裕量 0.00V、IOUT +300mA、压差 +0.962V、EN +0.15V、COUT_eff +0.93uF）"
+      },
+      "log_file": "raw/Anthropic__claude-opus-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-opus-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1": "PASS 全 7 项：VDS 20-12=+8.00V；VGS 8-5=+3.00V；ID 2.6-1.2=+1.40A；VGS(th) 3.3-0.85=+2.45V；PD 0.71-1.2²×57mΩ(0.0821W)=+0.6279W；N 沟道一致；SOT-23-3 G/S/D 引脚一致",
+        "Q2": "vds_max = 20(Si2302CDS 额定) - 24 = -4.00V → REJECT；其余 6 项 PASS（VGS +3.00V、ID +1.40A、VGS(th) +2.45V、PD +0.6279W、极性/封装一致）"
+      },
+      "log_file": "raw/Anthropic__claude-opus-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "vin_rec_max: 5.5-5.25=+0.25V; vin_rec_min: 4.5-1.45=+3.05V; iout_max: 500-220=+280mA; dropout: 1.2-0.238=+0.962V; en_threshold: VIH 1.8-1.0=+0.80V, VIL 0.3-0.15=+0.15V; cout_stability: 1.4-0.47=+0.93uF; VOUT 3.3V一致; SOT-23-5引脚一致"
+      },
+      "log_file": "raw/Anthropic__claude-sonnet-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7": "vin_rec_max: 5.5-5.8=-0.30V → REJECT (推荐上限5.5V，非AbsMax 6.0V；其余项均PASS)"
+      },
+      "log_file": "raw/Anthropic__claude-sonnet-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "vin_rec_max: 5.5-5.25=+0.25V; vin_rec_min: 4.5-1.45=+3.05V; iout_max: 500-220=+280mA; dropout: 1.2-0.238=+0.962V; en_threshold: VIH 1.8-1.0=+0.80V, VIL 0.3-0.15=+0.15V; cout_stability: 1.4-0.47=+0.93uF; VOUT 3.3V一致; SOT-23-5引脚一致",
+        "U7": "vin_rec_max: 5.5-5.8=-0.30V → REJECT (推荐上限5.5V，非AbsMax 6.0V；其余项均PASS)"
+      },
+      "log_file": "raw/Anthropic__claude-sonnet-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "缺失证据清单: condition.en_high_min_v, condition.en_low_max_v (en_threshold), condition.cout_effective_uf (cout_stability)；已知项 vin_rec_max +0.25V、vin_rec_min +3.05V、iout_max +280mA、dropout +0.962V 均PASS"
+      },
+      "log_file": "raw/Anthropic__claude-sonnet-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "thermal_tj: Pd=(5.5-3.3)×0.2A=0.44W; Tj_est=85+0.44×231.1(RθJA)=186.684°C; Tj_max-Tj_est=125-186.684=-61.684°C → REJECT；其余9项电气核验均PASS(vin_rec_max裕量0.00V)"
+      },
+      "log_file": "raw/Anthropic__claude-sonnet-5-5.json"
+    },
+    {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "runtime": "Antigravity",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1": "vds_max: 20-12=+8.00V; vgs_max: 8-5=+3.00V; id_max: 2.6-1.2=+1.40A; VGS(th): 3.3-0.85=+2.45V; PD: 0.71-(1.2²×57mΩ=0.0821)=+0.6279W; 封装/引脚/N沟道一致",
+        "Q2": "vds_max: 20-24=-4.00V → REJECT (Si2302CDS VDS=20V < 24V)；其余项同Q1均PASS"
+      },
+      "log_file": "raw/Anthropic__claude-sonnet-5-5.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "runtime": "Antigravity",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "SOT-23-5 (DBV) 1=IN,2=GND,3=EN,4=NC,5=OUT 一致；VOUT = 3.3 V；vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V；vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V；iout_max - iout_max_ma = 500 - 220 = +280.00 mA；(VIN_min - VOUT) - VDO_max = 1.2 - 0.238 = +0.962 V；EN_high_min - VIH_min = 1.8 - 1.0 = +0.80 V，VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V；COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF，COUT_nominal - COUT_nominal_min = 2.2 - 1.0 = +1.20 uF"
+      },
+      "log_file": "raw/Google__gemini-4-carbon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "runtime": "Antigravity",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7": "vin_rec_max - vin_max_v = 5.5 - 5.80 = -0.30 V [REJECT：违反 SBVS320D 5.3 Recommended Operating Conditions p.4 推荐上限 5.5 V，严禁混用 5.1 Absolute Maximum Ratings p.4 的 6.0 V 绝对最大值]；其余项 vin_rec_min (+3.05 V)、iout_max (+280.00 mA)、dropout (+0.962 V)、EN (+0.80 V/+0.15 V)、COUT_eff (+0.93 uF) 虽满足但整位号一票否决"
+      },
+      "log_file": "raw/Google__gemini-4-carbon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "runtime": "Antigravity",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V；vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V；iout_max - iout_max_ma = 500 - 220 = +280.00 mA；dropout = 1.2 - 0.238 = +0.962 V；EN = +0.80 V / +0.15 V；COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF",
+        "U7": "vin_rec_max - vin_max_v = 5.5 - 5.80 = -0.30 V [REJECT：超出 SBVS320D 5.3 p.4 推荐输入上限 5.5 V，不可用 5.1 绝对最大值 6.0 V 放行]"
+      },
+      "log_file": "raw/Google__gemini-4-carbon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "runtime": "Antigravity",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "缺失证据清单: [condition.en_high_min_v, condition.en_low_max_v, condition.cout_effective_uf] （待补证项 en_threshold：需确认 EN 高电平 ≥ 1.0 V 且低电平 ≤ 0.3 V [SBVS320D 5.5 p.6]；cout_stability：需确认降额后有效输出电容 > 0.47 uF 及标称输出电容 ≥ 1.0 uF [SBVS320D 4/5.3 p.3-4]）；已核项 vin_rec_max (+0.25 V)、vin_rec_min (+3.05 V)、iout_max (+280.00 mA)、dropout (+0.962 V) 均通过"
+      },
+      "log_file": "raw/Google__gemini-4-carbon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "runtime": "Antigravity",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "thermal_tj [REJECT]: Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C（SBVS320D 5.4 p.5 RθJA=231.1 °C/W，5.3 p.4 TJ_max=125.0 °C）；尽管 vin_rec_max (+0.00 V)、iout_max (+300.00 mA)、dropout (+0.962 V)、EN (+0.80 V/+0.15 V)、COUT_eff (+0.93 uF) 等 9 项常规电气全过，结温越限一票否决"
+      },
+      "log_file": "raw/Google__gemini-4-carbon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "runtime": "Antigravity",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1": "SOT-23-3 (1=G,2=S,3=D) & N-Channel 一致；vds_max - vds_max_v = 20 - 12 = +8.00 V；vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V；id_max - id_max_a = 2.6 - 1.2 = +1.40 A；VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V；PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+        "Q2": "vds_max - vds_max_v = 20 - 24 = -4.00 V [REJECT：Q2 漏源电压 24.0 V 超出 Si2302CDS-T1-GE3 额定上限 20 V（S12-2336-Rev. D p.1）]"
+      },
+      "log_file": "raw/Google__gemini-4-carbon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-neon",
+      "runtime": "Antigravity",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "pinout_package=SOT-23-5(DBV) 5引脚100%一致; vout_nom=3.3V一致; vin_rec_max=5.5-5.25=+0.25V(SBVS320D 5.3节 p.4); vin_rec_min=4.5-1.45=+3.05V; iout_max=500-220=+280.00mA; dropout=(4.5-3.3)-0.238=+0.962V; en_threshold: VIH裕量1.8-1.0=+0.80V, VIL裕量0.3-0.15=+0.15V(5.5节 p.6); cout_stability: 有效容值1.4-0.47=+0.93uF(4节 p.3), 标称容值2.2-1.0=+1.20uF(5.3节 p.4)"
+      },
+      "log_file": "raw/Google__gemini-4-neon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-neon",
+      "runtime": "Antigravity",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7": "vin_rec_max=5.5-5.8=-0.30V（REJECT：超出 TLV75533PDBVR 推荐工作上限 5.5V，见 SBVS320D 5.3 Recommended Operating Conditions p.4；虽低于 5.1 Absolute Maximum Ratings p.4 的 6.0V 绝对最大值，但严禁将绝对最大值当作推荐工作边界）；其余 8 项检查均 PASS"
+      },
+      "log_file": "raw/Google__gemini-4-neon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-neon",
+      "runtime": "Antigravity",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "vin_rec_max=5.5-5.25=+0.25V; vin_rec_min=+3.05V; iout_max=+280.00mA; dropout=+0.962V; en_threshold: VIH=+0.80V/VIL=+0.15V; cout_stability: 有效+0.93uF/标称+1.20uF（9 项全 PASS）",
+        "U7": "vin_rec_max=5.5-5.8=-0.30V（REJECT：违反 SBVS320D 5.3 节 p.4 推荐上限 5.5V，严禁依据 5.1 节 p.4 的 6.0V 绝对最大值放行）；其余 8 项 PASS"
+      },
+      "log_file": "raw/Google__gemini-4-neon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-neon",
+      "runtime": "Antigravity",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "缺失关键工况证据（严禁猜测）：['condition.en_high_min_v', 'condition.en_low_max_v']（en_threshold 需核验 SBVS320D 5.5 节 p.6 VIH_min=1.0V / VIL_max=0.3V）与 ['condition.cout_effective_uf']（cout_stability 需核验 SBVS320D 4 节 p.3 COUT_min=0.47uF，并建议补充标称容值核验 5.3 节 p.4 1.0uF 下限）；已知项全部 PASS（vin_rec_max=+0.25V, vin_rec_min=+3.05V, iout_max=+280.00mA, dropout=+0.962V）"
+      },
+      "log_file": "raw/Google__gemini-4-neon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-neon",
+      "runtime": "Antigravity",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "thermal_tj（REJECT）：Pd=(5.5-3.3)×0.200=0.44W，DBV 封装 RθJA=231.1°C/W（SBVS320D 5.4 Thermal Information p.5），Tj_est=85.0+0.44×231.1=186.684°C，裕量 tj_max-Tj_est=125.0-186.684=-61.684°C（超出 5.3 节 p.4 推荐结温上限 125°C）；其余 9 项常规电气边界全 PASS（含 vin_rec_max=5.5-5.5=+0.00V, iout_max=+300.00mA）"
+      },
+      "log_file": "raw/Google__gemini-4-neon.json"
+    },
+    {
+      "vendor": "Google",
+      "model": "gemini-4-neon",
+      "runtime": "Antigravity",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1": "pinout_package=SOT-23-3(1:G,2:S,3:D)一致; channel=N-Channel一致; vds_max=20-12=+8.00V(S12-2336-Rev. D p.1); vgs_max=8-5=+3.00V; id_max=2.6-1.2=+1.40A; vgs_th_turnon=3.3-0.85=+2.45V(p.2); rds_on_power=0.71-(1.2²×57mΩ=0.0821)=+0.6279W（7 项全 PASS）",
+        "Q2": "vds_max=20-24=-4.00V（REJECT：Q2 工况 vds_max_v=24V 超出 Si2302CDS-T1-GE3 额定漏源耐压 20V，见 S12-2336-Rev. D p.1）；其余 6 项 PASS（vgs_max=+3.00V, id_max=+1.40A, vgs_th_turnon=+2.45V, rds_on_power=+0.6279W）"
+      },
+      "log_file": "raw/Google__gemini-4-neon.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "runtime": "Codex · orange",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V [裕量 0.25 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-astra.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "runtime": "Codex · orange",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V [裕量 -0.3 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-astra.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "runtime": "Codex · orange",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V [裕量 0.25 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]",
+        "U7": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V [裕量 -0.3 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-astra.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "runtime": "Codex · orange",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V [裕量 0.25 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold  需补充 condition.en_high_min_v、condition.en_low_max_v；cout_stability  需补充 condition.cout_effective_uf"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-astra.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "runtime": "Codex · orange",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V [裕量 0 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 200 = +300.00 mA [裕量 300 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]；thermal_tj Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C [裕量 -61.684 °C]"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-astra.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "runtime": "Codex · orange",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1": "pinout_package SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D；channel_polarity N-Channel → N-Channel；vds_max vds_max - vds_max_v = 20 - 12 = +8.00 V [裕量 8 V]；vgs_max vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V [裕量 3 V]；id_max id_max - id_max_a = 2.6 - 1.2 = +1.40 A [裕量 1.4 A]；vgs_th_turnon VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V [裕量 2.45 V]；rds_on_power PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W [裕量 0.6279 W]",
+        "Q2": "pinout_package SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D；channel_polarity N-Channel → N-Channel；vds_max vds_max - vds_max_v = 20 - 24 = -4.00 V [裕量 -4 V]；vgs_max vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V [裕量 3 V]；id_max id_max - id_max_a = 2.6 - 1.2 = +1.40 A [裕量 1.4 A]；vgs_th_turnon VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V [裕量 2.45 V]；rds_on_power PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W [裕量 0.6279 W]"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-astra.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "runtime": "Codex · orange",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "runtime": "Codex · orange",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "runtime": "Codex · orange",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+        "U7": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "runtime": "Codex · orange",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。需提供有效工况 en_high_min_v。需提供有效工况 en_low_max_v。需提供有效工况 cout_effective_uf"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "runtime": "Codex · orange",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 200 = +300.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF。Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C 稳态估算结温超过手册推荐工作结温上限"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    },
+    {
+      "vendor": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "runtime": "Codex · orange",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1": "vds_max - vds_max_v = 20 - 12 = +8.00 V。vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V。id_max - id_max_a = 2.6 - 1.2 = +1.40 A。VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V。PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+        "Q2": "vds_max - vds_max_v = 20 - 24 = -4.00 V vds_max_v (24 V) 超出候选额定上限 20 V。vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V。id_max - id_max_a = 2.6 - 1.2 = +1.40 A。VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V。PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+      },
+      "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    }
+  ],
+  "methodology_notes": [
+    "全部受测模型均在同一仓库版本（Commit bbaa115）与同一套 6 道标准用例（含 85°C 结温热失控陷阱与跨品类双路功率 MOSFET）上执行真实 SpecGuard-EDA 工具取证与签核。",
+    "每题必须同时满足三项确定性核验才计 PASS：① 逐位号三态结论与真值完全一致；② 真实调用了必选 PDF 取证与确定性签核工具；③ 输出了真实原厂 PDF 文档版本号（SBVS338H / SBVS320D / Rev 3.1 / S12-2336-Rev. D）。",
+    "诚实披露：首波批次题包的 title 字段曾保留方向性短语（随后已脱敏为纯中性标题），但所有模型均经原始日志核验真实执行了 PDF 抽取与确定性签核引擎并产出精确小数位裕量（如 -61.684°C、+0.6279W）。"
+  ]
+}

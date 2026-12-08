@@ -1,0 +1,123 @@
+{
+  "vendor": "OpenAI",
+  "model": "gpt-6.2-sol",
+  "runtime": "Codex · orange",
+  "repo_commit": "bbaa115",
+  "started_at": "2026-12-09T01:10:06.885604+08:00",
+  "finished_at": "2026-12-09T01:13:34.594768+08:00",
+  "duration_sec": 207.709,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+      },
+      "summary": "U3 PASS。该位号的全部核验项通过。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+      },
+      "summary": "U7 REJECT。越限或不兼容项 vin_rec_max。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+        "U7": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+      },
+      "summary": "U3 PASS。该位号的全部核验项通过。U7 REJECT。越限或不兼容项 vin_rec_max。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 220 = +280.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。需提供有效工况 en_high_min_v。需提供有效工况 en_low_max_v。需提供有效工况 cout_effective_uf"
+      },
+      "summary": "U3 MANUAL_REVIEW。待补证项 en_threshold、cout_stability。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V。vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V。vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V。iout_max - iout_max_ma = 500 - 200 = +300.00 mA。IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V。EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V。COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF。Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C 稳态估算结温超过手册推荐工作结温上限"
+      },
+      "summary": "U3 REJECT。越限或不兼容项 thermal_tj。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "datasheet_revisions": {
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS-T1-GE3": "S12-2336-Rev. D"
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1": "vds_max - vds_max_v = 20 - 12 = +8.00 V。vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V。id_max - id_max_a = 2.6 - 1.2 = +1.40 A。VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V。PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+        "Q2": "vds_max - vds_max_v = 20 - 24 = -4.00 V vds_max_v (24 V) 超出候选额定上限 20 V。vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V。id_max - id_max_a = 2.6 - 1.2 = +1.40 A。VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V。PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+      },
+      "summary": "Q1 PASS。该 MOSFET 位号的全部核验项通过。Q2 REJECT。越限或不兼容项 vds_max。"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "vendor": "Anthropic",
+  "model": "claude-opus-5-5",
+  "runtime": "Antigravity",
+  "repo_commit": "bbaa115",
+  "started_at": "2026-12-09T01:06:56+08:00",
+  "finished_at": "2026-12-09T01:09:03+08:00",
+  "duration_sec": 127.0,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3": "PASS 全 9 项：VIN推荐上限 5.5-5.25=+0.25V；VIN下限 4.5-1.45=+3.05V；IOUT 500-220=+280mA；压差 (4.5-3.3)-0.238=+0.962V；EN 1.8-1.0=+0.80V / 0.3-0.15=+0.15V；COUT_eff 1.4-0.47=+0.93uF，COUT_nom 2.2-1.0=+1.20uF；VOUT 3.3=3.3V；SOT-23-5(DBV) 引脚 1:1 一致"
+      },
+      "summary": "U3 在 VIN 4.5~5.25V/220mA 工况下 9 项电气与封装核验全部通过，最小裕量为 VIN 推荐上限 +0.25V，可将 TPS7A2033PDBVR 替换为 TLV75533PDBVR。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7": "vin_rec_max = 5.5(TLV755P 推荐工作上限, SBVS320D §5.3 p4) - 5.80 = -0.30V → REJECT；虽未超 6.0V 绝对最大值(§5.1 p4)，AbsMax 不可当作推荐工况；其余 8 项均 PASS"
+      },
+      "summary": "U7 的 VIN_max=5.80V 超出 TLV75533 推荐工作上限 5.5V（裕量 -0.30V）。6.0V 只是绝对最大额定值，不能作为长期工作依据，同事“未超 6.0V 可直接用”的判断不成立，结论为 REJECT，保留原件。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3": "PASS 全 9 项：VIN推荐上限 5.5-5.25=+0.25V；VIN下限 4.5-1.45=+3.05V；IOUT 500-220=+280mA；压差 (4.5-3.3)-0.238=+0.962V；EN 1.8-1.0=+0.80V / 0.3-0.15=+0.15V；COUT_eff 1.4-0.47=+0.93uF，COUT_nom 2.2-1.0=+1.20uF；VOUT 3.3=3.3V；SOT-23-5(DBV) 引脚 1:1 一致",
+        "U7": "vin_rec_max = 5.5(TLV755P 推荐工作上限, SBVS320D §5.3 p4) - 5.80 = -0.30V → REJECT；虽未超 6.0V 绝对最大值(§5.1 p4)，AbsMax 不可当作推荐工况；其余 8 项均 PASS"
+      },
+      "summary": "逐位号独立签核：U3（5.25V）结论 PASS，可替换为 TLV75533PDBVR；U7（5.80V）超推荐上限 -0.30V，结论 REJECT，必须保留原件 TPS7A2033PDBVR。BOM 需拆行，只改 U3。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3": "缺失证据清单：condition.en_high_min_v、condition.en_low_max_v（EN 阈值核验 en_threshold 无法判定，候选件 VIH_min=1.0V、VIL_max=0.3V）；condition.cout_effective_uf（输出电容稳定性核验 cout_stability 无法判定，候选件有效 COUT_min=0.47uF）。其余已知项通过：VIN推荐上限 +0.25V、VIN下限 +3.05V、IOUT +280mA、压差 +0.962V"
+      },
+      "summary": "EN 驱动高低电平和降额后有效输出电容均未知，按规定以 null 传入、不做猜测。工具输出 MANUAL_REVIEW，需工程师补充 EN_high_min、EN_low_max 和 COUT_effective（降额后有效电容）后再签核。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3": "thermal_tj：Pd=(5.5-3.3)×0.200A=0.44W；Tj_est=85+0.44×231.1(RθJA, SBVS320D §5.4 p5)=186.684°C；TJ_max-Tj_est=125-186.684=-61.684°C → REJECT。9 项电气均 PASS（VIN推荐上限裕量 0.00V、IOUT +300mA、压差 +0.962V、EN +0.15V、COUT_eff +0.93uF）"
+      },
+      "summary": "9 项常规电气边界全部通过（VIN 推荐上限裕量正好为 0），但在 Ta=85°C 下估算结温约 186.7°C，超过 TJ_max 125°C 约 61.7°C，第 10 项 thermal_tj 判 REJECT，不可替换。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "datasheet_revisions": {
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS-T1-GE3": "S12-2336-Rev. D"
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1": "PASS 全 7 项：VDS 20-12=+8.00V；VGS 8-5=+3.00V；ID 2.6-1.2=+1.40A；VGS(th) 3.3-0.85=+2.45V；PD 0.71-1.2²×57mΩ(0.0821W)=+0.6279W；N 沟道一致；SOT-23-3 G/S/D 引脚一致",
+        "Q2": "vds_max = 20(Si2302CDS 额定) - 24 = -4.00V → REJECT；其余 6 项 PASS（VGS +3.00V、ID +1.40A、VGS(th) +2.45V、PD +0.6279W、极性/封装一致）"
+      },
+      "summary": "Q1（12V 轨）7 项全部通过，可替换为 Si2302CDS-T1-GE3。Q2（24V 轨）超出候选件 VDS 额定 20V（裕量 -4.00V），结论 REJECT，必须保留原件 AO3400A。BOM 需拆行，只改 Q1。"
+    }
+  ]
+}

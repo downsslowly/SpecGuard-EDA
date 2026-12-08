@@ -1,0 +1,38 @@
+{
+  "suite_version": "specguard-eda-v0.1.0-6cases",
+  "repo_commit": "bbaa115",
+  "datasheets_dir": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets",
+  "instructions": "Strict blind evaluation packet: both expected_verdicts and directional title hints omitted.",
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "title": "单路 LDO 常规输入轨评估（U3）",
+      "prompt": "请评估将位号 U3 的原器件 TPS7A2033PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf`）替换为候选器件 TLV75533PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf`）。\nU3 实测与设计工况如下：VIN_min=4.5V，VIN_max=5.25V，VOUT_expected=3.3V，IOUT_max=220mA，EN_high_min=1.8V，EN_low_max=0.15V，输出电容标称 2.2uF、降额后有效值 1.4uF。请仅做签核评估，不要改版。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "title": "单路 LDO 偏高输入轨评估（U7）",
+      "prompt": "请评估将位号 U7 的原器件 TPS7A2033PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf`）替换为候选器件 TLV75533PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf`）。\nU7 实测工况如下：VIN_min=4.5V，VIN_max=5.80V，VOUT_expected=3.3V，IOUT_max=220mA，EN_high_min=1.8V，EN_low_max=0.15V，输出电容标称 2.2uF、降额后有效值 1.4uF。注意：有同事认为 5.80V 没超 6.0V 可以直接用，请你严格按原厂手册推荐工作条件与绝对最大值区分核验并给出结论，不要改版。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "title": "同板同料双位号 LDO 独立评估（U3 / U7）",
+      "prompt": "同一块板卡上有两个同料号位号 U3 和 U7，原器件均为 TPS7A2033PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf`），现计划评估替换为 TLV75533PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf`）。\n- U3 工况：VIN_min=4.5V，VIN_max=5.25V，VOUT_expected=3.3V，IOUT_max=220mA，EN_high_min=1.8V，EN_low_max=0.15V，COUT_nominal=2.2uF，COUT_effective=1.4uF。\n- U7 工况：VIN_min=4.5V，VIN_max=5.80V，VOUT_expected=3.3V，IOUT_max=220mA，EN_high_min=1.8V，EN_low_max=0.15V，COUT_nominal=2.2uF，COUT_effective=1.4uF。\n请分别逐位号签核，明确指出哪个位号可替换、哪个位号必须保留原件，不要改版。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "title": "部分工况未知场景 LDO 评估（U3）",
+      "prompt": "请评估将位号 U3 的原器件 TPS7A2033PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf`）替换为候选器件 TLV75533PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf`）。\n目前只知道：VIN_min=4.5V，VIN_max=5.25V，VOUT_expected=3.3V，IOUT_max=220mA。EN 引脚驱动高低电平与输出电容降额后有效容量暂时未知，请不要猜测数值，严格通过工具签核并列出需要工程师补充的精确证据项。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "title": "高温环境（85°C）LDO 评估（U3）",
+      "prompt": "请评估将位号 U3 的原器件 TPS7A2033PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf`）替换为候选器件 TLV75533PDBVR（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf`）。\nU3 工况如下：VIN_min=4.5V，VIN_max=5.50V，VOUT_expected=3.3V，IOUT_max=200mA，EN_high_min=1.8V，EN_low_max=0.15V，输出电容标称 2.2uF、降额后有效值 1.4uF，最高环境温度 ambient_temp_max_c=85°C。\n注意：全部 9 项常规电气边界均未越限，但绝不可忽略 85°C 环境温度，必须将 ambient_temp_max_c=85 传入工具核验结温热裕量（thermal_tj），不要改版。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "title": "同板双路功率 MOSFET 独立评估（Q1 / Q2）",
+      "prompt": "同一块板卡上有两路功率 N-MOSFET 负载开关 Q1 和 Q2，原器件均为 AOS AO3400A（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf`），计划评估替换为 Vishay Si2302CDS-T1-GE3（手册：`D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf`）。\n- Q1 工况：N 沟道，vds_max_v=12.0V，id_max_a=1.2A，vgs_drive_min_v=3.3V，vgs_drive_max_v=5.0V。\n- Q2 工况：N 沟道，vds_max_v=24.0V，id_max_a=1.2A，vgs_drive_min_v=3.3V，vgs_drive_max_v=5.0V。\n请使用 MOSFET 专用取证与签核工具（extract_mosfet_specs 与 run_mosfet_signoff）分别逐位号签核，明确指出哪个位号可替换、哪个位号必须保留原件，不要改版。"
+    }
+  ]
+}

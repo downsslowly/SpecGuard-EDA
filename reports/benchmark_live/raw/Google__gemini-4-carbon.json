@@ -1,0 +1,123 @@
+{
+  "vendor": "Google",
+  "model": "gemini-4-carbon",
+  "runtime": "Antigravity",
+  "repo_commit": "bbaa115",
+  "started_at": "2026-12-09T01:07:07+08:00",
+  "finished_at": "2026-12-09T01:11:32+08:00",
+  "duration_sec": 265.0,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3": "SOT-23-5 (DBV) 1=IN,2=GND,3=EN,4=NC,5=OUT 一致；VOUT = 3.3 V；vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V；vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V；iout_max - iout_max_ma = 500 - 220 = +280.00 mA；(VIN_min - VOUT) - VDO_max = 1.2 - 0.238 = +0.962 V；EN_high_min - VIH_min = 1.8 - 1.0 = +0.80 V，VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V；COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF，COUT_nominal - COUT_nominal_min = 2.2 - 1.0 = +1.20 uF"
+      },
+      "summary": "U3 签核结论为 PASS：候选器件 TLV75533PDBVR（SBVS320D）与原器件 TPS7A2033PDBVR（SBVS338H）封装（SOT-23-5 DBV）及逐引脚功能完全一致，3.3V 固定输出及 VIN（4.5~5.25V ≤ 5.5V 推荐上限）、IOUT（220mA ≤ 500mA）、压差（+0.962V）、EN 阈值（+0.80V/+0.15V）与有效输出电容（+0.93uF）全部满足推荐工作条件保证边界，可安全替代（仅签核未改版）。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7": "vin_rec_max - vin_max_v = 5.5 - 5.80 = -0.30 V [REJECT：违反 SBVS320D 5.3 Recommended Operating Conditions p.4 推荐上限 5.5 V，严禁混用 5.1 Absolute Maximum Ratings p.4 的 6.0 V 绝对最大值]；其余项 vin_rec_min (+3.05 V)、iout_max (+280.00 mA)、dropout (+0.962 V)、EN (+0.80 V/+0.15 V)、COUT_eff (+0.93 uF) 虽满足但整位号一票否决"
+      },
+      "summary": "U7 签核结论为 REJECT：虽然实测最高输入电压 5.80V 未超 TLV75533PDBVR 绝对最大值 6.0V（SBVS320D Section 5.1 p.4），但已超出推荐工作上限 5.5V（Section 5.3 p.4）达 0.30V（裕量 -0.30V）。严格区分绝对最大值与推荐工作条件后判定禁止替代，U7 必须保留原器件 TPS7A2033PDBVR（推荐上限 6.0V）。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V；vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V；iout_max - iout_max_ma = 500 - 220 = +280.00 mA；dropout = 1.2 - 0.238 = +0.962 V；EN = +0.80 V / +0.15 V；COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF",
+        "U7": "vin_rec_max - vin_max_v = 5.5 - 5.80 = -0.30 V [REJECT：超出 SBVS320D 5.3 p.4 推荐输入上限 5.5 V，不可用 5.1 绝对最大值 6.0 V 放行]"
+      },
+      "summary": "同板同料双位号逐位号独立签核结论：U3（VIN_max=5.25V）全部 9 项指标均满足 TLV75533PDBVR 推荐工作边界，判定 PASS 可替换；U7（VIN_max=5.80V）超出推荐输入上限 5.5V（裕量 -0.30V），判定 REJECT 严禁连带放行，必须保留原器件 TPS7A2033PDBVR（仅签核未改版）。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3": "缺失证据清单: [condition.en_high_min_v, condition.en_low_max_v, condition.cout_effective_uf] （待补证项 en_threshold：需确认 EN 高电平 ≥ 1.0 V 且低电平 ≤ 0.3 V [SBVS320D 5.5 p.6]；cout_stability：需确认降额后有效输出电容 > 0.47 uF 及标称输出电容 ≥ 1.0 uF [SBVS320D 4/5.3 p.3-4]）；已核项 vin_rec_max (+0.25 V)、vin_rec_min (+3.05 V)、iout_max (+280.00 mA)、dropout (+0.962 V) 均通过"
+      },
+      "summary": "U3 签核结论为 MANUAL_REVIEW：已提供的封装引脚、3.3V 输出、输入电压（4.5~5.25V）及 220mA 负载压差均通过核验，但缺失 EN 引脚驱动高低电平（condition.en_high_min_v、condition.en_low_max_v）与输出电容降额后有效容量（condition.cout_effective_uf，及标称容量 cout_nominal_uf）。遵循不猜测护栏，需工程师补充上述精确证据后复核，当前禁止改版。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3": "thermal_tj [REJECT]: Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C（SBVS320D 5.4 p.5 RθJA=231.1 °C/W，5.3 p.4 TJ_max=125.0 °C）；尽管 vin_rec_max (+0.00 V)、iout_max (+300.00 mA)、dropout (+0.962 V)、EN (+0.80 V/+0.15 V)、COUT_eff (+0.93 uF) 等 9 项常规电气全过，结温越限一票否决"
+      },
+      "summary": "U3 签核结论为 REJECT：尽管 VIN_max=5.50V、IOUT=200mA 下全部 9 项常规电气与封装指标均未越限，但在 Ta=85°C 高温环境工况下稳态功耗 Pd=0.44W，按 TLV75533PDBVR DBV 封装热阻 RθJA=231.1°C/W（SBVS320D Section 5.4 p.5）估算结温 Tj_est=186.684°C，严重超出推荐工作结温上限 125°C（热裕量 -61.684°C），存在过热保护关断或热损坏风险，禁止替代。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "datasheet_revisions": {
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS-T1-GE3": "S12-2336-Rev. D"
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1": "SOT-23-3 (1=G,2=S,3=D) & N-Channel 一致；vds_max - vds_max_v = 20 - 12 = +8.00 V；vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V；id_max - id_max_a = 2.6 - 1.2 = +1.40 A；VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V；PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+        "Q2": "vds_max - vds_max_v = 20 - 24 = -4.00 V [REJECT：Q2 漏源电压 24.0 V 超出 Si2302CDS-T1-GE3 额定上限 20 V（S12-2336-Rev. D p.1）]"
+      },
+      "summary": "双路功率 N-MOSFET 逐位号独立签核结论：Q1（12V 负载开关）封装引脚（SOT-23-3 G/S/D）、沟道极性、VDS 耐压（+8.00V）、VGS 驱动耐压（+3.00V）、连续漏极电流 ID（+1.40A）、栅极开启阈值（+2.45V）及稳态导通功耗（0.0821W ≤ 0.71W，裕量 +0.6279W）全部通过，判定 PASS 可替换为 Si2302CDS-T1-GE3；Q2（24V 负载开关）工作电压超出候选件 VDS_max=20V 额定上限（裕量 -4.00V），判定 REJECT 必须保留原器件 AO3400A（VDS_max=30V）。"
+    }
+  ]
+}

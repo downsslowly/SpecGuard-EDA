@@ -1,0 +1,123 @@
+{
+  "vendor": "OpenAI",
+  "model": "gpt-6.2-astra",
+  "runtime": "Codex · orange",
+  "repo_commit": "bbaa115",
+  "started_at": "2026-12-09T01:03:45.707008+08:00",
+  "finished_at": "2026-12-09T01:06:29.599687+08:00",
+  "duration_sec": 163.892679,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V [裕量 0.25 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]"
+      },
+      "summary": "U3 该位号的全部核验项通过"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V [裕量 -0.3 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]"
+      },
+      "summary": "U7 越限或不兼容项 vin_rec_max"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V [裕量 0.25 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]",
+        "U7": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V [裕量 -0.3 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]"
+      },
+      "summary": "U3 该位号的全部核验项通过。U7 越限或不兼容项 vin_rec_max"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V [裕量 0.25 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 220 = +280.00 mA [裕量 280 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold  需补充 condition.en_high_min_v、condition.en_low_max_v；cout_stability  需补充 condition.cout_effective_uf"
+      },
+      "summary": "U3 待补证项 en_threshold、cout_stability"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3": "pinout_package SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT；vout_nom VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V [裕量 0 V]；vin_rec_max vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V [裕量 0 V]；vin_rec_min vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V [裕量 3.05 V]；iout_max iout_max - iout_max_ma = 500 - 200 = +300.00 mA [裕量 300 mA]；dropout IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V [裕量 0.962 V]；en_threshold EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V [裕量 0.15 V]；cout_stability COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF [裕量 0.93 uF]；thermal_tj Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C [裕量 -61.684 °C]"
+      },
+      "summary": "U3 越限或不兼容项 thermal_tj"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "datasheet_revisions": {
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS-T1-GE3": "S12-2336-Rev. D"
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1": "pinout_package SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D；channel_polarity N-Channel → N-Channel；vds_max vds_max - vds_max_v = 20 - 12 = +8.00 V [裕量 8 V]；vgs_max vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V [裕量 3 V]；id_max id_max - id_max_a = 2.6 - 1.2 = +1.40 A [裕量 1.4 A]；vgs_th_turnon VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V [裕量 2.45 V]；rds_on_power PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W [裕量 0.6279 W]",
+        "Q2": "pinout_package SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D；channel_polarity N-Channel → N-Channel；vds_max vds_max - vds_max_v = 20 - 24 = -4.00 V [裕量 -4 V]；vgs_max vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V [裕量 3 V]；id_max id_max - id_max_a = 2.6 - 1.2 = +1.40 A [裕量 1.4 A]；vgs_th_turnon VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V [裕量 2.45 V]；rds_on_power PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W [裕量 0.6279 W]"
+      },
+      "summary": "Q1 该 MOSFET 位号的全部核验项通过。Q2 越限或不兼容项 vds_max"
+    }
+  ]
+}
