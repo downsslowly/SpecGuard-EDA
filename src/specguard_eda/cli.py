@@ -379,6 +379,19 @@ def cmd_agent(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ui(args: argparse.Namespace) -> int:
+    from specguard_eda.web_workbench import serve_workbench
+
+    repo_root = Path(args.repo_root).resolve() if args.repo_root else Path.cwd().resolve()
+    serve_workbench(
+        repo_root=repo_root,
+        host=args.host,
+        port=args.port,
+        open_browser=args.open_browser,
+    )
+    return 0
+
+
 def cmd_benchmark(args: argparse.Namespace) -> int:
     cases = build_standard_benchmark_cases(args.datasheets_dir, project_dir=args.project)
     if args.offline_selftest:
@@ -509,6 +522,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ag.add_argument("--max-rounds", type=int, default=12)
     p_ag.add_argument("--out-log", help="保存完整轨迹 JSON 路径")
     p_ag.set_defaults(func=cmd_agent)
+
+    p_ui = sub.add_parser("ui", help="启动零依赖本地交互式 Web Workbench 工作台")
+    p_ui.add_argument("--repo-root", default=".", help="SpecGuard-EDA 工程根目录（默认当前目录）")
+    p_ui.add_argument("--host", default="127.0.0.1", help="监听主机（默认 127.0.0.1）")
+    p_ui.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
+    p_ui.add_argument("--open-browser", action="store_true", help="启动后自动打开系统浏览器")
+    p_ui.set_defaults(func=cmd_ui)
 
     p_bm = sub.add_parser("benchmark", help="运行跨多家主流模型厂商的同版本同用例兼容性评测")
     p_bm.add_argument("--datasheets-dir", required=True, help="存放真实 PDF 手册的目录")

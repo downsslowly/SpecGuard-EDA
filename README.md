@@ -18,7 +18,7 @@ SpecGuard-EDA 将**整目录 `.eprj3` 静态解析**、**原厂 PDF Datasheet �
 ```mermaid
 flowchart LR
     A[".eprj3 整目录工程\n(.esch2 / .epcb2)"] --> B["工程解析与位号定位\neprj3_parser.py"]
-    C["原厂 PDF 手册\n(TI / 通用 LDO)"] --> D["跨手册条款与页码抽取\ndatasheet_evidence.py"]
+    C["原厂 PDF 手册\n(6家原厂 LDO/MOSFET/IC)"] --> D["跨手册条款与页码抽取\ndatasheet_evidence.py + pdf_grounding.py"]
     E["逐位号板卡工况\n(无猜测/缺证显式标明)"] --> F["确定性三态签核引擎\nsignoff_engine.py"]
     B --> F
     D --> F
@@ -29,18 +29,19 @@ flowchart LR
 ```
 
 1. **`.eprj3` 整目录解析器（`eprj3_parser.py`）**：严格遵循 EasyEDA V3 日志最终一致性语义（按 `ticket` 取最新、处理删除墓碑与 `DELETE_DOC`），**彻底隔离内嵌 `DEVICE`/`SYMBOL`/`FOOTPRINT` 库定义与 `SCH_PAGE`/`PCB` 板上真实实例**，提取完整 BOM、原理图网络与 `.epcb2` 权威 `PAD_NET` 映射及物理布线指纹。
-2. **跨厂商原厂 PDF 证据抽取 + 通用防幻觉原句回查门控（`datasheet_evidence.py` + `pdf_grounding.py`）**：
-   - 不绑定单一厂商或单一芯片，已实测覆盖 **6 家真实原厂 PDF**（TI `TPS7A20`/`TLV755P`/`TPS7A02`、Diodes `AP2112`/`DMG2302U`、Richtek `RT9193`、Alpha & Omega `AO3400A`、Vishay `Si2302CDS`、**南京微盟 `ME6211` V14**）；
-   - 提供通用中英文 PDF 检索（`search_pdf_evidence`）、**确定性防幻觉原句门控（`verify_grounded_spec_sheet`）**与**同名异厂溯源预检**（例如拦截用 AOS 手册给华朔 `C700953` 签核），未通过核验一律剔除并转人工复核。
-3. **多品类确定性三态签核引擎（`signoff_engine.py` + `multi_category_signoff.py`）**：
-   - 覆盖 **固定输出 LDO（9 项约束）**、**功率 MOSFET（7 项约束：封装/G-S-D、N/P 极性、VDS、VGS、ID、VGS(th) 开启裕量、I²·RDS(on) 功耗）** 与 **通用 IC 推荐边界核验（DC-DC / 运放 / 电平转换 / TVS 等）**；
+2. **跨厂商原厂 PDF 零配置自动抽取 + 防幻觉原句回查门控（`datasheet_evidence.py` + `pdf_grounding.py`）**：
+   - 不绑定单一厂商或单一芯片，已实现 **6 份真实 LDO PDF（TI `TPS7A20`/`TLV755P`/`TPS7A02`、Diodes `AP2112`、Richtek `RT9193`、南京微盟 `ME6211` V14）+ 3 份真实 MOSFET PDF（Alpha & Omega `AO3400A`、Vishay `Si2302CDS`、Diodes `DMG2302U`）** 零配置离线自动抽取，全部绑定文档版本、章节、1-based 页码与原句；
+   - 提供通用中英文 PDF 检索（`search_pdf_evidence`）、**确定性防幻觉原句门控（`verify_grounded_spec_sheet`）**与**同名异厂溯源预检**（拦截如用 AOS 手册给华朔 `C700953` 签核），未通过核验一律剔除并转人工复核。
+3. **多品类确定性三态签核引擎 + 结温热裕量防烧片（`signoff_engine.py` + `multi_category_signoff.py`）**：
+   - 覆盖 **固定输出 LDO（9 项电气 + 第 10 项结温热裕量 `thermal_tj`：`Tj_est = Ta + (VIN_max - VOUT)·IOUT·RθJA ≤ TJ_max`，实测可抓出电压电流全过但高温下 `Tj = 186.7°C > 125°C` 的热失控！）**、**功率 MOSFET（7 项约束）** 与 **通用 IC 推荐边界核验**；
    - 使用高精度 `Decimal` 计算全部裕量，固定输出 `PASS` / `REJECT` / `MANUAL_REVIEW`，并为非同焊盘/脚位冲突/越限位号自动生成**人工改版指引**。
 4. **整目录事务级工作副本 ECO、用户确认闸门与四项硬断言（`eco_transaction.py` + `cli_bridge.py`）**：
-   - 永不原地改用户原始 `.eprj3` 目录；写盘前强制要求用户显式确认（CLI 交互确认 / `--yes`，Agent 须 `user_confirmed=true`）；
-   - ECO 前预检原理图与 PCB 是否存在未同步“脏差异”，默认拦截以防 `importChanges` 误带无关改动；
-   - **两级选择性替换策略**：优先执行 `SCH_SourcePrimitiveComponent.replace`（Tier 1），当跨厂商/跨系列器件已通过封装与逐引脚签核、仅因立创库符号引脚绘制偏差 >5% 触发 `REPLACE_REJECTED` 时，自动切入 **Tier 2 几何自适应引脚重连 + PCB 坐标精准复位**；
-   - 关闭会话落盘后执行原生 `lceda-pro format validate` 并重新解析快照，验证四项硬断言：**目标 BOM 更新与拆分**、**100% `pad→net` 保持**、**非目标布局布线零旁改**、**DRC 零回归**，输出完整 **ECO 工程变更单（Markdown + 离线 HTML）**。
-5. **标准 Skill 与多模型兼容横评套件（`agent_runner.py` + `benchmark_models.py` + `skills/specguard-eda/SKILL.md`）**：支持 DeepSeek、通义千问 Qwen、智谱 GLM、Kimi、豆包、OpenAI、Gemini、MiniMax 等所有 OpenAI Tool-Calling 兼容厂商，提供同版本同用例自动化横评并留存完整原始轨迹日志。
+   - 永不原地改用户原始 `.eprj3` 目录；写盘前强制要求用户显式确认（CLI 交互确认 / `--yes`，Agent 须 `user_confirmed=true`，Web UI 须严格布尔 `confirmed=true`）；
+   - ECO 前预检原理图与 PCB 脏差异及厂商溯源一致性；支持 **Tier 1 原生 `replace` + Tier 2 几何自适应引脚重连（含跨图元 `noConnect` 保留）与 PCB 坐标精准复位**；
+   - 关闭会话落盘后对全部 `.esch2` 与 `.epcb2` 执行原生 `lceda-pro format validate`，并在**全新客户端会话真实重开**核验四项硬断言（目标 BOM 拆分与料号/立创编号核对、100% `pad→net`、非目标布局布线零旁改、SCH Error/Warn + PCB `totalCount`/`state`/`failedItems` + 飞线全 0），输出标准化 **ECO 变更单（Markdown + HTML）**。
+5. **零额外依赖交互式 Web Workbench + 标准 Skill + 多模型横评套件（`web_workbench.py` + `agent_runner.py` + `benchmark_models.py`）**：
+   - 执行 `specguard ui --open-browser` 即可在本地启动零依赖浏览器控制台（交互式 PCB 画布透视、实时工况滑块签核与 PDF 引用页直跳、安全确认 ECO 沙箱、改前后板图并排对比画廊）；
+   - 开放标准 OpenAI Tool-Calling 接口兼容多家全球主流大模型厂商，提供同版本同用例自动化横评并留存完整原始日志。
 
 ---
 
@@ -62,8 +63,18 @@ flowchart LR
 | :--- | :---: | :--- | :--- |
 | [`cases/Case1_Industrial_DualLDO_Board`](cases/Case1_Industrial_DualLDO_Board) | 16 / 38 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline`（63 走线、4 过孔、1 铺铜） | `U3` 换 `TLV75533PDBVR (C404027)` 且保留第 4 脚 NC、`U7` 保留 `TPS7A2033PDBVR (C2862740)`，重开全 0：[Markdown](reports/showcase/case1_dual_ldo_eco/eco_audit_report.md) · [HTML](reports/showcase/case1_dual_ldo_eco/eco_audit_report.html) |
 | [`cases/Case2_Dual_MOSFET_LoadSwitch_Board`](cases/Case2_Dual_MOSFET_LoadSwitch_Board) | 12 / 28 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline`（45 走线、2 过孔、1 铺铜） | 原板 AOS `C20917`：`Q1` (12V) 换 Vishay `Si2302CDS-T1-GE3 (C10488)`、`Q2` (24V) 保留 `C20917`，重开全 0：[Markdown](reports/showcase/case2_dual_mosfet_eco/eco_audit_report.md) · [HTML](reports/showcase/case2_dual_mosfet_eco/eco_audit_report.html) |
-| [`cases/Case3_HeldOut_Domestic_LDO_Board`](cases/Case3_HeldOut_Domestic_LDO_Board) | 6 / 15 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline` | 留出国产微盟 `ME6211C33M5G-N (C82942)` 实板独立泛化复测（5.20V `PASS` / 5.75V `REJECT` / 典型值候选 `MANUAL_REVIEW`）：[Markdown](reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.md) · [HTML](reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.html) |
-| 故障注入与全量验证汇总 | 81 焊盘全对齐 | 原生 PADS 网表 0 差异、逐文件 SHA-256 零改动 | [`final_verification.json`](reports/showcase/final_verification.json) · [`fault_injection_mid_sync_abort.json`](reports/showcase/fault_injection_mid_sync_abort.json) |
+| [`cases/Case3_HeldOut_Domestic_LDO_Board`](cases/Case3_HeldOut_Domestic_LDO_Board) | 6 / 15 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline`（24 走线、2 过孔） | 留出国产微盟 `ME6211C33M5G-N (C82942)` → `TLV75533PDBVR (C404027)` 活体 ECO 重开全 0 + 独立三态签核：[ECO MD](reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.md) · [ECO HTML](reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.html) · [独立签核](reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.html) |
+| 故障注入与全量验证汇总 | 81 焊盘全对齐 | 原生 PADS 网表 0 差异、逐文件 SHA-256 零改动 | [`final_verification.json`](reports/showcase/final_verification.json) · [`fault_injection_mid_sync_abort.json`](reports/showcase/fault_injection_mid_sync_abort.json) · [`DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) |
+
+### 真实嘉立创EDA 4.1.126 原生改前 / 改后板图实证（节选，全部 12 张 4800px 高清图见 [`docs/assets/`](docs/assets/visual_evidence.json)）
+
+| 改前原理图（Case 1 双轨 LDO） | 改后原理图（仅替换 U3 + 保留 U3.4 NC，U7 原封不动） |
+| :---: | :---: |
+| ![Case 1 改前原理图](docs/assets/case1_sch_before.png) | ![Case 1 改后原理图](docs/assets/case1_sch_after_eco.png) |
+
+| 改前 PCB（Case 2 双路 MOSFET） | 改后 PCB（仅替换 Q1 为 Vishay，Q2 保留 AOS，零旁改） |
+| :---: | :---: |
+| ![Case 2 改前 PCB](docs/assets/case2_pcb_before.png) | ![Case 2 改后 PCB](docs/assets/case2_pcb_after_eco.png) |
 
 ### 案例 B：留出跨品类泛化验证——功率 N-MOSFET 同板双位号选择性替代（AOS `AO3400A` → Vishay `Si2302CDS-T1-GE3`）
 
@@ -95,16 +106,19 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 
 ### 3. 一键复现典型命令
 ```powershell
-# 1) 环境与 CLI 自检
+# 1) 启动零依赖本地交互式 Web Workbench 工作台（推荐评委一键体验）
+.\.venv\Scripts\specguard.exe ui --open-browser
+
+# 2) 环境与 CLI 自检
 .\.venv\Scripts\specguard.exe doctor
 
-# 2) 解析真实 .eprj3 整目录工程并定位目标位号拓扑
-.\.venv\Scripts\specguard.exe inspect <path-to-eprj3-project> --refdes U1
+# 3) 解析真实 .eprj3 整目录工程并定位目标位号拓扑
+.\.venv\Scripts\specguard.exe inspect cases/Case1_Industrial_DualLDO_Board --refdes U3
 
-# 3) 从真实原厂 PDF 抽取带文档版本与页码引用的规格表
+# 4) 从真实原厂 PDF 抽取带文档版本、热阻与页码引用的规格表（支持 6 家原厂 9 份 PDF）
 .\.venv\Scripts\specguard.exe extract-pdf datasheets/tlv755p.pdf TLV75533PDBVR
 
-# 4) 执行同板双位号（U3 PASS / U7 REJECT）确定性签核并导出 Markdown + HTML 报告
+# 5) 执行同板双位号（U3 PASS / U7 REJECT）确定性签核并导出 Markdown + HTML 报告
 .\.venv\Scripts\specguard.exe signoff `
   --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR `
   --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR `
@@ -112,13 +126,13 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
   --out-md reports/demo_signoff.md `
   --out-html reports/demo_signoff.html
 
-# 5) 多模型评测流水线离线自检（零费用验证工具调用与打分闭环）
+# 6) 多模型评测流水线离线自检（零费用验证工具调用与打分闭环）
 .\.venv\Scripts\specguard.exe benchmark `
   --datasheets-dir datasheets `
   --out-dir reports/benchmark_selftest `
   --offline-selftest
 
-# 6) 使用真实多家模型厂商 API 执行同版本同用例兼容性横评
+# 7) 使用真实多家模型厂商 API 执行同版本同用例兼容性横评
 # 复制 providers.example.json 为 providers.json 并设置对应 API Key 环境变量
 .\.venv\Scripts\specguard.exe benchmark `
   --datasheets-dir datasheets `
@@ -132,25 +146,35 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 
 ```text
 SpecGuard-EDA/
-├── datasheets/                    # 真实 TI 原厂 PDF 手册（tps7a20.pdf, tlv755p.pdf）
-├── cases/                         # 标准测试工况与可复现 .eprj3 工程样例
+├── datasheets/                    # 6 家原厂 9 份真实 PDF（TI/Diodes/Richtek/AOS/Vishay/南京微盟）
+├── cases/                         # 3 套 0-DRC 工业级 .eprj3 演示板与标准测试工况 JSON
+│   ├── Case1_Industrial_DualLDO_Board/
+│   ├── Case2_Dual_MOSFET_LoadSwitch_Board/
+│   ├── Case3_HeldOut_Domestic_LDO_Board/
 │   └── conditions/                # Case 1~4 标准工况 JSON
 ├── docs/
-│   └── PROPOSAL_V3.md             # 过审立项方案文档
+│   ├── PROPOSAL_V3.md             # 过审立项方案文档
+│   ├── DEMO_SCRIPT.md             # 3 分钟高清演示分镜与口播脚本
+│   └── assets/                    # 12 张 4800px 真实嘉立创EDA改前后原生板图与清单
+├── reports/showcase/              # 3 套板活体 ECO 审计报告、留出复测与故障注入归档
+├── scripts/                       # 演示板构建与原生板图导出工具脚本
 ├── skills/
 │   └── specguard-eda/SKILL.md     # 符合开放规范的 Agent Skill 定义
 ├── src/specguard_eda/
 │   ├── models.py                  # 共享 Pydantic 数据契约
 │   ├── eprj3_parser.py            # .eprj3 整目录解析、拓扑定位与改前/改后 Diff 审计
-│   ├── datasheet_evidence.py      # 原厂 PDF 跨表证据抽取器（带版本号与页码引用）
-│   ├── signoff_engine.py          # 确定性三态签核引擎（PASS / REJECT / MANUAL_REVIEW）
-│   ├── cli_bridge.py              # 嘉立创EDA专业版 lceda-pro CLI 安全封装
-│   ├── eco_transaction.py         # 整目录工作副本事务 ECO 与重开四项硬断言
-│   ├── reporting.py               # Markdown + 独立离线 HTML 审计报告渲染
+│   ├── datasheet_evidence.py      # 6 份真实 LDO PDF 零配置离线抽取器（含 RθJA 与页码引用）
+│   ├── pdf_grounding.py           # 通用中英文 PDF 检索、防幻觉原句门控与 3 份 MOSFET 抽取
+│   ├── signoff_engine.py          # 固定输出 LDO 10 项确定性三态签核引擎（含 thermal_tj）
+│   ├── multi_category_signoff.py  # 功率 MOSFET（7 项）与通用 IC 签核引擎 + 人工改版指引
+│   ├── cli_bridge.py              # 嘉立创EDA专业版 lceda-pro CLI 安全封装（Tier-1/Tier-2）
+│   ├── eco_transaction.py         # 整目录工作副本事务 ECO、溯源预检与重开四项硬断言
+│   ├── reporting.py               # ECO 变更单与签核报告（Markdown + 独立离线 HTML）
+│   ├── web_workbench.py           # 零额外依赖交互式本地 Web Workbench 控制台
 │   ├── agent_runner.py            # OpenAI 兼容多模型工具调用 Agent 执行器
 │   ├── benchmark_models.py        # 跨厂商多模型同用例横评套件
 │   └── cli.py                     # specguard 命令行统一入口
-├── tests/                         # 全链路自动化测试（解析、PDF抽取、签核、ECO、Agent/CLI）
+├── tests/                         # 131 项全链路自动化测试（解析、PDF、签核、ECO、Web UI）
 ├── providers.example.json         # 全球主流模型厂商 OpenAI-Compat 配置模板
 ├── ACCEPTANCE.md                  # G1~G5 立项目标逐项验收核对表
 └── pyproject.toml
