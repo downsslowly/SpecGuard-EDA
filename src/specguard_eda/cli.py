@@ -1,12 +1,13 @@
 """SpecGuard-EDA 统一命令行入口（`specguard`）。
 
-提供 11 个面向硬件工程师与评委复现的子命令：
+提供 12 个面向硬件工程师与评委复现的子命令：
 - `specguard ui`           ：启动零额外依赖本地交互式 Web Workbench 工作台
 - `specguard doctor`       ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
 - `specguard inspect`      ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
 - `specguard extract-pdf`  ：从真实原厂 PDF 抽取带文档版本、热阻与页码引用的结构化规格
 - `specguard pdf-search`   ：面向任意中英文原厂 PDF 的通用额定值/引脚证据检索
 - `specguard signoff`      ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
+- `specguard compare`      按位号比较多个厂商的 LDO 或 MOSFET 并生成 BOM 策略
 - `specguard eco`          ：在整目录隔离工作副本执行 LDO 选择性替代料 ECO 与重开四项硬断言审计
 - `specguard mosfet-signoff`：执行功率 MOSFET 7 项确定性三态签核并生成报告
 - `specguard mosfet-eco`   ：在整目录隔离工作副本执行功率 MOSFET 选择性 ECO 与重开审计
@@ -23,6 +24,7 @@ from typing import Optional
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from specguard_eda.agent_runner import ProviderConfig, run_agent_task
 from specguard_eda.benchmark_models import (
@@ -32,6 +34,7 @@ from specguard_eda.benchmark_models import (
     run_benchmark_suite,
 )
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
+from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import execute_transactional_eco, render_eco_markdown
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
@@ -73,7 +76,8 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
         bridge = LcedaCliBridge()
         doc = bridge.doctor()
         connected = bool(doc.get("ok") and (doc.get("value") or {}).get("connected"))
-        ver = (doc.get("value") or {}).get("clientVersion") or "unknown"
+        val = doc.get("value") or {}
+        ver = val.get("clientVersion") or val.get("bridgeVersion") or "unknown"
         if connected:
             table.add_row("lceda-pro CLI", "[green]CONNECTED[/green]", f"{bridge.executable} (v{ver})")
         else:
@@ -284,6 +288,54 @@ def _load_mosfet_conditions(path: str | Path) -> list[MosfetOperatingCondition]:
     return [MosfetOperatingCondition(**item) for item in items]
 
 
+def _compare_candidate(value: str):
+    fields = [field.strip() for field in value.split("::")]
+    if len(fields) not in (2, 3) or not all(fields):
+        raise argparse.ArgumentTypeError("请使用 pdf::part 或 pdf::part::lcsc")
+    return fields[0], fields[1], fields[2] if len(fields) == 3 else None
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    try:
+        raw = json.loads(Path(args.conditions).read_text(encoding="utf-8-sig"))
+        report = compare_candidates(
+            args.category, args.orig_pdf, args.orig_part,
+            raw.get("conditions") if isinstance(raw, dict) else raw,
+            candidates=args.candidate, datasheets_dir=args.datasheets_dir,
+            project_dir=args.project, board_name=args.board,
+        )
+        outputs = [(args.out_json, lambda r: json.dumps(r, ensure_ascii=False, indent=2)),
+                   (args.out_md, render_compare_markdown), (args.out_html, render_compare_html)]
+        for name, render in outputs:
+            if name:
+                path = Path(name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(render(report), encoding="utf-8")
+    except (ValueError, OSError) as exc:
+        console.print(Text(str(exc), style="red"))
+        return 1
+
+    refs = report["refdes"]
+    colors = {"PASS": "green", "REJECT": "red", "MANUAL_REVIEW": "yellow"}
+    matrix = Table(title="多厂商候选 × 位号矩阵")
+    for label in ["排名", "厂商", "候选料号", *refs, "通过位号最小裕量"]:
+        matrix.add_column(Text(label))
+    for row in report["ranking"]:
+        statuses = [row["per_refdes"][ref]["status"] for ref in refs]
+        matrix.add_row(str(row["rank"]), Text(row["manufacturer"] or "待核实"), Text(row["part_number"]),
+                       *(Text(state, style=colors[state]) for state in statuses), Text(row["pass_margin_summary"]))
+    console.print(matrix)
+    decisions = Table(title="逐位号推荐")
+    for label in ("位号", "动作", "料号", "工程依据"):
+        decisions.add_column(label)
+    for ref, rec in report["per_refdes_recommendations"].items():
+        details = " ".join([rec["reason"], "、".join(rec["missing_evidence"])]).strip()
+        decisions.add_row(Text(ref), rec["action"], Text(rec["part_number"]), Text(details))
+    console.print(decisions)
+    console.print(Text(f"{report['board_strategy']}　{report['strategy_summary']}"))
+    return 0
+
+
 def cmd_pdf_search(args: argparse.Namespace) -> int:
     res = search_pdf_evidence(args.pdf_path, query_terms=args.keywords or None, max_pages=args.max_pages)
     if not res.get("ok"):
@@ -469,6 +521,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_so.add_argument("--out-md", help="输出签核 Markdown 路径")
     p_so.add_argument("--out-html", help="输出签核 HTML 路径")
     p_so.set_defaults(func=cmd_signoff)
+
+    p_cmp = sub.add_parser("compare", help="按板级工况横评多个厂商的候选替代料")
+    p_cmp.add_argument("--category", choices=("ldo", "mosfet"), default="ldo")
+    p_cmp.add_argument("--orig-pdf", required=True, help="原器件 PDF 手册路径")
+    p_cmp.add_argument("--orig-part", required=True, help="原器件完整订货料号")
+    p_cmp.add_argument("--conditions", required=True, help="逐位号工况 JSON 文件路径")
+    p_cmp.add_argument("--project", help="关联 .eprj3 工程目录")
+    p_cmp.add_argument("--board", help="指定 Board 名称")
+    p_cmp.add_argument("--candidate", action="append", type=_compare_candidate, metavar="PDF::PART[::LCSC]",
+                       help="可重复指定候选 PDF 路径、完整订货料号和可选立创编号")
+    p_cmp.add_argument("--datasheets-dir", default="datasheets", help="默认候选目录的 PDF 所在路径")
+    p_cmp.add_argument("--out-json", help="输出结构化比选报告")
+    p_cmp.add_argument("--out-md", help="输出 Markdown 比选报告")
+    p_cmp.add_argument("--out-html", help="输出独立离线 HTML 比选报告")
+    p_cmp.set_defaults(func=cmd_compare)
 
     p_eco = sub.add_parser("eco", help="执行签核 + 整目录工作副本事务级 ECO 与重开四项硬断言审计")
     _add_signoff_args(p_eco)

@@ -5,6 +5,8 @@ GET /api/overview lists repository-relative inputs and runnable presets. POST
 and tj_max_c summarize the cited params (null when unavailable). Sign-off and ECO accept a
 preset ID or category, project, orig_pdf, orig_part, cand_pdf, cand_part and
 conditions (an array or a cases/ JSON path). Inline fields override a preset.
+POST /api/compare accepts the same original and conditions, with optional
+candidates [{pdf_path, part_number, lcsc}] or the category's local PDF catalog.
 ECO defaults to a dry run. A write requires the JSON boolean confirmed=true.
 """
 from __future__ import annotations
@@ -12,7 +14,6 @@ from __future__ import annotations
 import html
 import json
 import logging
-import math
 import mimetypes
 import os
 import shutil
@@ -28,10 +29,11 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .cli_bridge import LcedaCliBridge, LcedaCliError
+from .compare_engine import candidate_entry, compare_candidates, default_candidate_catalog, validate_conditions
 from .datasheet_evidence import extract_datasheet, quantity_in
 from .eco_transaction import execute_transactional_eco
 from .eprj3_parser import load_board_snapshot, locate_refdes_context
-from .models import MosfetOperatingCondition, OperatingCondition, SignOffStatus
+from .models import SignOffStatus
 from .multi_category_signoff import evaluate_multi_mosfet
 from .pdf_grounding import extract_mosfet_datasheet
 from .reporting import build_manual_rework_guidance, render_audit_html
@@ -255,24 +257,8 @@ def _arguments(body):
 
 def _signoff(root, args, for_eco=False):
     category = _category(args.get("category", "ldo"))
-    model = OperatingCondition if category == "ldo" else MosfetOperatingCondition
-    rows = _condition_rows(root, args.get("conditions"))
-    conditions = []
-    for row in rows:
-        unknown = row.keys() - model.model_fields.keys()
-        if unknown:
-            raise _RequestError("未知工况字段 " + ", ".join(sorted(unknown)))
-        values = {**row, "refdes": _string(row.get("refdes"), "位号")}
-        ambient = values.get("ambient_temp_max_c")
-        if isinstance(ambient, str) and not ambient.strip():
-            values["ambient_temp_max_c"] = None
-        item = model.model_validate(values)
-        if any(isinstance(v, float) and not math.isfinite(v) for v in item.model_dump().values()):
-            raise _RequestError("工况数值必须有限，缺证字段请留空")
-        conditions.append(item)
+    conditions = validate_conditions(category, _condition_rows(root, args.get("conditions")))
     refs = [c.refdes for c in conditions]
-    if len(refs) != len(set(refs)):
-        raise _RequestError("同一次签核包含重复位号")
     snapshot = None
     contexts = {}
     if for_eco or args.get("project") is not None:
@@ -291,6 +277,42 @@ def _signoff(root, args, for_eco=False):
             if "part_number" in sheet.missing_fields:
                 raise _RequestError(f"原厂 PDF 缺少 {sheet.part_number} 的料号证据，无法执行 ECO")
     return snapshot, results, conditions
+
+
+def _compare(root, body):
+    args = _arguments(body)
+    category = _category(args.get("category", "ldo"))
+    orig_part = _string(args.get("orig_part"), "原件完整料号")
+    original = _file(root, "datasheets", args.get("orig_pdf"), {".pdf"})
+    rows = _condition_rows(root, args.get("conditions"))
+    project_name = body.get("project", body.get("project_dir", args.get("project")))
+    project = _project(root, project_name) if project_name is not None else None
+    directory = _safe_path(root, "datasheets", args.get("datasheets_dir", "datasheets"))
+    entries = args.get("candidates")
+    use_catalog = entries is None
+    if use_catalog:
+        entries = [((directory / name).relative_to(root).as_posix(), part, lcsc)
+                   for name, part, lcsc in default_candidate_catalog(category, orig_part)]
+    if not isinstance(entries, list):
+        raise _RequestError("candidates 需要候选 PDF 与料号数组")
+    candidates = []
+    for entry in entries:
+        pdf, part, lcsc = candidate_entry(entry)
+        try:
+            path = _file(root, "datasheets", pdf, {".pdf"})
+        except _RequestError as exc:
+            if use_catalog and exc.status == 404:
+                continue
+            raise
+        candidates.append((path, part, lcsc))
+    with _PDF_LOCK:
+        report = compare_candidates(category, original, orig_part, rows, candidates=candidates,
+                                    project_dir=project, board_name=args.get("board", args.get("board_name")))
+    report["orig_pdf"] = original.relative_to(root).as_posix()
+    report["project_dir"] = project.relative_to(root).as_posix() if project else None
+    for row in report["ranking"]:
+        row["pdf_path"] = Path(row["pdf_path"]).relative_to(root).as_posix()
+    return report
 
 
 def _assertions(report):
@@ -429,7 +451,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _post(self, path):
         root = self.server.root
-        if path not in ("/api/extract", "/api/signoff", "/api/eco"):
+        if path not in ("/api/extract", "/api/signoff", "/api/eco", "/api/compare"):
             raise _RequestError("未找到该接口", 404)
         if self.headers.get_content_type() != "application/json":
             raise _RequestError("请求需要 application/json", 415)
@@ -442,6 +464,8 @@ class _Handler(BaseHTTPRequestHandler):
             raise _RequestError("请求正文需要 JSON 对象")
         if path == "/api/extract":
             self._json(_extract(root, body))
+        elif path == "/api/compare":
+            self._json(_compare(root, body))
         elif path == "/api/signoff":
             _, results, conditions = _signoff(root, _arguments(body))
             self._json({"results": [r.model_dump(mode="json") for r in results],
@@ -604,6 +628,9 @@ tbody tr:hover{background:#f7faf7}.empty{padding:16px 0;font-size:14px}.error{co
 .badge.pass{color:#126645;background:#e0f5e7;border-color:#abd7ba}.badge.reject,.badge.fail{color:#9a2f21;background:#fff0eb;border-color:#efc2b5}
 .badge.manual_review{color:#855214;background:#fff4d9;border-color:#edd597}.count{font-size:12px;color:var(--muted);white-space:nowrap}
 #lab-results[aria-busy=true]{opacity:.65}
+.compare-panel{margin-bottom:17px}.compare-panel .card-head h2{margin-bottom:3px}
+#compare-matrix tbody tr{cursor:pointer}#compare-matrix tbody tr:focus-within{background:#eef7f0}
+#compare-matrix td .sub{display:block;margin-top:5px;max-width:24em}
 .verdict-strip{display:flex;flex-wrap:wrap;gap:8px}.verdict-strip:empty{display:none}.verdict-strip button{display:inline-flex;gap:8px;align-items:center}
 .result{border-left:3px solid #a5b7aa}.result.pass{border-left-color:#469d70}.result.reject{border-left-color:#c45a46}.result.manual_review{border-left-color:#bf8d35}
 .result .card-head{padding:14px 17px}.result h3{font:700 22px var(--mono)}.check{padding:11px 16px;border-top:1px solid #e2e9e2}
@@ -642,6 +669,9 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <article class="card"><div class="card-head split"><div class="seg" aria-label="清单视图"><button id="tab-bom" aria-pressed="true">BOM 分组</button><button id="tab-components" aria-pressed="false">器件清单</button></div><span id="list-count" class="count"></span></div><div id="inventory-table"></div></article></section>
 
 <section id="lab" hidden><div class="section-head"><div><h1>跨手册交互签核实验室</h1><p>调整每个位号的工况，查看确定性裕量公式与原厂 PDF 引文。</p></div><div class="seg" aria-label="器件类别"><button id="mode-ldo" aria-pressed="true">LDO 模式</button><button id="mode-mosfet" aria-pressed="false">MOSFET 模式</button></div></div>
+<article class="card compare-panel"><div class="card-head split"><div><h2>多厂商横向比选</h2><p class="sub" id="compare-state" role="status"></p></div>
+<button type="button" class="button primary" id="run-compare" aria-controls="compare-results">跨厂商候选一键比选</button></div>
+<div id="compare-results" class="padded stack" hidden></div></article>
 <div class="lab-layout"><div class="stack"><article class="card"><div class="padded stack"><div class="row"><label class="field" style="flex:1">预设场景<select id="preset"></select></label><button class="button" style="align-self:end" id="restore-preset">还原预设</button></div><label class="field">签核工程<select id="lab-project"></select></label></div>
 <details class="settings" id="sheet-settings"><summary>原件与候选手册</summary><div id="sheet-inputs" class="stack"></div></details><p id="part-pair" class="settings meta"></p></article>
 <article class="card"><div class="card-head split"><h2>位号工况</h2><button id="add-ref" class="button">添加位号</button></div><div id="conditions"></div></article></div>
@@ -693,6 +723,7 @@ async function api(path, body) {
 let manifest = {projects:[],datasheets:[],reports:[],assets:[],presets:[]};
 let snapshot = null, contexts = {}, selected = "", listView = "bom", inspectVersion = 0, mapPoints = [];
 let draft = null, live = null, revision = 0, timer = null, transaction = null, ecoBusy = false;
+let comparison = null, compareVersion = 0;
 let archiveSelection = "";
 const panels = ["inspect","lab","eco","archive"];
 function navigate() {
@@ -931,7 +962,80 @@ function signPayload() {
     const {category,project,orig_pdf,orig_part,cand_pdf,cand_part,conditions}=draft;
     return {category,project,orig_pdf,orig_part,cand_pdf,cand_part,conditions};
 }
-function scheduleSignoff() {
+function renderComparison() {
+    const {ranking,refdes,per_refdes_recommendations:recommendations}=comparison;
+    const actions={REPLACE:"替换",VERIFY_MISSING_EVIDENCE:"保留原件并补证",KEEP_ORIGINAL:"保留原件"};
+    const rows=ranking.map((row,index)=>{
+        const active=draft.cand_part.toUpperCase()===row.part_number.toUpperCase() && draft.cand_pdf===row.pdf_path;
+        const select=`<button type="button" class="ref" data-candidate="${index}" aria-pressed="${active}"
+            aria-label="切换签核候选料为 ${esc(row.part_number)}">${esc(row.part_number)}</button>`;
+        const cells=refdes.map(ref=>{
+            const cell=row.per_refdes[ref];
+            const limits=cell.bottlenecks.map(id=>cell.checks[id].title);
+            return badge(cell.status)+(limits.length?`<span class="sub">${esc(limits.join("、"))}</span>`:"");
+        });
+        return [mono(row.rank),esc(row.manufacturer || "待核实"),select,...cells,mono(row.pass_margin_summary)];
+    });
+    const decisions=refdes.map(ref=>{
+        const rec=recommendations[ref];
+        return [mono(ref),esc(actions[rec.action]),mono(rec.part_number),esc(rec.reason),esc(rec.missing_evidence.join("、") || "—")];
+    });
+    const details=[];
+    for (const row of ranking) for (const ref of refdes) {
+        const cell=row.per_refdes[ref];
+        for (const id of cell.bottlenecks) {
+            const c=cell.checks[id];
+            details.push([mono(row.part_number),mono(ref),esc(c.title),badge(c.status),
+                [c.reason,c.formula,c.missing_evidence.join("、")].filter(Boolean).map(esc).join("<br>")]);
+        }
+    }
+    const target=$("compare-results");
+    target.innerHTML=`<p><strong>全板 BOM 策略</strong>　${esc(comparison.strategy_summary)}</p>
+        <p class="sub">${esc(comparison.ranking_rule)} 点击候选行可切换签核料号。</p>
+        <div id="compare-matrix">${table(["排名","厂商","候选料号",...refdes,"通过位号最小裕量"],rows)}</div>
+        <h3>逐位号推荐</h3>${table(["位号","动作","料号","依据","待补证项"],decisions)}
+        ${details.length?`<details><summary>瓶颈原因与缺证明细</summary>${table(["候选料号","位号","核验项","状态","工程依据"],details)}</details>`:""}`;
+    target.hidden=false;
+}
+function clearComparison() {
+    ++compareVersion;
+    comparison=null;
+    $("compare-results").hidden=true;
+    $("compare-results").replaceChildren();
+    $("run-compare").disabled=false;
+    notice("compare-state");
+}
+$("run-compare").onclick=async()=>{
+    if (!draft || ecoBusy) return;
+    clearComparison();
+    const version=compareVersion;
+    const {category,project,orig_pdf,orig_part,conditions}=draft;
+    $("run-compare").disabled=true;
+    notice("compare-state","正在读取候选手册并逐位号签核…");
+    try {
+        const response=await api("/api/compare",{category,project:project || undefined,orig_pdf,orig_part,conditions});
+        if (version!==compareVersion) return;
+        comparison=response;
+        renderComparison();
+        notice("compare-state",`已比选 ${response.ranking.length} 个候选料，覆盖 ${response.refdes.length} 个位号`);
+    } catch(e) {
+        if (version===compareVersion) notice("compare-state",e.message,true);
+    } finally {
+        if (version===compareVersion) $("run-compare").disabled=false;
+    }
+};
+$("compare-results").onclick=e=>{
+    const button=e.target.closest("#compare-matrix tbody tr")?.querySelector("[data-candidate]");
+    if (!button || !comparison || ecoBusy) return;
+    const row=comparison.ranking[Number(button.dataset.candidate)];
+    draft.cand_part=row.part_number;
+    draft.cand_pdf=row.pdf_path;
+    $("compare-matrix").querySelectorAll("[data-candidate]").forEach(b=>pressed(b,b===button));
+    renderSheetInputs();
+    scheduleSignoff(true);
+};
+function scheduleSignoff(keepComparison=false) {
+    if (!keepComparison) clearComparison();
     const version=++revision;
     clearTimeout(timer); live=null; transaction=null;
     $("confirm").checked=false; $("lab-state").textContent="计算中…";
@@ -992,7 +1096,9 @@ $("verdicts").onclick=e=>{
 $("lab-project").onchange=e=>{draft.project=e.target.value; scheduleSignoff();};
 $("sheet-inputs").addEventListener("input",e=>{
     const key=e.target.dataset.setting; if (!key) return;
-    draft[key]=e.target.value; $("sheet-"+key.split("_")[0]).replaceChildren(); scheduleSignoff();
+    draft[key]=e.target.value; $("sheet-"+key.split("_")[0]).replaceChildren();
+    if (comparison && key.startsWith("cand_")) renderComparison();
+    scheduleSignoff(key.startsWith("cand_"));
 });
 $("sheet-inputs").onclick=e=>{if(e.target.dataset.extract) extractSheet(e.target.dataset.extract);};
 $("conditions").addEventListener("input",e=>{

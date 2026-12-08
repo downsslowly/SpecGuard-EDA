@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional
 from openai import OpenAI
 
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
+from specguard_eda.compare_engine import compare_candidates
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import execute_transactional_eco
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
@@ -270,6 +271,36 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "compare_candidate_substitutes",
+            "description": "一次读取多厂商原厂 PDF，按位号返回候选排序、三态矩阵、关键裕量、待补证项与 BOM 策略。选择料号后可单独签核并规划 ECO。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "category": {"type": "string", "enum": ["ldo", "mosfet"]},
+                    "orig_pdf": {"type": "string", "description": "原件 PDF 路径"},
+                    "orig_part": {"type": "string", "description": "原件完整订货料号"},
+                    "conditions": {
+                        "type": "array",
+                        "description": "逐位号工况，字段同 run_ldo_signoff 或 run_mosfet_signoff。给定 LDO 最高环境温度时传 ambient_temp_max_c。",
+                        "items": {"type": "object", "properties": {"refdes": {"type": "string"}},
+                                  "required": ["refdes"]},
+                    },
+                    "candidates": {
+                        "type": "array", "description": "可选，省略时从默认多厂商候选目录选取",
+                        "items": {"type": "object", "properties": {
+                            "pdf_path": {"type": "string"}, "part_number": {"type": "string"},
+                            "lcsc": {"type": ["string", "null"]}}, "required": ["pdf_path", "part_number"]},
+                    },
+                    "datasheets_dir": {"type": "string", "description": "默认候选 PDF 所在目录，默认为 datasheets"},
+                    "project_dir": {"type": "string", "description": "可选，关联 .eprj3 工程目录"},
+                },
+                "required": ["category", "orig_pdf", "orig_part", "conditions"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "execute_sandbox_eco",
             "description": "基于最近一次 run_ldo_signoff 签核结果，在整目录隔离沙箱副本中仅对 PASS 位号执行选择性 ECO（默认 dry_run=true，仅显式要求真实改版时传 dry_run=false），并输出重开四项硬断言审计报告。",
             "parameters": {
@@ -339,6 +370,7 @@ class SpecGuardToolSession:
                 "run_ldo_signoff": self._tool_run_signoff,
                 "run_mosfet_signoff": self._tool_run_mosfet_signoff,
                 "run_generic_signoff": self._tool_run_generic_signoff,
+                "compare_candidate_substitutes": self._tool_compare_candidate_substitutes,
                 "execute_sandbox_eco": self._tool_execute_eco,
             }
             if tool_name not in handler_map:
@@ -569,6 +601,23 @@ class SpecGuardToolSession:
                 ctx = locate_refdes_context(snap, cond.refdes)
         res = evaluate_generic_substitution(self.sheets[orig_key], self.sheets[cand_key], cond, ctx)
         return self._record_signoff_results([res])
+
+    def _tool_compare_candidate_substitutes(self, args: dict[str, Any]) -> dict[str, Any]:
+        report = compare_candidates(
+            args["category"], args["orig_pdf"], args["orig_part"], args["conditions"],
+            candidates=args.get("candidates"), datasheets_dir=args.get("datasheets_dir", "datasheets"),
+            project_dir=args.get("project_dir"),
+        )
+        # Keep the ranking evidence small enough for a tool message. A comparison does
+        # not register a single-candidate sign-off for the session's ECO transaction.
+        for row in report["ranking"]:
+            for cell in row["per_refdes"].values():
+                del cell["checks"]
+        return {"ok": True, "category": report["category"], "orig_part": report["orig_part"],
+                "refdes": report["refdes"], "ranking": report["ranking"], "ranking_rule": report["ranking_rule"],
+                "per_refdes_recommendations": report["per_refdes_recommendations"],
+                "board_strategy": report["board_strategy"], "bom_plan": report["bom_plan"],
+                "strategy_summary": report["strategy_summary"]}
 
     def _record_signoff_results(self, results: list[RefdesSignOffResult]) -> dict[str, Any]:
         # ECO 使用最近一批签核，横评保留本次对话中每个位号的最新证据与结论。
