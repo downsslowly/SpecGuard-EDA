@@ -1,0 +1,79 @@
+{
+  "name": "Case3_HeldOut_Domestic_LDO_Board",
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "0ce7376a66c322f0": {
+        "uuid": "0ce7376a66c322f0",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "c05aecfe97651323": {
+        "uuid": "c05aecfe97651323",
+        "name": "Schematic1",
+        "board": "0ce7376a66c322f0",
+        "source": "",
+        "version": "1796723493216",
+        "updateTime": 1796723493216
+      }
+    },
+    "sheets": {
+      "cd0317092f5207de": {
+        "uuid": "cd0317092f5207de",
+        "title": "P1",
+        "schematic_uuid": "c05aecfe97651323",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796723493216",
+        "updateTime": 1796723493216
+      }
+    },
+    "pcbs": {
+      "a30bf65a8ad52ad3": {
+        "uuid": "a30bf65a8ad52ad3",
+        "title": "PCB1",
+        "board": "0ce7376a66c322f0",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796723500198",
+        "updateTime": 1796723500198
+      }
+    },
+    "panels": {
+      "a991e41ae25c8d49": {
+        "uuid": "a991e41ae25c8d49",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {},
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "64f653dad2df0a88",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  },
+  "default_sheet": "64f653dad2df0a88"
+}

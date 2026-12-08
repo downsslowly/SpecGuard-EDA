@@ -1,0 +1,79 @@
+{
+  "name": "Case2_Dual_MOSFET_LoadSwitch_Board",
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "110638dbd1b00dbe": {
+        "uuid": "110638dbd1b00dbe",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "be867bd867401258": {
+        "uuid": "be867bd867401258",
+        "name": "Schematic1",
+        "board": "110638dbd1b00dbe",
+        "source": "",
+        "version": "1796723707647",
+        "updateTime": 1796723707647
+      }
+    },
+    "sheets": {
+      "78ce4829b6363f3e": {
+        "uuid": "78ce4829b6363f3e",
+        "title": "P1",
+        "schematic_uuid": "be867bd867401258",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796723707647",
+        "updateTime": 1796723707647
+      }
+    },
+    "pcbs": {
+      "2bc6e766a0230303": {
+        "uuid": "2bc6e766a0230303",
+        "title": "PCB1",
+        "board": "110638dbd1b00dbe",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796723714552",
+        "updateTime": 1796723714552
+      }
+    },
+    "panels": {
+      "ee0f85585c72db69": {
+        "uuid": "ee0f85585c72db69",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {},
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "fffc25640cba9e91",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  },
+  "default_sheet": "fffc25640cba9e91"
+}

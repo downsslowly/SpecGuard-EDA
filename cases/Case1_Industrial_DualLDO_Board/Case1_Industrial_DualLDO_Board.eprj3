@@ -1,0 +1,79 @@
+{
+  "name": "Case1_Industrial_DualLDO_Board",
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "95149f6868f39ea5": {
+        "uuid": "95149f6868f39ea5",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "9d92c5f5a1a0e33f": {
+        "uuid": "9d92c5f5a1a0e33f",
+        "name": "Schematic1",
+        "board": "95149f6868f39ea5",
+        "source": "",
+        "version": "1796723429207",
+        "updateTime": 1796723429207
+      }
+    },
+    "sheets": {
+      "19b979c167951c0a": {
+        "uuid": "19b979c167951c0a",
+        "title": "P1",
+        "schematic_uuid": "9d92c5f5a1a0e33f",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796723429207",
+        "updateTime": 1796723429207
+      }
+    },
+    "pcbs": {
+      "99df1900ad300ae3": {
+        "uuid": "99df1900ad300ae3",
+        "title": "PCB1",
+        "board": "95149f6868f39ea5",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796723435510",
+        "updateTime": 1796723435510
+      }
+    },
+    "panels": {
+      "ff53af690b7ae597": {
+        "uuid": "ff53af690b7ae597",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {},
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "5437d487bc196ac3",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  },
+  "default_sheet": "5437d487bc196ac3"
+}
