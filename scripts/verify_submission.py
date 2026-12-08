@@ -1,0 +1,396 @@
+"""SpecGuard-EDA 一键离线提交验收脚本（G1–G5 全链路确定性核查）。
+
+无需联网、无需打开嘉立创EDA桌面客户端，数秒内逐项核验：
+- G1：3 套 0-DRC .eprj3 正式工程解析（器件数 / 81 已接网焊盘 / 关键位号拓扑）
+- G2：6 家原厂 9 份真实 PDF 零配置离线抽取（版本号 / 页码 / TLV755P DBV 热阻 RθJA）
+- G3：3 套板活体 ECO 重开审计报告全 0 快照 + 12 张 4800px 原生 PNG 实时 SHA-256 一致性
+- G4：PCB 同步中断故障注入逐文件 SHA-256 零改动归档 + Case 3 留出签核报告
+- G5：标准 SKILL.md frontmatter、强制赛事标签 #嘉立创EDA AI生态热身赛、文档与 Git 历史
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+# 允许直接以 `python scripts/verify_submission.py` 运行
+DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(DEFAULT_REPO_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(DEFAULT_REPO_ROOT / "src"))
+
+from specguard_eda.datasheet_evidence import extract_datasheet  # noqa: E402
+from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context  # noqa: E402
+from specguard_eda.pdf_grounding import extract_mosfet_datasheet  # noqa: E402
+
+REQUIRED_TAG = "#嘉立创EDA AI生态热身赛"
+
+EXPECTED_BOARDS = [
+    ("cases/Case1_Industrial_DualLDO_Board", 16, 38, ["U3", "U7"]),
+    ("cases/Case2_Dual_MOSFET_LoadSwitch_Board", 12, 28, ["Q1", "Q2"]),
+    ("cases/Case3_HeldOut_Domestic_LDO_Board", 6, 15, ["U1"]),
+]
+
+EXPECTED_LDO_PDFS = [
+    ("datasheets/tps7a20.pdf", "TPS7A2033PDBVR"),
+    ("datasheets/tlv755p.pdf", "TLV75533PDBVR"),
+    ("datasheets/tps7a02.pdf", "TPS7A0233PDBVR"),
+    ("datasheets/ap2112.pdf", "AP2112K-3.3TRG1"),
+    ("datasheets/rt9193.pdf", "RT9193-33GB"),
+    ("datasheets/me6211.pdf", "ME6211C33M5G-N"),
+]
+
+EXPECTED_MOSFET_PDFS = [
+    ("datasheets/ao3400a.pdf", "AO3400A"),
+    ("datasheets/si2302cds.pdf", "Si2302CDS-T1-GE3"),
+    ("datasheets/dmg2302u.pdf", "DMG2302U"),
+]
+
+EXPECTED_ECO_CASES = [
+    ("case1", "reports/showcase/case1_dual_ldo_eco"),
+    ("case2", "reports/showcase/case2_dual_mosfet_eco"),
+    ("case3", "reports/showcase/case3_heldout_domestic_ldo"),
+]
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _check_g1(repo: Path) -> dict[str, Any]:
+    details: list[dict[str, Any]] = []
+    errors: list[str] = []
+    total_connected_pads = 0
+
+    for rel, exp_parts, exp_pads, refs in EXPECTED_BOARDS:
+        proj = repo / rel
+        if not proj.is_dir():
+            errors.append(f"缺少工程目录: {rel}")
+            continue
+        snap = load_board_snapshot(proj)
+        part_cnt = len(snap.components)
+        pad_cnt = sum(len(pc.pad_nets) for pc in snap.pcb_components.values())
+        total_connected_pads += pad_cnt
+        ref_ok = True
+        for ref in refs:
+            ctx = locate_refdes_context(snap, ref)
+            if not ctx.supply_net:
+                ref_ok = False
+                errors.append(f"{rel} 位号 {ref} 缺少 supply_net")
+        if part_cnt != exp_parts or pad_cnt != exp_pads:
+            errors.append(f"{rel} 器件/焊盘数不符: 实测 {part_cnt}/{pad_cnt}，预期 {exp_parts}/{exp_pads}")
+        details.append({
+            "project": rel,
+            "components": part_cnt,
+            "connected_pads": pad_cnt,
+            "routing_digest": snap.pcb_routing_digest[:12],
+            "refs_checked": refs,
+            "refs_ok": ref_ok,
+        })
+
+    if total_connected_pads != 81:
+        errors.append(f"3 套工程合计已接网焊盘应为 81，实测 {total_connected_pads}")
+
+    return {
+        "goal": "G1",
+        "title": "3 套 0-DRC .eprj3 工程静态解析与位号拓扑定位",
+        "ok": len(errors) == 0,
+        "total_connected_pads": total_connected_pads,
+        "boards": details,
+        "errors": errors,
+    }
+
+
+def _check_g2(repo: Path) -> dict[str, Any]:
+    details: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for rel, part in EXPECTED_LDO_PDFS:
+        pdf = repo / rel
+        if not pdf.is_file():
+            errors.append(f"缺少 LDO 手册: {rel}")
+            continue
+        sheet = extract_datasheet(pdf, part)
+        cited = [k for k, p in sheet.params.items() if p.evidence and p.evidence.page > 0]
+        if not sheet.doc_revision:
+            errors.append(f"{part} 缺少 doc_revision")
+        if not cited:
+            errors.append(f"{part} 未抽取到带页码引用的参数")
+        rtheta_val = None
+        if "rtheta_ja" in sheet.params:
+            p = sheet.params["rtheta_ja"]
+            rtheta_val = p.value if p.value is not None else p.max_value
+        if part == "TLV75533PDBVR" and (rtheta_val is None or abs(rtheta_val - 231.1) > 0.2):
+            errors.append(f"TLV75533PDBVR DBV 热阻 rtheta_ja 异常: {rtheta_val}")
+        details.append({
+            "category": "ldo",
+            "pdf": rel,
+            "part_number": sheet.part_number,
+            "doc_revision": sheet.doc_revision,
+            "cited_param_count": len(cited),
+            "rtheta_ja": rtheta_val,
+        })
+
+    for rel, part in EXPECTED_MOSFET_PDFS:
+        pdf = repo / rel
+        if not pdf.is_file():
+            errors.append(f"缺少 MOSFET 手册: {rel}")
+            continue
+        sheet = extract_mosfet_datasheet(pdf, part)
+        cited = [k for k, p in sheet.params.items() if p.evidence and p.evidence.page > 0]
+        if not sheet.doc_revision:
+            errors.append(f"{part} 缺少 doc_revision")
+        if not cited:
+            errors.append(f"{part} 未抽取到带页码引用的参数")
+        details.append({
+            "category": "mosfet",
+            "pdf": rel,
+            "part_number": sheet.part_number,
+            "doc_revision": sheet.doc_revision,
+            "cited_param_count": len(cited),
+        })
+
+    return {
+        "goal": "G2",
+        "title": "6 家原厂 9 份真实 PDF 零配置离线抽取（含热阻 RθJA）",
+        "ok": len(errors) == 0,
+        "datasheet_count": len(details),
+        "datasheets": details,
+        "errors": errors,
+    }
+
+
+def _check_g3(repo: Path) -> dict[str, Any]:
+    errors: list[str] = []
+    eco_summary: list[dict[str, Any]] = []
+
+    for label, rel_dir in EXPECTED_ECO_CASES:
+        d = repo / rel_dir
+        for ext in ("json", "md", "html"):
+            if not (d / f"eco_audit_report.{ext}").is_file():
+                errors.append(f"缺少 {rel_dir}/eco_audit_report.{ext}")
+        jp = d / "eco_audit_report.json"
+        if jp.is_file():
+            data = json.loads(jp.read_text(encoding="utf-8"))
+            reopen = (data.get("diffs") or {}).get("reopen_native_audit") or {}
+            reopen_ok = (
+                data.get("success") is True
+                and reopen.get("schDrcErrors") == 0
+                and reopen.get("schDrcWarnings") == 0
+                and reopen.get("pcbState") == "passed"
+                and reopen.get("pcbTotalCount") == 0
+                and reopen.get("pcbFailedItems") == 0
+                and reopen.get("ratlinesTotal") == 0
+            )
+            if not reopen_ok:
+                errors.append(f"{label} 重开复验快照未全 0 通过: success={data.get('success')}, reopen={reopen}")
+            eco_summary.append({
+                "case": label,
+                "success": data.get("success"),
+                "replaced": data.get("target_refdes_replaced"),
+                "preserved": data.get("target_refdes_preserved"),
+                "reopen_zero_drc": reopen_ok,
+            })
+
+    manifest_path = repo / "docs/assets/visual_evidence.json"
+    png_verified = 0
+    png_expected = 0
+    if not manifest_path.is_file():
+        errors.append("缺少视觉证据清单 docs/assets/visual_evidence.json")
+    else:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        images = manifest.get("images") or {}
+        png_expected = len(images)
+        if png_expected < 12:
+            errors.append(f"视觉证据图数量不足 12 张，当前仅 {png_expected} 张")
+        for filename, meta in images.items():
+            img = repo / "docs/assets" / filename
+            if not img.is_file():
+                errors.append(f"缺少视觉证据 PNG: docs/assets/{filename}")
+                continue
+            actual_sha = _sha256_file(img)
+            if actual_sha != meta.get("sha256"):
+                errors.append(f"PNG SHA-256 不一致: {filename} (实测 {actual_sha[:12]} != 清单 {str(meta.get('sha256'))[:12]})")
+            else:
+                png_verified += 1
+
+    return {
+        "goal": "G3",
+        "title": "3 套板活体 ECO 重开全 0 归档与 12 张 4800px 原生图 SHA-256 校验",
+        "ok": len(errors) == 0,
+        "eco_cases": eco_summary,
+        "png_verified": png_verified,
+        "png_expected": png_expected,
+        "errors": errors,
+    }
+
+
+def _check_g4(repo: Path) -> dict[str, Any]:
+    errors: list[str] = []
+    fault_path = repo / "reports/showcase/fault_injection_mid_sync_abort.json"
+    fault_ok = False
+    if not fault_path.is_file():
+        errors.append("缺少故障注入归档 reports/showcase/fault_injection_mid_sync_abort.json")
+    else:
+        fdata = json.loads(fault_path.read_text(encoding="utf-8"))
+        before = fdata.get("per_file_sha256_before") or {}
+        after = fdata.get("per_file_sha256_after") or {}
+        fault_ok = (
+            fdata.get("success") is False
+            and fdata.get("rolled_back") is True
+            and fdata.get("all_files_byte_identical") is True
+            and len(before) >= 5
+            and before == after
+        )
+        if not fault_ok:
+            errors.append("故障注入归档未满足回滚与逐文件 SHA-256 一致要求")
+
+    for rel in (
+        "reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.md",
+        "reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.html",
+        "reports/showcase/final_verification.json",
+    ):
+        if not (repo / rel).is_file():
+            errors.append(f"缺少 G4 归档文件: {rel}")
+
+    return {
+        "goal": "G4",
+        "title": "异常故障注入原工程零改动与 Case 3 留出签核归档",
+        "ok": len(errors) == 0,
+        "fault_injection_verified": fault_ok,
+        "errors": errors,
+    }
+
+
+def _find_git() -> str | None:
+    found = shutil.which("git")
+    if found:
+        return found
+    portable = Path(r"D:\workbuddy\versions\5.12.3\resources\vendor\PortableGit\cmd\git.exe")
+    return str(portable) if portable.is_file() else None
+
+
+def _check_g5(repo: Path) -> dict[str, Any]:
+    errors: list[str] = []
+
+    skill_path = repo / "skills/specguard-eda/SKILL.md"
+    skill_name = None
+    if not skill_path.is_file():
+        errors.append("缺少 skills/specguard-eda/SKILL.md")
+    else:
+        text = skill_path.read_text(encoding="utf-8")
+        m = re.match(r"^---\r?\n(.*?)\r?\n---", text, flags=re.DOTALL)
+        if not m:
+            errors.append("SKILL.md 缺少合法 YAML frontmatter")
+        else:
+            fm = m.group(1)
+            nm = re.search(r"^name:\s*(\S+)", fm, flags=re.MULTILINE)
+            dm = re.search(r"^description:\s*(.+)", fm, flags=re.MULTILINE)
+            skill_name = nm.group(1) if nm else None
+            if not nm or not dm:
+                errors.append("SKILL.md YAML frontmatter 缺少 name 或 description")
+
+    for rel in ("README.md", "docs/DEMO_SCRIPT.md"):
+        p = repo / rel
+        if not p.is_file():
+            errors.append(f"缺少文档: {rel}")
+        elif REQUIRED_TAG not in p.read_text(encoding="utf-8"):
+            errors.append(f"{rel} 缺少赛事强制标签 {REQUIRED_TAG}")
+
+    for rel in ("ACCEPTANCE.md", "providers.example.json", "docs/PROPOSAL_V3.md"):
+        if not (repo / rel).is_file():
+            errors.append(f"缺少提交材料: {rel}")
+
+    commit_count: int | None = None
+    git_bin = _find_git()
+    if git_bin and (repo / ".git").exists():
+        proc = subprocess.run(
+            [git_bin, "-C", str(repo), "rev-list", "--count", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if proc.returncode == 0 and proc.stdout.strip().isdigit():
+            commit_count = int(proc.stdout.strip())
+
+    return {
+        "goal": "G5",
+        "title": "标准 SKILL.md、赛事标签、开源文档与 Git 历史核验",
+        "ok": len(errors) == 0,
+        "skill_name": skill_name,
+        "required_tag": REQUIRED_TAG,
+        "git_commits": commit_count,
+        "errors": errors,
+    }
+
+
+def verify_submission(repo_root: str | Path = DEFAULT_REPO_ROOT) -> dict[str, Any]:
+    repo = Path(repo_root).resolve()
+    checks = [
+        _check_g1(repo),
+        _check_g2(repo),
+        _check_g3(repo),
+        _check_g4(repo),
+        _check_g5(repo),
+    ]
+    all_ok = all(c["ok"] for c in checks)
+    return {
+        "repo_root": str(repo),
+        "all_ok": all_ok,
+        "checks": checks,
+    }
+
+
+def _print_human_report(result: dict[str, Any]) -> None:
+    print("=" * 72)
+    print(f"SpecGuard-EDA 竞赛提交一键离线验收仪表盘 ({REQUIRED_TAG})")
+    print(f"仓库目录: {result['repo_root']}")
+    print("=" * 72)
+    for c in result["checks"]:
+        badge = "[PASS]" if c["ok"] else "[FAIL]"
+        print(f"{badge} {c['goal']} · {c['title']}")
+        if c["goal"] == "G1":
+            print(f"       已验证 3 套 .eprj3 工程，合计已接网焊盘 = {c['total_connected_pads']}")
+        elif c["goal"] == "G2":
+            print(f"       已零配置抽取 {c['datasheet_count']} 份真实原厂 PDF（6 LDO + 3 MOSFET）")
+        elif c["goal"] == "G3":
+            print(
+                f"       活体 ECO 重开全 0 = {sum(1 for x in c['eco_cases'] if x['reopen_zero_drc'])}/{len(c['eco_cases'])}，"
+                f"原生 4800px PNG SHA-256 = {c['png_verified']}/{c['png_expected']}"
+            )
+        elif c["goal"] == "G4":
+            print(f"       同步中断故障注入原工程逐文件零改动 = {c['fault_injection_verified']}")
+        elif c["goal"] == "G5":
+            print(f"       Skill = {c['skill_name']} | 强制标签齐全 | Git 提交数 = {c['git_commits']}")
+        for err in c["errors"]:
+            print(f"       ! 错误: {err}")
+    print("-" * 72)
+    print("总体结论:", "ALL PASS (G1-G5 全部离线核验通过)" if result["all_ok"] else "FAILED (存在未通过项)")
+    print("=" * 72)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="SpecGuard-EDA G1-G5 一键离线验收脚本")
+    parser.add_argument("--repo-root", default=str(DEFAULT_REPO_ROOT), help="SpecGuard-EDA 仓库根目录")
+    parser.add_argument("--json", action="store_true", help="以 JSON 格式输出核验结果")
+    args = parser.parse_args(argv)
+
+    result = verify_submission(args.repo_root)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        _print_human_report(result)
+    return 0 if result["all_ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

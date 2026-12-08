@@ -51,7 +51,7 @@ flowchart LR
 
 | 位号 / 场景 | 候选器件（厂商） | 核心判定依据与量化裕量 | 签核结论 | 活体 ECO 结果 |
 | :--- | :--- | :--- | :---: | :--- |
-| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐上限 `5.50 - 5.25 = +0.25 V`，压差/EN/有效电容全过 | **PASS** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `74d9d9558a8e` 零旁改，7/7 断言 PASS |
+| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐上限 `5.50 - 5.25 = +0.25 V`，压差/EN/有效电容全过 | **PASS** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `5ecc07febdf9` 零旁改，7/7 断言 PASS |
 | **U7 (`VIN≤5.80V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 虽 `< 6.0V` 绝对最大值，但违反推荐上限 `5.50 - 5.80 = -0.30 V` | **REJECT** | 拦截并保留 `U7` 原件 `TPS7A2033PDBVR`，原工程字节零改动 |
 | **U7 (`VIN≤5.80V`)** | `AP2112K-3.3TRG1` (Diodes, `DS39724`) | 经 PDF 原句门控核验推荐上限 `6.00 - 5.80 = +0.20 V`，SOT-23-5 脚位一致 | **PASS** | 证明同板越限位号可跨厂商择优替代 |
 | **U7 (`VIN≤5.80V`)** | `RT9193-33GB` (Richtek, `DS9193-18`) | Pin 4 为 `BP`（噪声旁路）非 `NC` + 推荐上限 `5.50V` 越限 | **REJECT** | 双重拦截，自动输出 Pin 4 外围改版人工指引 |
@@ -80,7 +80,7 @@ flowchart LR
 
 | 位号 | 板卡工况 | 候选器件（Vishay `S12-2336-Rev. D`） | 定量裕量 | 签核结论 | 活体 ECO 结果 |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| **Q1** | `12V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `+8.00V`，ID `+1.40A`，Vth `+2.45V`，PD `+0.6279W` | **PASS** | 沙箱副本精准替换 `Q1`，BOM 拆分为 `1+1`，布线指纹 `377774ddd305` 零旁改，7/7 断言 PASS |
+| **Q1** | `12V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `+8.00V`，ID `+1.40A`，Vth `+2.45V`，PD `+0.6279W` | **PASS** | 沙箱副本精准替换 `Q1`，BOM 拆分为 `1+1`，布线指纹 `08ab2631ffe3` 零旁改，7/7 断言 PASS |
 | **Q2** | `24V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `20 - 24 = -4.00 V` | **REJECT** | 拦截并保留 `Q2` 原件 `AO3400A` |
 
 ---
@@ -99,9 +99,10 @@ uv venv .venv --python 3.11
 uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
-### 2. 运行全部自动化单元测试（无需 API Key / 无需编辑器）
+### 2. 运行全部自动化单元测试与一键离线提交验收（无需 API Key / 无需编辑器）
 ```powershell
 .\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
 ### 3. 一键复现典型命令
@@ -151,13 +152,13 @@ SpecGuard-EDA/
 │   ├── Case1_Industrial_DualLDO_Board/
 │   ├── Case2_Dual_MOSFET_LoadSwitch_Board/
 │   ├── Case3_HeldOut_Domestic_LDO_Board/
-│   └── conditions/                # Case 1~4 标准工况 JSON
+│   └── conditions/                # 标准工况 JSON（含双 LDO / 双 MOSFET / 国产留出 / 85°C 热失控）
 ├── docs/
 │   ├── PROPOSAL_V3.md             # 过审立项方案文档
 │   ├── DEMO_SCRIPT.md             # 3 分钟高清演示分镜与口播脚本
 │   └── assets/                    # 12 张 4800px 真实嘉立创EDA改前后原生板图与清单
 ├── reports/showcase/              # 3 套板活体 ECO 审计报告、留出复测与故障注入归档
-├── scripts/                       # 演示板构建与原生板图导出工具脚本
+├── scripts/                       # 演示板构建、原生板图导出与一键离线验收脚本（verify_submission.py）
 ├── skills/
 │   └── specguard-eda/SKILL.md     # 符合开放规范的 Agent Skill 定义
 ├── src/specguard_eda/
@@ -170,11 +171,11 @@ SpecGuard-EDA/
 │   ├── cli_bridge.py              # 嘉立创EDA专业版 lceda-pro CLI 安全封装（Tier-1/Tier-2）
 │   ├── eco_transaction.py         # 整目录工作副本事务 ECO、溯源预检与重开四项硬断言
 │   ├── reporting.py               # ECO 变更单与签核报告（Markdown + 独立离线 HTML）
-│   ├── web_workbench.py           # 零额外依赖交互式本地 Web Workbench 控制台
-│   ├── agent_runner.py            # OpenAI 兼容多模型工具调用 Agent 执行器
-│   ├── benchmark_models.py        # 跨厂商多模型同用例横评套件
-│   └── cli.py                     # specguard 命令行统一入口
-├── tests/                         # 131 项全链路自动化测试（解析、PDF、签核、ECO、Web UI）
+│   ├── web_workbench.py           # 零额外依赖交互式本地 Web Workbench 控制台（5 预设 + Ta 滑块）
+│   ├── agent_runner.py            # OpenAI 兼容多模型工具调用 Agent 执行器（LDO + MOSFET）
+│   ├── benchmark_models.py        # 跨厂商多模型 6 用例同版本横评套件（含 85°C 热失控与 MOSFET）
+│   └── cli.py                     # specguard 命令行统一入口（11 个子命令）
+├── tests/                         # 137 项全链路自动化测试（解析、PDF、签核、ECO、Web UI、一键验收）
 ├── providers.example.json         # 全球主流模型厂商 OpenAI-Compat 配置模板
 ├── ACCEPTANCE.md                  # G1~G5 立项目标逐项验收核对表
 └── pyproject.toml

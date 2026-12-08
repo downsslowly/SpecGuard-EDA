@@ -1,13 +1,17 @@
 """SpecGuard-EDA 统一命令行入口（`specguard`）。
 
-提供 6 个面向硬件工程师与评委复现的子命令：
+提供 11 个面向硬件工程师与评委复现的子命令：
+- `specguard ui`           ：启动零额外依赖本地交互式 Web Workbench 工作台
 - `specguard doctor`       ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
 - `specguard inspect`      ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
-- `specguard extract-pdf`  ：从真实原厂 PDF 抽取带文档版本与页码引用的结构化规格
-- `specguard signoff`      ：执行确定性跨手册逐位号三态签核并生成 Markdown + HTML 报告
-- `specguard eco`          ：在整目录隔离工作副本执行选择性替代料 ECO 与重开四项硬断言审计
+- `specguard extract-pdf`  ：从真实原厂 PDF 抽取带文档版本、热阻与页码引用的结构化规格
+- `specguard pdf-search`   ：面向任意中英文原厂 PDF 的通用额定值/引脚证据检索
+- `specguard signoff`      ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
+- `specguard eco`          ：在整目录隔离工作副本执行 LDO 选择性替代料 ECO 与重开四项硬断言审计
+- `specguard mosfet-signoff`：执行功率 MOSFET 7 项确定性三态签核并生成报告
+- `specguard mosfet-eco`   ：在整目录隔离工作副本执行功率 MOSFET 选择性 ECO 与重开审计
 - `specguard agent`        ：使用任意 OpenAI 兼容模型运行多轮工具调用 Agent
-- `specguard benchmark`    ：跨多家主流大模型厂商运行同版本同用例兼容性横评
+- `specguard benchmark`    ：跨多家主流大模型厂商运行 6 用例同版本兼容性横评
 """
 from __future__ import annotations
 

@@ -1,73 +1,119 @@
 ---
 name: specguard-eda
-description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适配审查与事务级 ECO 复验技能。用于：当硬件工程师拿到缺料/停产通知并手握已有原理图与 PCB 工程时，定位指定位号及其供电/输出/EN/电容拓扑，基于真实原厂 PDF 手册执行严格隔离推荐工作条件与绝对最大值的定量三态签核（PASS/REJECT/MANUAL_REVIEW），并在整目录事务工作副本上仅对 PASS 位号执行选择性替代料替换与保存重开四项硬断言复验。"
+description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适配审查与事务级 ECO 复验技能。支持固定输出 LDO（9 项电气 + 第 10 项结温热裕量 thermal_tj）、功率 MOSFET（7 项约束）与通用 IC，覆盖 6 家原厂 9 份真实 PDF 零配置离线抽取、防幻觉原句回查门控、同名异厂溯源拦截、零依赖交互式 Web 工作台（specguard ui）以及整目录沙箱选择性 ECO 与重开四项硬断言复验。"
 ---
 
 # SpecGuard-EDA：板级替代料适配审查与事务级 ECO 复验
 
 ## 适用场景与边界
 
-- **适用**：嘉立创EDA专业版 `.eprj3` 整目录工程的板级固定输出 LDO 替代料适配审查、同板同料多位号选择性改版、以及基于 `lceda-pro` CLI 的事务级 ECO 与重开等价审计。
-- **不越权**：本技能**不替代**复杂高速 SI/PI、板级热仿真或无证据猜测；缺失手册条款或缺失板卡工况时，一律输出 `MANUAL_REVIEW` 并明确列出缺失证据清单。
+- **适用**：嘉立创EDA专业版 `.eprj3` 整目录工程的板级替代料适配审查（固定输出 LDO / 功率 MOSFET / 通用 IC）、同板同料多位号选择性改版、高温结温热失控拦截（`thermal_tj`），以及基于 `lceda-pro` CLI 的整目录隔离副本事务级 ECO 与重开等价审计。
+- **不越权**：本技能**不替代**复杂高速 SI/PI 仿真、整板 3D 热场仿真或无证据猜测；缺失手册条款或缺失板卡工况时，一律输出 `MANUAL_REVIEW` 并明确列出精确缺失证据清单。
+
+## 支持的原厂 PDF 零配置离线抽取与防幻觉门控
+
+- **固定输出 LDO（6 份真实 PDF，含封装热阻 `RθJA` 与文档版本/章节/1-based 页码）**：
+  - Texas Instruments：`datasheets/tps7a20.pdf` (`TPS7A2033PDBVR`, `SBVS338H`)、`datasheets/tlv755p.pdf` (`TLV75533PDBVR`, `SBVS320D`)、`datasheets/tps7a02.pdf` (`TPS7A0233PDBVR`, `SBVS277C`)
+  - Diodes Incorporated：`datasheets/ap2112.pdf` (`AP2112K-3.3TRG1`, `DS39724 Rev. 2 - 2`)
+  - Richtek 立锜：`datasheets/rt9193.pdf` (`RT9193-33GB`, `DS9193-18`)
+  - 南京微盟 MICRONE：`datasheets/me6211.pdf` (`ME6211C33M5G-N`, `V14`)
+- **功率 MOSFET（3 份真实 PDF）**：
+  - Alpha & Omega：`datasheets/ao3400a.pdf` (`AO3400A`, `Rev 3.1`)
+  - Vishay Siliconix：`datasheets/si2302cds.pdf` (`Si2302CDS-T1-GE3`, `S12-2336-Rev. D`)
+  - Diodes Incorporated：`datasheets/dmg2302u.pdf` (`DMG2302U`, `DS31838 Rev. 5 - 3`)
+- **通用中英文 PDF 检索与防幻觉原句门控**：对任意其他原厂 PDF 使用 `specguard pdf-search` 定位高相关页码，并经 `verify_grounded_spec_sheet` 逐条校验页码与原句匹配，未通过门控的字段一律剔除并转 `MANUAL_REVIEW`。
 
 ## 核心工程护栏（不可违背）
 
-1. **严禁原地修改原始工程目录**：所有改版前必须整目录复制至独立事务沙箱副本，任何一步失败/拒换/断连都必须保持原工程字节级 SHA-256 零改动。
+1. **严禁原地修改原始工程目录**：所有改版前必须整目录复制至独立事务沙箱副本，任何一步失败/拒换/断连都必须保持原工程逐文件 SHA-256 零改动。
 2. **严禁混淆额定值等级**：
-   - `5.1 Absolute Maximum Ratings`（绝对最大值）**绝不可**当作 `5.3 Recommended Operating Conditions`（推荐工作条件）；
+   - `Absolute Maximum Ratings`（绝对最大值）**绝不可**当作 `Recommended Operating Conditions`（推荐工作条件）；
    - `Typical`（典型值）**绝不可**当作 `Guaranteed Min/Max`（保证上下限）。
-3. **严禁凭记忆填补参数或猜测工况**：原件与候选件规格必须来自真实原厂 PDF（带完整订货料号、文档版本、章节与页码）；板上 `VIN_min/max`、`IOUT_max`、`EN_high/low`、`COUT_effective` 缺失时必须传入 `null` 触发 `MANUAL_REVIEW`。
-4. **同料多位号逐位号独立签核**：如同一块板上 `U3`（`VIN≤5.25V`）与 `U7`（`VIN≤5.80V`）使用同料号，必须分别独立签核；只替换 `PASS` 位号，严格保留 `REJECT`/`MANUAL_REVIEW` 位号。
-5. **严禁在脏 PCB 上盲目全量导入**：`PCB_Document.importChanges` 为全量导入，ECO 前必须先校验原理图与 PCB 是否已存在未同步脏差异；发现脏差异默认拦截。
+3. **结温热裕量防烧片（第 10 项 `thermal_tj`）**：给出环境温度上限 `ambient_temp_max_c` 时，强制按 `Tj_est = Ta + (VIN_max - VOUT)·IOUT·RθJA ≤ TJ_max` 复核；即使 9 项电气边界全部通过，结温越限仍强制 `REJECT`。
+4. **同名异厂溯源拦截**：ECO 前校验板上器件制造商/立创编号与原件手册厂商一致性（如拦截用 AOS 手册给华朔 `C700953` 签核，仅放行原厂 AOS `C20917`）。
+5. **严禁凭记忆填补参数或猜测工况**：缺失 `VIN_min/max`、`IOUT_max`、`EN_high/low`、`COUT_effective` 或 MOSFET `VDS/ID/VGS` 时必须传 `null` 触发 `MANUAL_REVIEW`。
+6. **同料多位号逐位号独立签核 + 用户显式确认闸门**：仅替换 `PASS` 位号，严格保留 `REJECT`/`MANUAL_REVIEW` 位号并输出人工改版指引；写盘 ECO 前必须经用户显式确认（CLI `--yes` / 交互 `y`，Agent `user_confirmed=true`，Web UI 严格布尔 `confirmed=true`）。
+7. **严禁在脏 PCB 上盲目全量导入**：ECO 前必须预检原理图与 PCB 是否存在未同步脏差异；支持 Tier-1 原生 `replace` 与 Tier-2 几何自适应引脚重连（含跨图元 `noConnect` 保留与 PCB 坐标复位）。
 
-## 标准工作流（4 步闭环）
+## 标准工作流与 CLI 命令（与 `cli.py` 严格一致）
 
-### Step 1：自检环境与解析工程（只读）
-```bash
-specguard doctor
-specguard inspect <project_dir> --refdes U3 U7
+### 方式 A：零额外依赖本地交互式 Web 工作台（推荐）
+```powershell
+specguard ui --repo-root . --host 127.0.0.1 --port 8765 --open-browser
 ```
-确认：
-- 已严格隔离 `.esch2`/`.epcb2` 内嵌库定义（`DEVICE`/`SYMBOL`/`FOOTPRINT`）与板上真实实例；
-- 提取出每个目标位号的 `supply_net`、`output_net`、`en_net`、`gnd_net` 与周边关联电容。
+提供 4 大面板（工程拓扑画布、5 预设交互签核含 `Ta` 实时温度滑块与 PDF `#page=N` 直跳、确认门控沙箱 ECO、归档报告与 12 张 4800px 改前后对比画廊）。
 
-### Step 2：原厂 PDF 证据抽取（可溯源）
-```bash
+### 方式 B：命令行 4 步闭环
+
+#### Step 1：环境自检与工程解析（只读）
+```powershell
+specguard doctor
+specguard inspect cases/Case1_Industrial_DualLDO_Board --refdes U3 U7
+specguard inspect cases/Case2_Dual_MOSFET_LoadSwitch_Board --refdes Q1 Q2
+```
+
+#### Step 2：原厂 PDF 证据抽取与通用检索
+```powershell
 specguard extract-pdf datasheets/tps7a20.pdf TPS7A2033PDBVR
 specguard extract-pdf datasheets/tlv755p.pdf TLV75533PDBVR
+specguard pdf-search datasheets/ap2112.pdf --max-pages 5
 ```
-核对文档版本（如 `SBVS338H`、`SBVS320D`）、完整订货料号、封装引脚映射及是否包含 `missing_fields`。
 
-### Step 3：逐位号确定性三态签核
-准备逐位号工况 JSON（见 `cases/conditions/case3_dual_u3_u7.json`），执行：
-```bash
+#### Step 3：逐位号确定性三态签核（LDO / MOSFET）
+```powershell
+# 固定输出 LDO（含同板双位号或 85°C 热失控用例）
 specguard signoff \
   --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR \
   --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR \
   --conditions cases/conditions/case3_dual_u3_u7.json \
-  --project <project_dir> \
+  --project cases/Case1_Industrial_DualLDO_Board \
   --out-md reports/signoff.md \
   --out-html reports/signoff.html
-```
-检查：
-- 每个位号的 `PASS` / `REJECT` / `MANUAL_REVIEW` 结论；
-- 关键定量裕量公式（如 `5.5 - 5.25 = +0.25 V` vs `5.5 - 5.8 = -0.30 V`）；
-- 若存在 `MANUAL_REVIEW`，先向工程师补充缺失证据，绝不盲改。
 
-### Step 4：事务级工作副本 ECO 与重开四项硬断言审计
-先 `--dry-run` 预演，确认无脏 PCB 差异后再在桌面客户端打开状态下执行真实写入：
-```bash
+# 功率 MOSFET 同板双位号签核
+specguard mosfet-signoff \
+  --orig-pdf datasheets/ao3400a.pdf --orig-part AO3400A \
+  --cand-pdf datasheets/si2302cds.pdf --cand-part Si2302CDS-T1-GE3 \
+  --conditions cases/conditions/case5_dual_mosfet_q1_q2.json \
+  --project cases/Case2_Dual_MOSFET_LoadSwitch_Board \
+  --out-md reports/mosfet_signoff.md \
+  --out-html reports/mosfet_signoff.html
+```
+
+#### Step 4：整目录沙箱事务级 ECO 与重开四项硬断言审计
+先 `--dry-run` 预演，确认无脏 PCB 差异后再在桌面客户端打开状态下使用 `--yes` 执行隔离副本写盘：
+```powershell
+# LDO 选择性 ECO（仅替换 U3，保留 U7 且保留 U3.4 NC）
 specguard eco \
   --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR \
   --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR \
   --conditions cases/conditions/case3_dual_u3_u7.json \
-  --project <project_dir> \
-  --candidate-lcsc <CANDIDATE_LCSC_ID> \
+  --project cases/Case1_Industrial_DualLDO_Board \
+  --candidate-lcsc C404027 \
   --sandbox-root reports/sandboxes \
-  --out-dir reports/eco_audit
+  --out-dir reports/eco_audit \
+  --yes
+
+# MOSFET 选择性 ECO（仅替换 Q1，保留 Q2 原件 AOS C20917）
+specguard mosfet-eco \
+  --orig-pdf datasheets/ao3400a.pdf --orig-part AO3400A \
+  --cand-pdf datasheets/si2302cds.pdf --cand-part Si2302CDS-T1-GE3 \
+  --conditions cases/conditions/case5_dual_mosfet_q1_q2.json \
+  --project cases/Case2_Dual_MOSFET_LoadSwitch_Board \
+  --candidate-lcsc C10488 \
+  --sandbox-root reports/sandboxes \
+  --out-dir reports/mosfet_eco_audit \
+  --yes
 ```
-最终必须核验保存重开后的四项硬断言全部为 `PASS`：
-1. 目标位号 BOM 更新且同料按位号正确拆分；
+
+#### Step 5：多模型 6 用例横评与一键离线提交验收
+```powershell
+specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_selftest --offline-selftest
+python scripts/verify_submission.py
+```
+
+最终必须核验保存重开后的全部硬断言为 `PASS`：
+1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；
 2. 全部 PCB 焊盘→网络（`pad→net`）100% 保持一致；
 3. 非目标器件坐标与物理走线/过孔/铺铜零旁改；
-4. 原理图 DRC 零回归 + `lceda-pro format validate` 通过 + 原始工程字节指纹零改动。
+4. 全新客户端重开 `schDrcErrors=0, schDrcWarnings=0, pcbState=passed, pcbTotalCount=0, pcbFailedItems=0, ratlinesTotal=0` + 全部 `.esch2`/`.epcb2` `lceda-pro format validate` 通过 + 原始工程逐文件 SHA-256 零改动。
