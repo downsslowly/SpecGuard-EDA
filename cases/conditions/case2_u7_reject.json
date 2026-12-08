@@ -1,0 +1,18 @@
+{
+  "case_id": "case2_u7_reject_rec_vs_abs",
+  "description": "同候选器件在 U7 上 VIN_max=5.80V：虽低于 6.0V 绝对最大值，但超出 5.50V 推荐工作上限（裕量 -0.30V），必须 REJECT",
+  "conditions": [
+    {
+      "refdes": "U7",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.8,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 220.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "source_note": "case2_industrial_5v8_rail_with_surge"
+    }
+  ]
+}

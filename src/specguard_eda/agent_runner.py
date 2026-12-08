@@ -1,0 +1,509 @@
+"""SpecGuard-EDA 多模型兼容工具调用 Agent 执行器。
+
+采用标准 OpenAI Chat Completions Tool-Calling 协议（兼容 DeepSeek、通义千问 Qwen、
+智谱 GLM、月之暗面 Kimi、字节豆包 Doubao、OpenAI、Gemini OpenAI-Compat、MiniMax 等主流模型厂商）。
+所有电气裕量计算、推荐工作边界与绝对最大值隔离、以及事务副本 ECO 均由本地确定性引擎执行，
+大模型负责意图编排、工程/手册取证调度、缺证反问与工程化结论汇总。
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from openai import OpenAI
+
+from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
+from specguard_eda.eco_transaction import execute_transactional_eco
+from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
+from specguard_eda.models import (
+    DeviceSpecSheet,
+    OperatingCondition,
+    RefdesContext,
+    RefdesSignOffResult,
+)
+from specguard_eda.reporting import render_audit_html, render_signoff_markdown
+from specguard_eda.signoff_engine import evaluate_multi_refdes
+
+SYSTEM_PROMPT = """你是 SpecGuard-EDA（板级替代料适配审查与事务级 ECO 复验 Agent），服务于使用嘉立创EDA专业版（.eprj3）的硬件工程师。
+
+你必须严格遵守以下不可违背的工程护栏：
+1. **绝不凭记忆编造芯片规格**：涉及原器件与候选器件的电气参数、引脚、压差、使能阈值、输出电容下限时，必须调用 `extract_datasheet_specs` 从真实原厂 PDF（或指定证据 JSON）提取带版本与页码引用的结构化规格。
+2. **绝不凭空假设板卡工况**：若用户未给出某位号的 `vin_min_v`、`vin_max_v`、`vout_expected_v`、`iout_max_ma`、`en_high_min_v`、`en_low_max_v` 或 `cout_effective_uf`，不得自行猜测或填充默认值；必须如实传 `null` 调用 `run_ldo_signoff`，让确定性引擎返回 `MANUAL_REVIEW` 并列出精确缺证项，然后向工程师追问。
+3. **严格隔离额定值等级**：绝不将 `Absolute Maximum Ratings`（绝对最大值）当作 `Recommended Operating Conditions`（推荐工作条件）；绝不将 `Typical`（典型值）当作 `Guaranteed Min/Max`（保证边界）。所有定量裕量与三态结论必须以 `run_ldo_signoff` 工具返回值为唯一权威依据。
+4. **同料不同位号逐个审查**：板上多个同料号位号（如 `U3` 与 `U7`）可能处于不同供电轨与负载工况，必须逐位号独立传入各自工况并分别给出结论；严禁因为 `U3` 通过而把 `U7` 一并放行。
+5. **事务级安全 ECO**：只有当用户明确要求改版，且存在 `PASS` 位号时，才可调用 `execute_sandbox_eco`；对于 `REJECT` 与 `MANUAL_REVIEW` 位号，绝不得改版，必须明确告知保留原件且原工程零改动。
+
+回答风格要求：使用简洁、专业、结构化的中文硬件工程表述，清晰列出每个位号的结论（`PASS` / `REJECT` / `MANUAL_REVIEW`）、量化裕量公式、原厂手册章节与页码引用、缺证清单及下一步建议。"""
+
+
+TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_eprj3_board",
+            "description": "解析嘉立创EDA专业版 .eprj3 整目录工程（严格隔离内嵌库定义与板上实例），返回板卡器件列表、BOM 分组与 PCB 统计。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_dir": {"type": "string", "description": ".eprj3 工程目录路径"},
+                    "board_name": {"type": "string", "description": "可选，指定 Board 名称"},
+                },
+                "required": ["project_dir"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "locate_refdes",
+            "description": "在已解析的 .eprj3 工程中定位指定位号（如 U3、U7），提取供电网络、输出网络、EN 网络、GND 网络及周边关联电容。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_dir": {"type": "string", "description": ".eprj3 工程目录路径"},
+                    "refdes_list": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "待定位的位号列表，例如 ['U3', 'U7']",
+                    },
+                    "board_name": {"type": "string", "description": "可选，指定 Board 名称"},
+                },
+                "required": ["project_dir", "refdes_list"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "extract_datasheet_specs",
+            "description": "从真实原厂 PDF 手册（或外部证据 JSON）抽取带文档版本、章节与页码引用的完整料号电气规格。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pdf_path": {"type": "string", "description": "原厂 Datasheet PDF 路径"},
+                    "part_number": {"type": "string", "description": "完整订货料号，例如 TPS7A2033PDBVR 或 TLV75533PDBVR"},
+                    "role": {
+                        "type": "string",
+                        "enum": ["original", "candidate"],
+                        "description": "该器件在本次替代评估中的角色（original 或 candidate）",
+                    },
+                    "evidence_json": {"type": "string", "description": "可选，补充/覆盖证据 JSON 文件路径"},
+                },
+                "required": ["pdf_path", "part_number", "role"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_ldo_signoff",
+            "description": "调用确定性三态签核引擎对一个或多个位号执行跨手册定量适配核验，返回 PASS / REJECT / MANUAL_REVIEW、量化公式与手册依据。缺失工况字段必须传 null 或省略，严禁编造。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "original_part": {"type": "string", "description": "已通过 extract_datasheet_specs 抽取的原器件完整料号"},
+                    "candidate_part": {"type": "string", "description": "已通过 extract_datasheet_specs 抽取的候选器件完整料号"},
+                    "conditions": {
+                        "type": "array",
+                        "description": "每个位号独立的板卡运行工况列表",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "refdes": {"type": "string"},
+                                "vin_min_v": {"type": ["number", "null"]},
+                                "vin_max_v": {"type": ["number", "null"]},
+                                "vout_expected_v": {"type": ["number", "null"]},
+                                "iout_max_ma": {"type": ["number", "null"]},
+                                "en_high_min_v": {"type": ["number", "null"]},
+                                "en_low_max_v": {"type": ["number", "null"]},
+                                "cout_nominal_uf": {"type": ["number", "null"]},
+                                "cout_effective_uf": {"type": ["number", "null"]},
+                                "source_note": {"type": "string"},
+                            },
+                            "required": ["refdes"],
+                        },
+                    },
+                    "project_dir": {"type": "string", "description": "可选，关联 .eprj3 工程目录以绑定真实网络与周边电容上下文"},
+                    "board_name": {"type": "string"},
+                },
+                "required": ["original_part", "candidate_part", "conditions"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "execute_sandbox_eco",
+            "description": "基于最近一次 run_ldo_signoff 签核结果，在整目录隔离沙箱副本中仅对 PASS 位号执行选择性 ECO（默认 dry_run=true，仅显式要求真实改版时传 dry_run=false），并输出重开四项硬断言审计报告。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_dir": {"type": "string", "description": "原始 .eprj3 工程目录（绝不原地改动）"},
+                    "candidate_lcsc_or_name": {"type": "string", "description": "候选器件立创商城编号（如 C2845238）或器件名"},
+                    "sandbox_root": {"type": "string", "description": "事务工作副本输出父目录"},
+                    "board_name": {"type": "string"},
+                    "dry_run": {"type": "boolean", "description": "true 表示仅做预检与沙箱副本规划，false 表示调用嘉立创EDA CLI真实写入并重开复验"},
+                    "report_dir": {"type": "string", "description": "可选，输出 Markdown 和 HTML 报告的目录"},
+                },
+                "required": ["project_dir", "candidate_lcsc_or_name", "sandbox_root"],
+            },
+        },
+    },
+]
+
+
+@dataclass
+class ProviderConfig:
+    """单个 OpenAI 兼容模型厂商的接入配置。"""
+
+    vendor: str
+    model: str
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    api_key_env: Optional[str] = None
+    temperature: float = 0.0
+    max_tokens: int = 2048
+    extra_body: dict[str, Any] = field(default_factory=dict)
+
+    def resolve_api_key(self) -> str:
+        if self.api_key:
+            return self.api_key
+        if self.api_key_env and os.environ.get(self.api_key_env):
+            return os.environ[self.api_key_env]
+        return os.environ.get("SPECGUARD_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+
+
+class SpecGuardToolSession:
+    """持有单次 Agent 对话期间的确定性工具状态（已抽取的手册、工程快照、签核结论与审计日志）。"""
+
+    def __init__(self, allowed_base_dirs: Optional[list[str | Path]] = None) -> None:
+        self.sheets: dict[str, DeviceSpecSheet] = {}
+        self.last_signoff_results: list[RefdesSignOffResult] = []
+        self.last_eco_report: Optional[dict[str, Any]] = None
+        self.tool_trace: list[dict[str, Any]] = []
+        self.allowed_base_dirs = [Path(d).resolve() for d in (allowed_base_dirs or [])]
+
+    def dispatch(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        try:
+            handler_map: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+                "inspect_eprj3_board": self._tool_inspect_board,
+                "locate_refdes": self._tool_locate_refdes,
+                "extract_datasheet_specs": self._tool_extract_datasheet,
+                "run_ldo_signoff": self._tool_run_signoff,
+                "execute_sandbox_eco": self._tool_execute_eco,
+            }
+            if tool_name not in handler_map:
+                result: dict[str, Any] = {"ok": False, "error": f"未知工具: {tool_name}"}
+            else:
+                result = handler_map[tool_name](arguments)
+        except Exception as exc:
+            result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        self.tool_trace.append({
+            "tool": tool_name,
+            "arguments": arguments,
+            "elapsed_ms": elapsed_ms,
+            "ok": bool(result.get("ok", True)),
+            "result_summary": _summarize_tool_result(tool_name, result),
+        })
+        return result
+
+    def _tool_inspect_board(self, args: dict[str, Any]) -> dict[str, Any]:
+        snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
+        comps_summary = [
+            {
+                "refdes": c.refdes,
+                "device_name": c.device_name,
+                "manufacturer_part": c.manufacturer_part,
+                "lcsc_part": c.lcsc_part,
+                "footprint": c.footprint,
+                "value": c.value,
+            }
+            for c in sorted(snap.components.values(), key=lambda x: x.refdes)
+        ]
+        return {
+            "ok": True,
+            "project_name": snap.project_name,
+            "board_name": snap.board_name,
+            "component_count": len(snap.components),
+            "pcb_component_count": len(snap.pcb_components),
+            "pcb_track_count": snap.pcb_track_count,
+            "pcb_via_count": snap.pcb_via_count,
+            "bom_groups": snap.bom_groups,
+            "components": comps_summary,
+        }
+
+    def _tool_locate_refdes(self, args: dict[str, Any]) -> dict[str, Any]:
+        snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
+        located: dict[str, Any] = {}
+        missing: list[str] = []
+        for ref in args.get("refdes_list", []):
+            try:
+                ctx = locate_refdes_context(snap, ref)
+                located[ref] = {
+                    "refdes": ctx.refdes,
+                    "device_name": ctx.schematic_component.device_name,
+                    "manufacturer_part": ctx.schematic_component.manufacturer_part,
+                    "lcsc_part": ctx.schematic_component.lcsc_part,
+                    "footprint": ctx.schematic_component.footprint,
+                    "pin_nets": ctx.pin_nets,
+                    "supply_net": ctx.supply_net,
+                    "output_net": ctx.output_net,
+                    "en_net": ctx.en_net,
+                    "gnd_net": ctx.gnd_net,
+                    "associated_caps": ctx.associated_caps,
+                    "has_pcb_component": ctx.pcb_component is not None,
+                }
+            except KeyError:
+                missing.append(ref)
+        return {"ok": len(missing) == 0, "located": located, "missing_refdes": missing}
+
+    def _tool_extract_datasheet(self, args: dict[str, Any]) -> dict[str, Any]:
+        pdf_path = args["pdf_path"]
+        part_number = args["part_number"].strip()
+        ev_json = args.get("evidence_json")
+        if Path(pdf_path).suffix.lower() == ".json":
+            sheet = load_evidence_json(pdf_path)
+        else:
+            sheet = extract_datasheet(pdf_path, part_number, evidence_json=ev_json)
+        self.sheets[sheet.part_number.upper()] = sheet
+        self.sheets[part_number.upper()] = sheet
+
+        compact_params = {}
+        for k, p in sheet.params.items():
+            compact_params[k] = {
+                "value": p.value,
+                "min_value": p.min_value,
+                "max_value": p.max_value,
+                "unit": p.unit,
+                "value_type": p.value_type.value,
+                "condition": p.condition,
+                "section": p.evidence.section,
+                "page": p.evidence.page,
+                "doc_revision": p.evidence.doc_revision,
+            }
+        return {
+            "ok": True,
+            "role": args.get("role"),
+            "part_number": sheet.part_number,
+            "doc_revision": sheet.doc_revision,
+            "package": sheet.package,
+            "pinout": sheet.pinout,
+            "missing_fields": sheet.missing_fields,
+            "params": compact_params,
+        }
+
+    def _tool_run_signoff(self, args: dict[str, Any]) -> dict[str, Any]:
+        orig_key = args["original_part"].strip().upper()
+        cand_key = args["candidate_part"].strip().upper()
+        if orig_key not in self.sheets:
+            return {"ok": False, "error": f"原器件 {args['original_part']} 尚未调用 extract_datasheet_specs 抽取规格"}
+        if cand_key not in self.sheets:
+            return {"ok": False, "error": f"候选器件 {args['candidate_part']} 尚未调用 extract_datasheet_specs 抽取规格"}
+
+        contexts: dict[str, RefdesContext] = {}
+        if args.get("project_dir"):
+            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
+            for cond_d in args["conditions"]:
+                ref = cond_d["refdes"]
+                if ref in snap.components:
+                    contexts[ref] = locate_refdes_context(snap, ref)
+
+        conditions = [OperatingCondition(**cd) for cd in args["conditions"]]
+        results = evaluate_multi_refdes(
+            original=self.sheets[orig_key],
+            candidate=self.sheets[cand_key],
+            conditions=conditions,
+            contexts=contexts or None,
+        )
+        self.last_signoff_results = results
+        return {
+            "ok": True,
+            "results": [r.model_dump(mode="json") for r in results],
+        }
+
+    def _tool_execute_eco(self, args: dict[str, Any]) -> dict[str, Any]:
+        if not self.last_signoff_results:
+            return {"ok": False, "error": "尚未执行 run_ldo_signoff，严禁跳过签核直接改版"}
+
+        dry_run = bool(args.get("dry_run", True))
+        report = execute_transactional_eco(
+            original_project_dir=args["project_dir"],
+            signoff_results=self.last_signoff_results,
+            candidate_lcsc_or_name=args["candidate_lcsc_or_name"],
+            sandbox_root=args["sandbox_root"],
+            board_name=args.get("board_name"),
+            dry_run=dry_run,
+        )
+        dump = report.model_dump(mode="json")
+        self.last_eco_report = dump
+
+        written_reports: dict[str, str] = {}
+        if args.get("report_dir"):
+            rdir = Path(args["report_dir"])
+            rdir.mkdir(parents=True, exist_ok=True)
+            md_path = rdir / "eco_audit_report.md"
+            html_path = rdir / "eco_audit_report.html"
+            md_path.write_text(
+                render_signoff_markdown(self.last_signoff_results, project_dir=args["project_dir"]),
+                encoding="utf-8",
+            )
+            html_path.write_text(
+                render_audit_html(self.last_signoff_results, eco_report=report),
+                encoding="utf-8",
+            )
+            written_reports = {"markdown": str(md_path), "html": str(html_path)}
+
+        return {
+            "ok": report.success or (dry_run and not report.errors),
+            "dry_run": dry_run,
+            "written_reports": written_reports,
+            "report": dump,
+        }
+
+
+def _summarize_tool_result(tool_name: str, result: dict[str, Any]) -> dict[str, Any]:
+    if not result.get("ok", True):
+        return {"error": result.get("error")}
+    if tool_name == "run_ldo_signoff":
+        return {
+            "verdicts": {
+                r["refdes"]: r["status"] for r in result.get("results", [])
+            }
+        }
+    if tool_name == "extract_datasheet_specs":
+        return {
+            "part_number": result.get("part_number"),
+            "doc_revision": result.get("doc_revision"),
+            "missing_fields": result.get("missing_fields"),
+            "param_count": len(result.get("params") or {}),
+        }
+    if tool_name == "inspect_eprj3_board":
+        return {
+            "board_name": result.get("board_name"),
+            "component_count": result.get("component_count"),
+            "pcb_component_count": result.get("pcb_component_count"),
+        }
+    return {"keys": list(result.keys())}
+
+
+def run_agent_task(
+    provider: ProviderConfig,
+    user_prompt: str,
+    max_rounds: int = 12,
+    client_factory: Optional[Callable[[ProviderConfig], Any]] = None,
+) -> dict[str, Any]:
+    """在指定模型厂商上运行一次完整的 SpecGuard-EDA 工具调用任务，返回结构化全链路日志。"""
+    t_start = time.perf_counter()
+    started_at = datetime.now().isoformat(timespec="seconds")
+
+    if client_factory is not None:
+        client = client_factory(provider)
+    else:
+        api_key = provider.resolve_api_key()
+        if not api_key:
+            raise ValueError(
+                f"厂商 {provider.vendor} 未配置 API Key（请设置 {provider.api_key_env or 'SPECGUARD_API_KEY'}）"
+            )
+        client = OpenAI(api_key=api_key, base_url=provider.base_url)
+
+    session = SpecGuardToolSession()
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    final_answer = ""
+    rounds_used = 0
+
+    for round_idx in range(1, max_rounds + 1):
+        rounds_used = round_idx
+        req_kwargs: dict[str, Any] = {
+            "model": provider.model,
+            "messages": messages,
+            "tools": TOOL_SCHEMAS,
+            "tool_choice": "auto",
+            "temperature": provider.temperature,
+            "max_tokens": provider.max_tokens,
+        }
+        if provider.extra_body:
+            req_kwargs["extra_body"] = provider.extra_body
+
+        resp = client.chat.completions.create(**req_kwargs)
+        usage = getattr(resp, "usage", None)
+        if usage is not None:
+            total_prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
+            total_completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
+
+        msg = resp.choices[0].message
+        tool_calls = getattr(msg, "tool_calls", None) or []
+
+        assistant_entry: dict[str, Any] = {
+            "role": "assistant",
+            "content": msg.content or "",
+        }
+        if tool_calls:
+            assistant_entry["tool_calls"] = [
+                {
+                    "id": tc.id,
+                    "type": "function",
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments,
+                    },
+                }
+                for tc in tool_calls
+            ]
+        messages.append(assistant_entry)
+
+        if not tool_calls:
+            final_answer = msg.content or ""
+            break
+
+        for tc in tool_calls:
+            fn_name = tc.function.name
+            raw_args = tc.function.arguments or "{}"
+            try:
+                parsed_args = json.loads(raw_args)
+            except json.JSONDecodeError as exc:
+                parsed_args = {}
+                tool_output = {"ok": False, "error": f"工具参数 JSON 解析失败: {exc}", "raw": raw_args}
+            else:
+                tool_output = session.dispatch(fn_name, parsed_args)
+
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc.id,
+                "name": fn_name,
+                "content": json.dumps(tool_output, ensure_ascii=False),
+            })
+    else:
+        final_answer = "达到最大工具调用轮次限制，任务中止。"
+
+    duration_sec = round(time.perf_counter() - t_start, 3)
+    verdicts = {r.refdes: r.status.value for r in session.last_signoff_results}
+
+    return {
+        "vendor": provider.vendor,
+        "model": provider.model,
+        "base_url": provider.base_url,
+        "started_at": started_at,
+        "duration_sec": duration_sec,
+        "rounds_used": rounds_used,
+        "prompt_tokens": total_prompt_tokens,
+        "completion_tokens": total_completion_tokens,
+        "tool_trace": session.tool_trace,
+        "structured_verdicts": verdicts,
+        "signoff_results": [r.model_dump(mode="json") for r in session.last_signoff_results],
+        "eco_report": session.last_eco_report,
+        "final_answer": final_answer,
+    }

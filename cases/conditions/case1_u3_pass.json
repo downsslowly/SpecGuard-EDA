@@ -1,0 +1,18 @@
+{
+  "case_id": "case1_u3_pass",
+  "description": "同封装固定 3.3V LDO 安全替代：TPS7A2033PDBVR -> TLV75533PDBVR，VIN_max=5.25V 满足 5.50V 推荐上限（裕量 +0.25V）",
+  "conditions": [
+    {
+      "refdes": "U3",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.25,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 220.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "source_note": "case1_5v_usb_regulated_rail_spec"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "case_id": "case3_dual_u3_u7_selective",
+  "description": "同板同料双位号选择性替代：U3 (5.25V) PASS 可替换并拆分 BOM；U7 (5.80V) REJECT 必须保留原件",
+  "conditions": [
+    {
+      "refdes": "U3",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.25,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 220.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "source_note": "board_rail_5v_usb_u3"
+    },
+    {
+      "refdes": "U7",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.8,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 220.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "source_note": "board_rail_5v8_aux_u7"
+    }
+  ]
+}

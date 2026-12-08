@@ -1,0 +1,164 @@
+"""Agent 工具会话、多模型评测套件、CLI 子命令与 HTML/Markdown 报告渲染集成测试。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from specguard_eda.agent_runner import ProviderConfig, SpecGuardToolSession
+from specguard_eda.benchmark_models import (
+    DeterministicHarnessClient,
+    build_standard_benchmark_cases,
+    run_benchmark_suite,
+)
+from specguard_eda.cli import main as cli_main
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DATASHEETS_DIR = REPO_ROOT / "datasheets"
+REAL_555_PROJECT = Path(r"D:\Backup\Documents\LCEDA-Pro\projects\锂电TypeC-555呼吸灯板")
+
+
+def test_tool_session_blocks_eco_before_signoff_and_extracts_real_pdfs():
+    session = SpecGuardToolSession()
+    # 严禁跳过签核直接 ECO
+    res_skip = session.dispatch(
+        "execute_sandbox_eco",
+        {
+            "project_dir": str(REAL_555_PROJECT),
+            "candidate_lcsc_or_name": "C2845238",
+            "sandbox_root": str(REPO_ROOT / "reports" / "tmp"),
+            "dry_run": True,
+        },
+    )
+    assert res_skip["ok"] is False
+    assert "严禁跳过签核" in res_skip["error"]
+
+    # 真实抽取 TI 原厂 PDF 并做同板双位号签核
+    r_orig = session.dispatch(
+        "extract_datasheet_specs",
+        {"pdf_path": str(DATASHEETS_DIR / "tps7a20.pdf"), "part_number": "TPS7A2033PDBVR", "role": "original"},
+    )
+    r_cand = session.dispatch(
+        "extract_datasheet_specs",
+        {"pdf_path": str(DATASHEETS_DIR / "tlv755p.pdf"), "part_number": "TLV75533PDBVR", "role": "candidate"},
+    )
+    assert r_orig["ok"] and r_orig["doc_revision"] == "SBVS338H"
+    assert r_cand["ok"] and r_cand["doc_revision"] == "SBVS320D"
+
+    r_so = session.dispatch(
+        "run_ldo_signoff",
+        {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+                {
+                    "refdes": "U3",
+                    "vin_min_v": 4.5,
+                    "vin_max_v": 5.25,
+                    "vout_expected_v": 3.3,
+                    "iout_max_ma": 220.0,
+                    "en_high_min_v": 1.8,
+                    "en_low_max_v": 0.15,
+                    "cout_nominal_uf": 2.2,
+                    "cout_effective_uf": 1.4,
+                },
+                {
+                    "refdes": "U7",
+                    "vin_min_v": 4.5,
+                    "vin_max_v": 5.80,
+                    "vout_expected_v": 3.3,
+                    "iout_max_ma": 220.0,
+                    "en_high_min_v": 1.8,
+                    "en_low_max_v": 0.15,
+                    "cout_nominal_uf": 2.2,
+                    "cout_effective_uf": 1.4,
+                },
+            ],
+        },
+    )
+    assert r_so["ok"] is True
+    verdicts = {item["refdes"]: item["status"] for item in r_so["results"]}
+    assert verdicts == {"U3": "PASS", "U7": "REJECT"}
+
+
+def test_benchmark_suite_harness_runs_all_4_standard_cases(tmp_path: Path):
+    cases = build_standard_benchmark_cases(DATASHEETS_DIR)
+    assert len(cases) == 4
+    providers = [ProviderConfig(vendor="HARNESS_SELFTEST", model="deterministic-driver")]
+    out_dir = tmp_path / "bench_out"
+
+    summary = run_benchmark_suite(
+        providers=providers,
+        cases=cases,
+        out_dir=out_dir,
+        client_factory=lambda _p: DeterministicHarnessClient(DATASHEETS_DIR),
+    )
+    assert summary["vendor_summaries"][0]["passed_count"] == 4
+    assert summary["vendor_summaries"][0]["total_cases"] == 4
+    assert summary["vendor_summaries"][0]["pass_rate_pct"] == 100.0
+    assert (out_dir / "benchmark_matrix.md").is_file()
+    assert (out_dir / "benchmark_summary.json").is_file()
+    raw_logs = list((out_dir / "raw").glob("*.json"))
+    assert len(raw_logs) == 4
+
+
+def test_cli_signoff_and_inspect_generate_valid_md_and_html_reports(tmp_path: Path):
+    cond_path = tmp_path / "conditions.json"
+    cond_path.write_text(
+        json.dumps(
+            [
+                {
+                    "refdes": "U3",
+                    "vin_min_v": 4.5,
+                    "vin_max_v": 5.25,
+                    "vout_expected_v": 3.3,
+                    "iout_max_ma": 220.0,
+                    "en_high_min_v": 1.8,
+                    "en_low_max_v": 0.15,
+                    "cout_nominal_uf": 2.2,
+                    "cout_effective_uf": 1.4,
+                    "source_note": "cli_test_u3",
+                },
+                {
+                    "refdes": "U7",
+                    "vin_min_v": 4.5,
+                    "vin_max_v": 5.80,
+                    "vout_expected_v": 3.3,
+                    "iout_max_ma": 220.0,
+                    "en_high_min_v": 1.8,
+                    "en_low_max_v": 0.15,
+                    "cout_nominal_uf": 2.2,
+                    "cout_effective_uf": 1.4,
+                    "source_note": "cli_test_u7",
+                },
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    md_out = tmp_path / "signoff.md"
+    html_out = tmp_path / "signoff.html"
+    json_out = tmp_path / "signoff.json"
+
+    rc = cli_main([
+        "signoff",
+        "--orig-pdf", str(DATASHEETS_DIR / "tps7a20.pdf"),
+        "--orig-part", "TPS7A2033PDBVR",
+        "--cand-pdf", str(DATASHEETS_DIR / "tlv755p.pdf"),
+        "--cand-part", "TLV75533PDBVR",
+        "--conditions", str(cond_path),
+        "--out-md", str(md_out),
+        "--out-html", str(html_out),
+        "--out-json", str(json_out),
+    ])
+    # 因为 U7 REJECT，退出码应为 2（提醒存在未通过位号）
+    assert rc == 2
+    assert md_out.is_file() and "TPS7A2033PDBVR" in md_out.read_text(encoding="utf-8")
+    html_text = html_out.read_text(encoding="utf-8")
+    assert "PASS" in html_text and "REJECT" in html_text and "SBVS320D" in html_text
+    loaded = json.loads(json_out.read_text(encoding="utf-8"))
+    assert {r["refdes"]: r["status"] for r in loaded} == {"U3": "PASS", "U7": "REJECT"}
+
+    if REAL_555_PROJECT.is_dir():
+        rc_ins = cli_main(["inspect", str(REAL_555_PROJECT), "--refdes", "U1"])
+        assert rc_ins == 0
+    assert cli_main(["doctor"]) == 0

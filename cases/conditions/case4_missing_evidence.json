@@ -1,0 +1,18 @@
+{
+  "case_id": "case4_missing_evidence_review",
+  "description": "缺证防幻觉容错用例：故意缺省 EN 驱动电平与有效输出电容，验证引擎拒绝静默猜测并准确进入 MANUAL_REVIEW",
+  "conditions": [
+    {
+      "refdes": "U3",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.25,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 220.0,
+      "en_high_min_v": null,
+      "en_low_max_v": null,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": null,
+      "source_note": "incomplete_user_declared_spec"
+    }
+  ]
+}

@@ -1,0 +1,371 @@
+"""SpecGuard-EDA 统一命令行入口（`specguard`）。
+
+提供 6 个面向硬件工程师与评委复现的子命令：
+- `specguard doctor`       ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
+- `specguard inspect`      ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
+- `specguard extract-pdf`  ：从真实原厂 PDF 抽取带文档版本与页码引用的结构化规格
+- `specguard signoff`      ：执行确定性跨手册逐位号三态签核并生成 Markdown + HTML 报告
+- `specguard eco`          ：在整目录隔离工作副本执行选择性替代料 ECO 与重开四项硬断言审计
+- `specguard agent`        ：使用任意 OpenAI 兼容模型运行多轮工具调用 Agent
+- `specguard benchmark`    ：跨多家主流大模型厂商运行同版本同用例兼容性横评
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Optional
+
+from rich.console import Console
+from rich.table import Table
+
+from specguard_eda.agent_runner import ProviderConfig, run_agent_task
+from specguard_eda.benchmark_models import (
+    DeterministicHarnessClient,
+    build_standard_benchmark_cases,
+    load_providers_config,
+    run_benchmark_suite,
+)
+from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
+from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
+from specguard_eda.eco_transaction import execute_transactional_eco, render_eco_markdown
+from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
+from specguard_eda.models import OperatingCondition, RefdesContext, SignOffStatus
+from specguard_eda.reporting import render_audit_html, render_signoff_markdown
+from specguard_eda.signoff_engine import evaluate_multi_refdes
+
+console = Console()
+
+
+def _load_conditions(path: str | Path) -> list[OperatingCondition]:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    items = raw.get("conditions") if isinstance(raw, dict) else raw
+    return [OperatingCondition(**item) for item in items]
+
+
+def _load_sheet(pdf_or_json: str, part_number: str, evidence_json: Optional[str] = None):
+    p = Path(pdf_or_json)
+    if p.suffix.lower() == ".json":
+        return load_evidence_json(p)
+    return extract_datasheet(p, part_number, evidence_json=evidence_json)
+
+
+def cmd_doctor(_args: argparse.Namespace) -> int:
+    table = Table(title="SpecGuard-EDA 环境自检")
+    table.add_column("检查项", style="bold")
+    table.add_column("状态")
+    table.add_column("详情")
+
+    table.add_row("Python", "[green]OK[/green]", sys.version.split()[0])
+    try:
+        bridge = LcedaCliBridge()
+        doc = bridge.doctor()
+        connected = bool(doc.get("ok") and (doc.get("value") or {}).get("connected"))
+        ver = (doc.get("value") or {}).get("clientVersion") or "unknown"
+        if connected:
+            table.add_row("lceda-pro CLI", "[green]CONNECTED[/green]", f"{bridge.executable} (v{ver})")
+        else:
+            table.add_row(
+                "lceda-pro CLI",
+                "[yellow]OFFLINE[/yellow]",
+                f"{bridge.executable} 已定位，但桌面客户端未打开（离线签核可用，写盘 ECO 需先打开桌面端）",
+            )
+    except LcedaCliError as exc:
+        table.add_row("lceda-pro CLI", "[red]NOT FOUND[/red]", str(exc))
+
+    console.print(table)
+    return 0
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    snap = load_board_snapshot(args.project_dir, board_name=args.board)
+    contexts = {}
+    for ref in args.refdes or []:
+        contexts[ref] = locate_refdes_context(snap, ref).model_dump(mode="json")
+
+    if args.json:
+        payload = {"snapshot": snap.model_dump(mode="json"), "located_refdes": contexts}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    console.print(
+        f"[bold cyan]工程[/bold cyan]: {snap.project_name} | [bold]Board[/bold]: {snap.board_name} | "
+        f"原理图器件: {len(snap.components)} | PCB器件: {len(snap.pcb_components)} | "
+        f"布线指纹: {snap.pcb_routing_digest[:12]}"
+    )
+
+    bom_tbl = Table(title="板上实例 BOM 分组（已隔离内嵌库定义）")
+    bom_tbl.add_column("料号 / 器件名")
+    bom_tbl.add_column("数量", justify="right")
+    bom_tbl.add_column("位号列表")
+    for k, refs in sorted(snap.bom_groups.items()):
+        bom_tbl.add_row(k, str(len(refs)), ", ".join(refs))
+    console.print(bom_tbl)
+
+    if contexts:
+        ref_tbl = Table(title="目标位号拓扑定位")
+        ref_tbl.add_column("位号", style="bold")
+        ref_tbl.add_column("器件名 / 封装")
+        ref_tbl.add_column("供电 / 输出 / EN / GND")
+        ref_tbl.add_column("关联电容")
+        for ref, ctx in contexts.items():
+            sc = ctx["schematic_component"]
+            caps = ", ".join(f"{c['refdes']}({c.get('value') or c.get('device_name')})" for c in ctx["associated_caps"])
+            ref_tbl.add_row(
+                ref,
+                f"{sc['device_name']} ({sc.get('footprint') or '-'})",
+                f"{ctx['supply_net']} / {ctx['output_net']} / {ctx['en_net']} / {ctx['gnd_net']}",
+                caps or "-",
+            )
+        console.print(ref_tbl)
+    return 0
+
+
+def cmd_extract_pdf(args: argparse.Namespace) -> int:
+    sheet = _load_sheet(args.pdf_path, args.part_number, evidence_json=args.evidence_json)
+    if args.out:
+        Path(args.out).write_text(sheet.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[green]已保存结构化手册证据至[/green] {args.out}")
+        return 0
+
+    tbl = Table(title=f"{sheet.part_number} ({sheet.doc_revision or 'N/A'}) · 封装 {sheet.package or '未知'}")
+    tbl.add_column("参数", style="bold")
+    tbl.add_column("值 / 范围")
+    tbl.add_column("性质")
+    tbl.add_column("条件")
+    tbl.add_column("原厂引文")
+    for k, p in sheet.params.items():
+        val_s = (
+            f"{p.min_value}~{p.max_value} {p.unit}"
+            if p.min_value is not None and p.max_value is not None
+            else f"{p.value} {p.unit}"
+        )
+        tbl.add_row(k, val_s, p.value_type.value, p.condition or "-", f"{p.evidence.section} P.{p.evidence.page}")
+    console.print(tbl)
+    if sheet.missing_fields:
+        console.print(f"[yellow]缺证字段[/yellow]: {', '.join(sheet.missing_fields)}")
+    return 0
+
+
+def _run_signoff_core(args: argparse.Namespace):
+    orig = _load_sheet(args.orig_pdf, args.orig_part, evidence_json=args.orig_evidence_json)
+    cand = _load_sheet(args.cand_pdf, args.cand_part, evidence_json=args.cand_evidence_json)
+    conditions = _load_conditions(args.conditions)
+
+    contexts: dict[str, RefdesContext] = {}
+    if getattr(args, "project", None):
+        snap = load_board_snapshot(args.project, board_name=args.board)
+        for cond in conditions:
+            if cond.refdes in snap.components:
+                contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+
+    results = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None)
+    return results
+
+
+def _print_signoff_summary(results) -> None:
+    tbl = Table(title="SpecGuard-EDA 逐位号三态签核结果")
+    tbl.add_column("位号", style="bold")
+    tbl.add_column("原器件 → 候选器件")
+    tbl.add_column("结论")
+    tbl.add_column("摘要")
+    color_map = {
+        SignOffStatus.PASS: "green",
+        SignOffStatus.REJECT: "red",
+        SignOffStatus.MANUAL_REVIEW: "yellow",
+    }
+    for r in results:
+        c = color_map[r.status]
+        tbl.add_row(r.refdes, f"{r.original_part} → {r.candidate_part}", f"[{c}]{r.status.value}[/{c}]", r.summary)
+    console.print(tbl)
+
+
+def cmd_signoff(args: argparse.Namespace) -> int:
+    results = _run_signoff_core(args)
+    _print_signoff_summary(results)
+
+    if args.out_json:
+        Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_json).write_text(
+            json.dumps([r.model_dump(mode="json") for r in results], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    if args.out_md:
+        Path(args.out_md).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_md).write_text(
+            render_signoff_markdown(results, project_dir=args.project),
+            encoding="utf-8",
+        )
+    if args.out_html:
+        Path(args.out_html).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_html).write_text(render_audit_html(results), encoding="utf-8")
+
+    return 0 if all(r.status == SignOffStatus.PASS for r in results) else 2
+
+
+def cmd_eco(args: argparse.Namespace) -> int:
+    results = _run_signoff_core(args)
+    _print_signoff_summary(results)
+
+    report = execute_transactional_eco(
+        original_project_dir=args.project,
+        signoff_results=results,
+        candidate_lcsc_or_name=args.candidate_lcsc,
+        sandbox_root=args.sandbox_root,
+        board_name=args.board,
+        allow_dirty_pcb=args.allow_dirty_pcb,
+        dry_run=args.dry_run,
+    )
+
+    status_tag = "[green]SUCCESS[/green]" if report.success else "[yellow]ROLLED BACK / PRESERVED[/yellow]"
+    console.print(f"\n事务 ECO 结论: {status_tag}")
+    console.print(f"替换位号: {report.target_refdes_replaced or '无'} | 保留位号: {report.target_refdes_preserved or '无'}")
+    if report.sandbox_project_dir:
+        console.print(f"工作副本目录: {report.sandbox_project_dir}")
+    for err in report.errors:
+        console.print(f"[red]错误/拦截[/red]: {err}")
+    for warn in report.warnings:
+        console.print(f"[yellow]提示[/yellow]: {warn}")
+
+    if args.out_dir:
+        od = Path(args.out_dir)
+        od.mkdir(parents=True, exist_ok=True)
+        (od / "eco_audit_report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        (od / "eco_audit_report.md").write_text(render_eco_markdown(report), encoding="utf-8")
+        (od / "eco_audit_report.html").write_text(render_audit_html(results, eco_report=report), encoding="utf-8")
+        console.print(f"[green]审计报告已写入[/green]: {od}")
+
+    return 0 if report.success or (args.dry_run and not report.errors) else 1
+
+
+def cmd_agent(args: argparse.Namespace) -> int:
+    provider = ProviderConfig(
+        vendor=args.vendor,
+        model=args.model,
+        base_url=args.base_url,
+        api_key=args.api_key,
+        api_key_env=args.api_key_env,
+    )
+    run_log = run_agent_task(provider=provider, user_prompt=args.prompt, max_rounds=args.max_rounds)
+    console.print(run_log["final_answer"])
+    if args.out_log:
+        Path(args.out_log).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_log).write_text(json.dumps(run_log, ensure_ascii=False, indent=2), encoding="utf-8")
+        console.print(f"[dim]完整运行轨迹已保存至 {args.out_log}[/dim]")
+    return 0
+
+
+def cmd_benchmark(args: argparse.Namespace) -> int:
+    cases = build_standard_benchmark_cases(args.datasheets_dir, project_dir=args.project)
+    if args.offline_selftest:
+        providers = [ProviderConfig(vendor="HARNESS_SELFTEST", model="deterministic-driver")]
+        client_factory = lambda _p: DeterministicHarnessClient(args.datasheets_dir)
+    else:
+        if not args.providers:
+            console.print("[red]请提供 --providers JSON 配置文件，或使用 --offline-selftest 执行流水线自检[/red]")
+            return 2
+        providers = load_providers_config(args.providers)
+        client_factory = None
+
+    summary = run_benchmark_suite(providers=providers, cases=cases, out_dir=args.out_dir, client_factory=client_factory)
+    tbl = Table(title="SpecGuard-EDA 多模型兼容性横评结果")
+    tbl.add_column("厂商", style="bold")
+    tbl.add_column("模型")
+    tbl.add_column("通过数")
+    tbl.add_column("通过率")
+    tbl.add_column("平均耗时(s)")
+    for row in summary["vendor_summaries"]:
+        tbl.add_row(
+            row["vendor"],
+            row["model"],
+            f"{row['passed_count']}/{row['total_cases']}",
+            f"{row['pass_rate_pct']:.1f}%",
+            f"{row['avg_duration_sec']:.2f}",
+        )
+    console.print(tbl)
+    console.print(f"[green]横评矩阵与原始日志已保存至[/green] {Path(args.out_dir).resolve()}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="specguard",
+        description="SpecGuard-EDA：板级替代料适配审查与事务级 ECO 复验 Agent",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_doc = sub.add_parser("doctor", help="检查运行环境与嘉立创EDA CLI 连接状态")
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_ins = sub.add_parser("inspect", help="解析 .eprj3 整目录工程并定位目标位号拓扑")
+    p_ins.add_argument("project_dir", help=".eprj3 工程目录路径")
+    p_ins.add_argument("--board", help="指定 Board 名称")
+    p_ins.add_argument("--refdes", nargs="*", help="待定位的位号列表，例如 U3 U7")
+    p_ins.add_argument("--json", action="store_true", help="输出原始 JSON")
+    p_ins.set_defaults(func=cmd_inspect)
+
+    p_pdf = sub.add_parser("extract-pdf", help="从原厂 PDF 抽取带章节与页码引用的结构化规格")
+    p_pdf.add_argument("pdf_path", help="PDF 手册路径或证据 JSON 路径")
+    p_pdf.add_argument("part_number", help="完整订货料号")
+    p_pdf.add_argument("--evidence-json", help="可选补充证据 JSON 路径")
+    p_pdf.add_argument("--out", help="输出 JSON 路径")
+    p_pdf.set_defaults(func=cmd_extract_pdf)
+
+    def _add_signoff_args(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--orig-pdf", required=True, help="原器件手册 PDF 或 JSON")
+        sp.add_argument("--orig-part", required=True, help="原器件完整料号")
+        sp.add_argument("--orig-evidence-json", help="原器件可选补充证据 JSON")
+        sp.add_argument("--cand-pdf", required=True, help="候选器件手册 PDF 或 JSON")
+        sp.add_argument("--cand-part", required=True, help="候选器件完整料号")
+        sp.add_argument("--cand-evidence-json", help="候选器件可选补充证据 JSON")
+        sp.add_argument("--conditions", required=True, help="逐位号工况 JSON 文件路径")
+        sp.add_argument("--project", help="关联 .eprj3 工程目录")
+        sp.add_argument("--board", help="指定 Board 名称")
+
+    p_so = sub.add_parser("signoff", help="执行确定性跨手册逐位号三态签核")
+    _add_signoff_args(p_so)
+    p_so.add_argument("--out-json", help="输出签核 JSON 路径")
+    p_so.add_argument("--out-md", help="输出签核 Markdown 路径")
+    p_so.add_argument("--out-html", help="输出签核 HTML 路径")
+    p_so.set_defaults(func=cmd_signoff)
+
+    p_eco = sub.add_parser("eco", help="执行签核 + 整目录工作副本事务级 ECO 与重开四项硬断言审计")
+    _add_signoff_args(p_eco)
+    p_eco.add_argument("--candidate-lcsc", required=True, help="候选器件立创编号或名称")
+    p_eco.add_argument("--sandbox-root", required=True, help="事务工作副本父目录")
+    p_eco.add_argument("--out-dir", help="输出 Markdown/HTML/JSON 审计报告目录")
+    p_eco.add_argument("--dry-run", action="store_true", help="仅做预检与副本规划，不写盘")
+    p_eco.add_argument("--allow-dirty-pcb", action="store_true", help="允许在脏 PCB 状态下强行继续（默认禁止）")
+    p_eco.set_defaults(func=cmd_eco)
+
+    p_ag = sub.add_parser("agent", help="调用 OpenAI 兼容大模型运行工具调用 Agent")
+    p_ag.add_argument("--vendor", default="openai-compat", help="模型厂商名称")
+    p_ag.add_argument("--model", required=True, help="模型名称")
+    p_ag.add_argument("--base-url", help="OpenAI 兼容 API Base URL")
+    p_ag.add_argument("--api-key", help="API Key（建议优先用环境变量）")
+    p_ag.add_argument("--api-key-env", help="存放 API Key 的环境变量名")
+    p_ag.add_argument("--prompt", required=True, help="工程师提问内容")
+    p_ag.add_argument("--max-rounds", type=int, default=12)
+    p_ag.add_argument("--out-log", help="保存完整轨迹 JSON 路径")
+    p_ag.set_defaults(func=cmd_agent)
+
+    p_bm = sub.add_parser("benchmark", help="运行跨多家主流模型厂商的同版本同用例兼容性评测")
+    p_bm.add_argument("--datasheets-dir", required=True, help="存放真实 PDF 手册的目录")
+    p_bm.add_argument("--project", help="可选，关联 .eprj3 工程目录")
+    p_bm.add_argument("--providers", help="待评测厂商 JSON 配置文件路径")
+    p_bm.add_argument("--out-dir", required=True, help="横评报告与原始日志输出目录")
+    p_bm.add_argument("--offline-selftest", action="store_true", help="使用离线确定性驱动做流水线自检")
+    p_bm.set_defaults(func=cmd_benchmark)
+
+    return parser
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
