@@ -119,10 +119,17 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         for ref, ctx in contexts.items():
             sc = ctx["schematic_component"]
             caps = ", ".join(f"{c['refdes']}({c.get('value') or c.get('device_name')})" for c in ctx["associated_caps"])
+            if ctx.get("gate_net") or ctx.get("drain_net") or ctx.get("source_net"):
+                net_col = (
+                    f"Supply={ctx['supply_net']} | G={ctx.get('gate_net')} / "
+                    f"D={ctx.get('drain_net')} / S={ctx.get('source_net')}"
+                )
+            else:
+                net_col = f"{ctx['supply_net']} / {ctx['output_net']} / {ctx['en_net']} / {ctx['gnd_net']}"
             ref_tbl.add_row(
                 ref,
                 f"{sc['device_name']} ({sc.get('footprint') or '-'})",
-                f"{ctx['supply_net']} / {ctx['output_net']} / {ctx['en_net']} / {ctx['gnd_net']}",
+                net_col,
                 caps or "-",
             )
         console.print(ref_tbl)

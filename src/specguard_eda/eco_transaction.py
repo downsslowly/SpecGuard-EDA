@@ -39,6 +39,67 @@ def directory_digest(root: Path) -> str:
     return h.hexdigest()
 
 
+def _per_file_sha256(root: Path) -> dict[str, str]:
+    """返回目录下每个文件的相对路径与 SHA-256，用于故障注入后的逐文件完整性证明。"""
+    digests: dict[str, str] = {}
+    for p in sorted(root.rglob("*")):
+        if p.is_file():
+            rel = str(p.relative_to(root)).replace("\\", "/")
+            digests[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return digests
+
+
+_MANUFACTURER_ALIASES: dict[str, tuple[str, ...]] = {
+    "texas instruments": ("texas instruments", "ti", "德州仪器"),
+    "alpha & omega semiconductor": ("alpha & omega", "aos", "aosmd", "万代"),
+    "vishay siliconix": ("vishay", "siliconix", "威世"),
+    "diodes incorporated": ("diodes", "美台"),
+    "richtek": ("richtek", "立锜"),
+    "microne": ("microne", "南京微盟", "微盟"),
+}
+
+
+def _canonical_manufacturer(name: Optional[str]) -> Optional[str]:
+    if not name:
+        return None
+    low = " ".join(str(name).strip().lower().split())
+    if not low:
+        return None
+    for canon, aliases in _MANUFACTURER_ALIASES.items():
+        if any(a in low for a in aliases):
+            return canon
+    return low
+
+
+def check_signoff_board_provenance(
+    snapshot: BoardSnapshot,
+    signoff_results: list[RefdesSignOffResult],
+) -> list[dict[str, Any]]:
+    """预检签核原器件的厂商与料号是否与板上实际放置器件一致（杜绝如用 AOS 手册给华朔 C700953 签核）。"""
+    mismatches: list[dict[str, Any]] = []
+    for sr in signoff_results:
+        if sr.status != SignOffStatus.PASS:
+            continue
+        comp = snapshot.components.get(sr.refdes)
+        if not comp:
+            mismatches.append({"refdes": sr.refdes, "kind": "REFDES_MISSING_IN_BOARD"})
+            continue
+        board_mfr = comp.properties.get("Manufacturer")
+        c_board = _canonical_manufacturer(str(board_mfr) if board_mfr else None)
+        c_sheet = _canonical_manufacturer(sr.original_manufacturer)
+        if c_board and c_sheet and c_board != c_sheet:
+            mismatches.append({
+                "refdes": sr.refdes,
+                "kind": "MANUFACTURER_MISMATCH",
+                "board_manufacturer": str(board_mfr),
+                "board_lcsc": comp.lcsc_part,
+                "board_mpn": comp.manufacturer_part or comp.device_name,
+                "datasheet_manufacturer": sr.original_manufacturer,
+                "datasheet_part": sr.original_part,
+            })
+    return mismatches
+
+
 def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, Any]]:
     """预检原理图与 PCB 之间是否已存在未同步的脏差异（防止 `importChanges(force=true)` 误带无关改动）。"""
     drifts: list[dict[str, Any]] = []
@@ -135,6 +196,20 @@ def execute_transactional_eco(
         report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
         return report
 
+    # 1.5 预检签核原厂手册与板上实际器件的厂商溯源一致性（杜绝同名异厂错配，如 AOS C20917 vs 华朔 C700953）
+    provenance_mismatches = check_signoff_board_provenance(before_snapshot, signoff_results)
+    if provenance_mismatches:
+        report.rolled_back = True
+        report.errors.append(
+            f"溯源拦截：签核原器件手册厂商与板上实际器件不一致（{provenance_mismatches[0]}），"
+            "严禁跨厂商混用手册放行改版，已中止并保全原件。"
+        )
+        report.diffs = {
+            "provenance_mismatches": provenance_mismatches,
+            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
+        }
+        return report
+
     # 2. 预检 PCB 与原理图是否已存在无关待导入变更
     pending_drifts = check_pending_sch_pcb_sync_drift(before_snapshot)
     report.precheck_clean = len(pending_drifts) == 0
@@ -211,6 +286,7 @@ def execute_transactional_eco(
                 raise LcedaCliError(f"待替换位号在原理图快照中不存在: {ref}")
             pcb_comp = before_snapshot.pcb_components.get(ref)
             conn_pins = dict(pcb_comp.pad_nets) if (pcb_comp and pcb_comp.pad_nets) else dict(comp.pin_nets)
+            explicit_nc = dict(comp.properties.get("_explicit_no_connect_pins") or {})
             step_res = bridge.replace_component_and_sync(
                 session_id=created_sid,
                 schematic_name=comp.schematic_name or "Schematic1",
@@ -221,35 +297,82 @@ def execute_transactional_eco(
                 sync_pcb=bool(before_snapshot.pcb_files),
                 refdes=ref,
                 connected_pin_nets=conn_pins,
+                explicit_no_connect_pins=explicit_nc,
             )
             cli_steps.append({"refdes": ref, "result": step_res})
             if not step_res.get("replaced"):
                 raise LcedaCliError(f"位号 {ref} 替换被编辑器拒绝: {step_res.get('replaceResult')}")
-            if step_res.get("drcAfterErrors", 0) > step_res.get("drcBeforeErrors", 0):
+            if (
+                step_res.get("drcAfterErrors", 0) > step_res.get("drcBeforeErrors", 0)
+                or step_res.get("drcAfterWarnings", 0) > step_res.get("drcBeforeWarnings", 0)
+                or step_res.get("pcbDrcAfterViolations", 0) > step_res.get("pcbDrcBeforeViolations", 0)
+                or step_res.get("pcbDrcAfterFailedItems", 0) > 0
+                or step_res.get("pcbDrcAfterState") == "incomplete"
+                or (step_res.get("pcbDrcBeforeState") == "passed" and step_res.get("pcbDrcAfterState") not in ("passed", "skipped"))
+                or step_res.get("ratlinesAfter", 0) > step_res.get("ratlinesBefore", 0)
+            ):
                 drc_ok_all = False
             replaced_actual.append(ref)
 
-        # 关闭本次 CLI 会话，确保磁盘完全落盘后再做“重开级”源码校验与静态重读
+        # 关闭本次 CLI 会话，确保磁盘完全落盘后再做“重开级”源码校验与真实客户端重开复验
         bridge.close_session(created_sid, destroy=True)
         created_sid = None
 
-        # 5. 对工作副本所有 .esch2 / .epcb2 执行原生 `lceda-pro format validate`
+        # 5. 对工作副本全部 .esch2 与 .epcb2 执行原生 `lceda-pro format validate`（二者均计入硬门控）
         validate_results: list[dict[str, Any]] = []
         all_fmt_ok = True
         for fpath in list(sandbox_dir.rglob("*.esch2")) + list(sandbox_dir.rglob("*.epcb2")):
             vres = bridge.format_validate(fpath)
             v_ok = bool(vres.get("ok") and (vres.get("value") or {}).get("ok"))
             validate_results.append({"file": str(fpath.relative_to(sandbox_dir)), "ok": v_ok})
-            if not v_ok and fpath.suffix == ".esch2":
+            if not v_ok:
                 all_fmt_ok = False
 
-        # 6. 重开并加载修改后的完整快照，执行四项硬断言审计
+        # 5.5 真实在全新客户端会话中重开落盘后的 .eprj3，复核 SCH 错误/警告、PCB totalCount/state/failedItems 与飞线零回归
+        first_comp = before_snapshot.components.get(replaced_actual[0]) if replaced_actual else None
+        reopen_native_audit = bridge.audit_reopened_project(
+            eprj3_files[0],
+            schematic_name=(first_comp.schematic_name if first_comp and first_comp.schematic_name else "Schematic1"),
+            page_name=(first_comp.page_name if first_comp and first_comp.page_name else "P1"),
+            check_pcb=bool(before_snapshot.pcb_files),
+        )
+        baseline_step = cli_steps[0]["result"] if cli_steps else {}
+        reopen_pcb_state = reopen_native_audit.get("pcbState")
+        has_pcb = bool(before_snapshot.pcb_files)
+        pcb_reopen_invalid = has_pcb and (
+            reopen_pcb_state in (None, "", "skipped", "unknown", "incomplete", "missing_pcb")
+            or (baseline_step.get("pcbDrcBeforeState") == "passed" and reopen_pcb_state != "passed")
+        )
+        if (
+            reopen_native_audit.get("schDrcErrors", 0) > baseline_step.get("drcBeforeErrors", 0)
+            or reopen_native_audit.get("schDrcWarnings", 0) > baseline_step.get("drcBeforeWarnings", 0)
+            or reopen_native_audit.get("pcbTotalCount", 0) > baseline_step.get("pcbDrcBeforeViolations", 0)
+            or reopen_native_audit.get("pcbFailedItems", 0) > 0
+            or pcb_reopen_invalid
+            or reopen_native_audit.get("ratlinesTotal", 0) > baseline_step.get("ratlinesBefore", 0)
+        ):
+            drc_ok_all = False
+
+        # 6. 重开并加载修改后的完整快照，执行四项硬断言审计（含改后目标料号与立创编号精确核对）
         after_snapshot = load_board_snapshot(sandbox_dir, board_name=board_name)
+        sr_by_ref = {r.refdes: r for r in signoff_results}
+        cand_lcsc_exp = (
+            cand_dev.get("supplierId")
+            or (candidate_lcsc_or_name.upper() if candidate_lcsc_or_name.upper().startswith("C") else None)
+        )
+        expected_after_parts = {
+            ref: {
+                "part": sr_by_ref[ref].candidate_part if ref in sr_by_ref else cand_dev.get("name"),
+                "lcsc": cand_lcsc_exp,
+            }
+            for ref in replaced_actual
+        }
         diff_res = diff_board_snapshots(
             before=before_snapshot,
             after=after_snapshot,
             replaced_refdes=replaced_actual,
             preserved_refdes=preserved_refs,
+            expected_after_parts=expected_after_parts,
         )
 
         report.target_refdes_replaced = replaced_actual
@@ -263,6 +386,7 @@ def execute_transactional_eco(
             "bom_before": before_snapshot.bom_groups,
             "bom_after": after_snapshot.bom_groups,
             "cli_steps": cli_steps,
+            "reopen_native_audit": reopen_native_audit,
             "format_validate": validate_results,
             "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
         }

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SpecGuard-EDA 板级替代料签核与 ECO 审计报告</title>
+<style>
+  :root { --bg:#f5f7fb; --card:#ffffff; --text:#1e293b; --muted:#64748b; --border:#e2e8f0; --accent:#2563eb; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); margin:0; padding:28px; line-height:1.55; }
+  .container { max-width:1180px; margin:0 auto; }
+  header { background:linear-gradient(135deg,#0f172a,#1e3a8a); color:#fff; padding:24px 28px; border-radius:14px; margin-bottom:20px; }
+  header h1 { margin:0 0 8px 0; font-size:22px; }
+  header .sub { color:#cbd5e1; font-size:13px; }
+  .kpi-row { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:20px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 20px; }
+  .kpi .num { font-size:28px; font-weight:800; }
+  .kpi .lbl { color:var(--muted); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px 24px; margin-bottom:18px; box-shadow:0 1px 3px rgba(15,23,42,.04); }
+  .card-head { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .card h2 { margin:0 0 10px 0; font-size:17px; }
+  .summary { margin:6px 0 14px 0; color:#334155; }
+  .meta-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:14px; font-size:13px; }
+  .meta-grid .label { display:block; color:var(--muted); font-size:11px; margin-bottom:2px; }
+  code { background:#f1f5f9; padding:1px 6px; border-radius:4px; font-family:Consolas,Menlo,monospace; font-size:12px; word-break:break-all; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border-bottom:1px solid var(--border); padding:9px 10px; text-align:left; vertical-align:top; }
+  th { background:#f8fafc; color:#334155; font-weight:700; }
+  .sub { font-size:11px; color:var(--muted); }
+  .ev { font-size:11px; color:#1d4ed8; margin-top:4px; }
+  .gap { font-size:11px; color:#b45309; margin-top:4px; font-weight:600; }
+  .alert { margin-top:12px; padding:10px 14px; border-radius:8px; font-size:13px; }
+  .alert-err { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; }
+  .alert-warn { background:#fffbeb; border:1px solid #fde68a; color:#92400e; }
+  footer { text-align:center; color:var(--muted); font-size:12px; margin-top:24px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>SpecGuard-EDA 板级替代料签核与 ECO 审计报告</h1>
+    <div class="sub">SpecGuard-EDA · 面向嘉立创EDA专业版 .eprj3 工程的确定性跨手册签核与事务级 ECO 复验系统 · 生成时间 2026-12-08 17:51:48</div>
+  </header>
+  <div class="kpi-row">
+    <div class="kpi"><div class="num" style="color:#0f5132">1</div><div class="lbl">PASS（满足已核约束，可改版）</div></div>
+    <div class="kpi"><div class="num" style="color:#842029">1</div><div class="lbl">REJECT（越限或不兼容，已拦截）</div></div>
+    <div class="kpi"><div class="num" style="color:#664d03">0</div><div class="lbl">MANUAL_REVIEW（缺证转人工复核）</div></div>
+  </div>
+  
+        <section class="card">
+          <h2>事务级工作副本 ECO 与保存重开四项硬断言 <span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">ECO SUCCESS</span></h2>
+          <div class="meta-grid">
+            <div><span class="label">原始工程目录</span><code>D:\JLC-AI-Competition\SpecGuard-EDA\cases\Case1_Industrial_DualLDO_Board</code></div>
+            <div><span class="label">事务工作副本</span><code>D:\JLC-AI-Competition\SpecGuard-EDA\reports\tmp\verify_case1_v2\Case1_Industrial_DualLDO_Board_eco_20261208_175111</code></div>
+            <div><span class="label">已替换位号</span><code>U3</code></div>
+            <div><span class="label">保留原件位号</span><code>U7</code></div>
+          </div>
+          <table>
+            <thead><tr><th>审计断言</th><th>结论</th></tr></thead>
+            <tbody>
+              <tr><td>ECO 前脏 PCB 待同步差异预检</td><td><span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">PASS</span></td></tr>
+              <tr><td>断言 1：目标位号 BOM 更新与同料拆分</td><td><span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">PASS</span></td></tr>
+              <tr><td>断言 2：全部 PCB 焊盘→网络（pad→net）100% 保持</td><td><span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">PASS</span></td></tr>
+              <tr><td>断言 3：非目标器件坐标与物理走线/过孔/铺铜零旁改</td><td><span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">PASS</span></td></tr>
+              <tr><td>断言 4：原理图 DRC 零回归</td><td><span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">PASS</span></td></tr>
+              <tr><td>原生 <code>lceda-pro format validate</code> 校验</td><td><span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">PASS</span></td></tr>
+              <tr><td>原始工程目录字节级 SHA-256 指纹零改动</td><td><span style="display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;">UNCHANGED</span></td></tr>
+            </tbody>
+          </table>
+          
+          
+        </section>
+        
+  <section class="card"><h2>拦截项与人工改版指引</h2><table><thead><tr><th>位号</th><th>问题</th><th>工程处理建议</th></tr></thead><tbody><tr><td><code>U7</code></td><td>推荐输入电压上限 越限（vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V）</td><td>保留位号 `U7` 原器件 `TPS7A2033PDBVR`（同板其他 PASS 位号可独立替换并自动拆分 BOM），或为 `U7` 另选满足该项边界的候选料（例如高耐压/大电流档位）。</td></tr></tbody></table></section>
+  
+        <section class="card">
+          <div class="card-head">
+            <h2>位号 <code>U3</code>：TPS7A2033PDBVR &rarr; TLV75533PDBVR</h2>
+            <span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span>
+          </div>
+          <p class="summary">该位号的全部核验项通过</p>
+          <div class="meta-grid">
+            <div><span class="label">工况来源</span><code>board_rail_5v_usb_u3</code></div>
+            <div><span class="label">供电 / 输出网络</span><code>VIN_5V25_A / VDD_3V3_A</code></div>
+            <div><span class="label">使能 / 地网络</span><code>EN_A / GND</code></div>
+            <div><span class="label">关联电容</span><code>C1, C2</code></div>
+          </div>
+          <table>
+            <thead><tr><th style="width:18%">核验项</th><th style="width:12%">结论</th><th style="width:30%">量化公式与裕量</th><th>判定说明与手册条款引用</th></tr></thead>
+            <tbody><tr><td><strong>封装与逐引脚功能</strong><div class='sub'>pinout_package</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT</code></td><td>封装及每个引脚的功能一致<div class="ev">TPS7A2033PDBVR (SBVS338H) · PACKAGE OPTION ADDENDUM · P.45</div><div class="ev">TPS7A2033PDBVR (SBVS338H) · 4 Pin Configuration and Functions · P.4</div><div class="ev">TLV75533PDBVR (SBVS320D) · PACKAGE OPTION ADDENDUM · P.28</div><div class="ev">TLV75533PDBVR (SBVS320D) · 4 Pin Configuration and Functions · P.3</div></td></tr><tr><td><strong>固定输出电压</strong><div class='sub'>vout_nom</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V</code></td><td>候选固定输出与原件及位号期望一致<div class="ev">TPS7A2033PDBVR (SBVS338H) · 8.1.1 Device Nomenclature · P.33</div><div class="ev">TLV75533PDBVR (SBVS320D) · 8.1.1 Device Nomenclature · P.23</div></td></tr><tr><td><strong>推荐输入电压上限</strong><div class='sub'>vin_rec_max</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V</code></td><td>位号工况满足推荐工作边界<div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>推荐输入电压下限</strong><div class='sub'>vin_rec_min</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V</code></td><td>位号工况满足推荐工作边界<div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>推荐输出电流上限</strong><div class='sub'>iout_max</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>iout_max - iout_max_ma = 500 - 220 = +280.00 mA</code></td><td>位号工况满足推荐工作边界<div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>负载及输出电压对应的压差</strong><div class='sub'>dropout</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT &lt; 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V</code></td><td>最低输入时的压差裕量满足相应负载、电压及手册保证值<div class="ev">TLV75533PDBVR (SBVS320D) · 5.5 Electrical Characteristics (continued) · P.6</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>使能高低电平</strong><div class='sub'>en_threshold</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V</code></td><td>使能高、低两种驱动电平均满足手册阈值<div class="ev">TLV75533PDBVR (SBVS320D) · 5.5 Electrical Characteristics (continued) · P.6</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.5 Electrical Characteristics (continued) · P.6</div></td></tr><tr><td><strong>输出电容稳定性下限</strong><div class='sub'>cout_stability</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF</code></td><td>有效输出电容满足手册稳定性下限<div class="ev">TLV75533PDBVR (SBVS320D) · 4 Pin Configuration and Functions · P.3</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>料号、额定值来源与工况一致性</strong><div class='sub'>datasheet_evidence</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>-</code></td><td>完整料号、手册版本、额定值来源及位号工况已核对<div class="ev">TLV75533PDBVR (SBVS320D) · 5.1 Absolute Maximum Ratings · P.4</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr></tbody>
+          </table>
+        </section>
+        
+        <section class="card">
+          <div class="card-head">
+            <h2>位号 <code>U7</code>：TPS7A2033PDBVR &rarr; TLV75533PDBVR</h2>
+            <span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#842029;background:#f8d7da;border:1px solid #f5c2c7;">REJECT</span>
+          </div>
+          <p class="summary">越限或不兼容项 vin_rec_max</p>
+          <div class="meta-grid">
+            <div><span class="label">工况来源</span><code>board_rail_5v8_aux_u7</code></div>
+            <div><span class="label">供电 / 输出网络</span><code>VIN_5V80_B / VDD_3V3_B</code></div>
+            <div><span class="label">使能 / 地网络</span><code>EN_B / GND</code></div>
+            <div><span class="label">关联电容</span><code>C3, C4</code></div>
+          </div>
+          <table>
+            <thead><tr><th style="width:18%">核验项</th><th style="width:12%">结论</th><th style="width:30%">量化公式与裕量</th><th>判定说明与手册条款引用</th></tr></thead>
+            <tbody><tr><td><strong>封装与逐引脚功能</strong><div class='sub'>pinout_package</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT</code></td><td>封装及每个引脚的功能一致<div class="ev">TPS7A2033PDBVR (SBVS338H) · PACKAGE OPTION ADDENDUM · P.45</div><div class="ev">TPS7A2033PDBVR (SBVS338H) · 4 Pin Configuration and Functions · P.4</div><div class="ev">TLV75533PDBVR (SBVS320D) · PACKAGE OPTION ADDENDUM · P.28</div><div class="ev">TLV75533PDBVR (SBVS320D) · 4 Pin Configuration and Functions · P.3</div></td></tr><tr><td><strong>固定输出电压</strong><div class='sub'>vout_nom</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V</code></td><td>候选固定输出与原件及位号期望一致<div class="ev">TPS7A2033PDBVR (SBVS338H) · 8.1.1 Device Nomenclature · P.33</div><div class="ev">TLV75533PDBVR (SBVS320D) · 8.1.1 Device Nomenclature · P.23</div></td></tr><tr><td><strong>推荐输入电压上限</strong><div class='sub'>vin_rec_max</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#842029;background:#f8d7da;border:1px solid #f5c2c7;">REJECT</span></td><td><code>vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V</code></td><td>vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）<div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.1 Absolute Maximum Ratings · P.4</div></td></tr><tr><td><strong>推荐输入电压下限</strong><div class='sub'>vin_rec_min</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V</code></td><td>位号工况满足推荐工作边界<div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>推荐输出电流上限</strong><div class='sub'>iout_max</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>iout_max - iout_max_ma = 500 - 220 = +280.00 mA</code></td><td>位号工况满足推荐工作边界<div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>负载及输出电压对应的压差</strong><div class='sub'>dropout</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT &lt; 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V</code></td><td>最低输入时的压差裕量满足相应负载、电压及手册保证值<div class="ev">TLV75533PDBVR (SBVS320D) · 5.5 Electrical Characteristics (continued) · P.6</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>使能高低电平</strong><div class='sub'>en_threshold</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V</code></td><td>使能高、低两种驱动电平均满足手册阈值<div class="ev">TLV75533PDBVR (SBVS320D) · 5.5 Electrical Characteristics (continued) · P.6</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.5 Electrical Characteristics (continued) · P.6</div></td></tr><tr><td><strong>输出电容稳定性下限</strong><div class='sub'>cout_stability</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF</code></td><td>有效输出电容满足手册稳定性下限<div class="ev">TLV75533PDBVR (SBVS320D) · 4 Pin Configuration and Functions · P.3</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr><tr><td><strong>料号、额定值来源与工况一致性</strong><div class='sub'>datasheet_evidence</div></td><td><span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#0f5132;background:#d1e7dd;border:1px solid #badbcc;">PASS</span></td><td><code>-</code></td><td>完整料号、手册版本、额定值来源及位号工况已核对<div class="ev">TLV75533PDBVR (SBVS320D) · 5.1 Absolute Maximum Ratings · P.4</div><div class="ev">TLV75533PDBVR (SBVS320D) · 5.3 Recommended Operating Conditions · P.4</div></td></tr></tbody>
+          </table>
+        </section>
+        
+  <footer>SpecGuard-EDA · #嘉立创EDA AI生态热身赛</footer>
+</div>
+</body>
+</html>

@@ -120,7 +120,10 @@ class _Check:
 
 def _pin_name(name):
     name = name.strip().upper()
-    return {"VIN": "IN", "VOUT": "OUT", "ENABLE": "EN", "GROUND": "GND", "N/C": "NC"}.get(name, name)
+    return {
+        "VIN": "IN", "VOUT": "OUT", "ENABLE": "EN", "CE": "EN",
+        "GROUND": "GND", "VSS": "GND", "N/C": "NC",
+    }.get(name, name)
 
 
 def _pinout(original, candidate):
@@ -142,7 +145,12 @@ def _pinout(original, candidate):
         maps.append(pins)
     if original.package and candidate.package:
         def normalized(pkg):
-            return re.sub(r"[\s_-]+", "", pkg.upper())
+            compact = re.sub(r"[\s_-]+", "", pkg.upper())
+            # 仅对明确无散热焊盘的标准 JEDEC SOT-23-5 / SOT25 同义封装做等价归并；
+            # 保留 (DYD)/EP/THIN/WSON/X2SON/SC70 等不同机械焊盘后缀严禁混同
+            if compact in ("SOT235", "SOT25", "SOT235(DBV)", "SOT235(M5G)", "SOT25(DBV)"):
+                return "SOT235"
+            return compact
         c.formulas.append(f"{original.package} / {candidate.package}")
         if normalized(original.package) != normalized(candidate.package):
             c.failures.append(f"封装不兼容（{original.package} → {candidate.package}）")
@@ -303,6 +311,7 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
     ctx = context if context and context.refdes == condition.refdes else None
     return RefdesSignOffResult(
         refdes=condition.refdes, original_part=original.part_number, candidate_part=candidate.part_number,
+        original_manufacturer=original.manufacturer, candidate_manufacturer=candidate.manufacturer,
         status=status, summary="。".join(notes) if notes else "该位号的全部核验项通过",
         checks=checks, condition=condition, supply_net=ctx.supply_net if ctx else None,
         output_net=ctx.output_net if ctx else None, en_net=ctx.en_net if ctx else None,

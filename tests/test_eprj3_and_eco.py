@@ -126,3 +126,333 @@ def test_transactional_eco_preserves_original_on_reject(tmp_path: Path) -> None:
     md = render_eco_markdown(report)
     assert "REJECT" in md
     assert "TPS7A2033PDBVR" in md
+
+
+def test_case1_extracts_explicit_no_connect_and_case2_traces_mosfet_gsd_supply_caps() -> None:
+    repo = Path(__file__).resolve().parents[1]
+    c1_dir = repo / "cases" / "Case1_Industrial_DualLDO_Board"
+    c2_dir = repo / "cases" / "Case2_Dual_MOSFET_LoadSwitch_Board"
+    if c1_dir.is_dir():
+        s1 = load_board_snapshot(c1_dir)
+        assert s1.components["U3"].properties.get("_explicit_no_connect_pins") == {"4": "NC"}
+        assert s1.components["U7"].properties.get("_explicit_no_connect_pins") == {"4": "NC"}
+        u3 = locate_refdes_context(s1, "U3")
+        assert (u3.supply_net, u3.output_net, u3.en_net, u3.gnd_net) == ("VIN_5V25_A", "VDD_3V3_A", "EN_A", "GND")
+
+    if c2_dir.is_dir():
+        s2 = load_board_snapshot(c2_dir)
+        q1 = locate_refdes_context(s2, "Q1")
+        q2 = locate_refdes_context(s2, "Q2")
+        assert (q1.gate_net, q1.source_net, q1.drain_net, q1.supply_net) == ("GATE_DRV_1", "GND", "LOAD_12V_SW", "VBUS_12V")
+        assert [c["refdes"] for c in q1.associated_caps] == ["C1"]
+        assert (q2.gate_net, q2.source_net, q2.drain_net, q2.supply_net) == ("GATE_DRV_2", "GND", "LOAD_24V_SW", "VBUS_24V")
+        assert [c["refdes"] for c in q2.associated_caps] == ["C2"]
+
+
+def test_eco_gate_catches_pcb_total_count_violation_when_failed_items_is_zero(tmp_path: Path) -> None:
+    """回归验证：v4.1.126 中 failedItems=0 但 totalCount=14/state='failed' 时必须判 DRC 回归并回滚。"""
+    repo = Path(__file__).resolve().parents[1]
+    c1_dir = repo / "cases" / "Case1_Industrial_DualLDO_Board"
+    if not c1_dir.is_dir():
+        return
+
+    class _FakeViolatingBridge:
+        def doctor(self):
+            return {"ok": True, "value": {"connected": True}}
+
+        def open_project(self, _p, headless=False):
+            return {"sessionId": "fake-sid"}
+
+        def lookup_lcsc_device(self, _sid, _q):
+            return {"libraryUuid": "sys", "name": "TLV75533PDBVR"}
+
+        def replace_component_and_sync(self, **_kw):
+            return {
+                "replaced": True,
+                "swapStrategy": "native_replace",
+                "drcBeforeErrors": 0,
+                "drcAfterErrors": 0,
+                "drcBeforeWarnings": 0,
+                "drcAfterWarnings": 0,
+                "pcbDrcBeforeState": "passed",
+                "pcbDrcAfterState": "failed",
+                "pcbDrcBeforeViolations": 0,
+                "pcbDrcAfterViolations": 14,
+                "pcbDrcBeforeFailedItems": 0,
+                "pcbDrcAfterFailedItems": 0,
+                "ratlinesBefore": 0,
+                "ratlinesAfter": 0,
+            }
+
+        def close_session(self, _sid, destroy=True):
+            return {"ok": True}
+
+        def format_validate(self, _p):
+            return {"ok": True, "value": {"ok": True}}
+
+        def audit_reopened_project(self, *_a, **_kw):
+            return {
+                "schDrcErrors": 0,
+                "schDrcWarnings": 0,
+                "pcbState": "failed",
+                "pcbTotalCount": 14,
+                "pcbFailedItems": 0,
+                "ratlinesTotal": 0,
+            }
+
+    pass_sr = RefdesSignOffResult(
+        refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="TLV75533PDBVR",
+        status=SignOffStatus.PASS, summary="PASS",
+        condition=OperatingCondition(refdes="U3", vin_max_v=5.25),
+    )
+    report = execute_transactional_eco(
+        original_project_dir=c1_dir,
+        signoff_results=[pass_sr],
+        candidate_lcsc_or_name="C404027",
+        sandbox_root=tmp_path / "sb",
+        cli_bridge=_FakeViolatingBridge(),  # type: ignore[arg-type]
+    )
+    assert report.drc_no_regression is False
+    assert report.success is False
+    assert report.rolled_back is True
+
+
+def test_provenance_guard_blocks_huashuo_c700953_signed_with_aos_pdf(tmp_path: Path) -> None:
+    """回归验证：板上实际为华朔 C700953 时，严禁用 AOS 原厂手册签核放行（同名异厂拦截）。"""
+    import shutil
+
+    repo = Path(__file__).resolve().parents[1]
+    c2_dir = repo / "cases" / "Case2_Dual_MOSFET_LoadSwitch_Board"
+    if not c2_dir.is_dir():
+        return
+    mismatched_board = tmp_path / "Case2_Huashuo_Board"
+    shutil.copytree(c2_dir, mismatched_board)
+    esch = mismatched_board / "sch" / "Schematic1" / "P1.esch2"
+    txt = esch.read_text(encoding="utf-8")
+    assert '"value":"AOS"' in txt or '"AOS"' in txt
+    esch.write_text(txt.replace('"AOS"', '"HUASHUO"').replace('"C20917"', '"C700953"'), encoding="utf-8")
+
+    orig_digest = directory_digest(mismatched_board)
+    aos_signed_sr = RefdesSignOffResult(
+        refdes="Q1",
+        original_part="AO3400A",
+        candidate_part="Si2302CDS-T1-GE3",
+        original_manufacturer="Alpha & Omega Semiconductor",
+        candidate_manufacturer="Vishay Siliconix",
+        status=SignOffStatus.PASS,
+        summary="PASS",
+        condition=OperatingCondition(refdes="Q1", vin_max_v=12.0),
+    )
+    report = execute_transactional_eco(
+        original_project_dir=mismatched_board,
+        signoff_results=[aos_signed_sr],
+        candidate_lcsc_or_name="C10488",
+        sandbox_root=tmp_path / "sb_prov",
+        dry_run=False,
+    )
+    assert report.success is False
+    assert report.rolled_back is True
+    assert any("溯源拦截" in e for e in report.errors)
+    assert report.diffs.get("provenance_mismatches")[0]["kind"] == "MANUFACTURER_MISMATCH"
+    assert directory_digest(mismatched_board) == orig_digest
+
+
+def test_eco_mid_sync_abort_preserves_original_per_file_sha256(tmp_path: Path) -> None:
+    """故障注入验证：PCB 同步中途异常中断时自动回滚，原工程目录逐文件 SHA-256 100% 不变。"""
+    from specguard_eda.cli_bridge import LcedaCliError
+    from specguard_eda.eco_transaction import _per_file_sha256
+
+    repo = Path(__file__).resolve().parents[1]
+    c1_dir = repo / "cases" / "Case1_Industrial_DualLDO_Board"
+    if not c1_dir.is_dir():
+        return
+
+    before_hashes = _per_file_sha256(c1_dir)
+    closed_sessions: list[str] = []
+
+    class _AbortMidSyncBridge:
+        def doctor(self):
+            return {"ok": True, "value": {"connected": True}}
+
+        def open_project(self, _p, headless=False):
+            return {"sessionId": "abort-test-sid"}
+
+        def lookup_lcsc_device(self, _sid, _q):
+            return {"libraryUuid": "sys", "name": "TLV75533PDBVR", "supplierId": "C404027"}
+
+        def replace_component_and_sync(self, **_kw):
+            raise LcedaCliError("模拟 PCB_Document.importChanges 同步中途异常断连")
+
+        def close_session(self, sid, destroy=True):
+            closed_sessions.append(sid)
+            return {"ok": True}
+
+    pass_sr = RefdesSignOffResult(
+        refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="TLV75533PDBVR",
+        original_manufacturer="Texas Instruments", candidate_manufacturer="Texas Instruments",
+        status=SignOffStatus.PASS, summary="PASS",
+        condition=OperatingCondition(refdes="U3", vin_max_v=5.25),
+    )
+    report = execute_transactional_eco(
+        original_project_dir=c1_dir,
+        signoff_results=[pass_sr],
+        candidate_lcsc_or_name="C404027",
+        sandbox_root=tmp_path / "sb_abort",
+        cli_bridge=_AbortMidSyncBridge(),  # type: ignore[arg-type]
+    )
+    after_hashes = _per_file_sha256(c1_dir)
+    assert report.success is False
+    assert report.rolled_back is True
+    assert closed_sessions == ["abort-test-sid"]
+    assert any("同步中途异常断连" in e for e in report.errors)
+    assert before_hashes == after_hashes
+    assert report.diffs.get("original_digest_unchanged") is True
+
+
+def test_eco_gate_blocks_skipped_reopen_pcb_audit_when_board_has_pcb(tmp_path: Path) -> None:
+    """回归验证：存在 PCB 的工程在重开复验若 pcbState='skipped'/'missing_pcb'/'unknown' 必须阻止签核。"""
+    repo = Path(__file__).resolve().parents[1]
+    c1_dir = repo / "cases" / "Case1_Industrial_DualLDO_Board"
+    if not c1_dir.is_dir():
+        return
+
+    class _FakeSkippedReopenBridge:
+        def doctor(self):
+            return {"ok": True, "value": {"connected": True}}
+
+        def open_project(self, _p, headless=False):
+            return {"sessionId": "fake-sid"}
+
+        def lookup_lcsc_device(self, _sid, _q):
+            return {"libraryUuid": "sys", "name": "TLV75533PDBVR"}
+
+        def replace_component_and_sync(self, **_kw):
+            return {
+                "replaced": True, "swapStrategy": "native_replace",
+                "drcBeforeErrors": 0, "drcAfterErrors": 0,
+                "drcBeforeWarnings": 0, "drcAfterWarnings": 0,
+                "pcbDrcBeforeState": "passed", "pcbDrcAfterState": "passed",
+                "pcbDrcBeforeViolations": 0, "pcbDrcAfterViolations": 0,
+                "pcbDrcBeforeFailedItems": 0, "pcbDrcAfterFailedItems": 0,
+                "ratlinesBefore": 0, "ratlinesAfter": 0,
+            }
+
+        def close_session(self, _sid, destroy=True):
+            return {"ok": True}
+
+        def format_validate(self, _p):
+            return {"ok": True, "value": {"ok": True}}
+
+        def audit_reopened_project(self, *_a, **_kw):
+            return {
+                "schDrcErrors": 0, "schDrcWarnings": 0,
+                "pcbState": "skipped", "pcbTotalCount": 0, "pcbFailedItems": 0, "ratlinesTotal": 0,
+            }
+
+    pass_sr = RefdesSignOffResult(
+        refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="TLV75533PDBVR",
+        status=SignOffStatus.PASS, summary="PASS",
+        condition=OperatingCondition(refdes="U3", vin_max_v=5.25),
+    )
+    report = execute_transactional_eco(
+        original_project_dir=c1_dir,
+        signoff_results=[pass_sr],
+        candidate_lcsc_or_name="C404027",
+        sandbox_root=tmp_path / "sb_skip",
+        cli_bridge=_FakeSkippedReopenBridge(),  # type: ignore[arg-type]
+    )
+    assert report.drc_no_regression is False
+    assert report.success is False
+    assert report.rolled_back is True
+
+
+def test_provenance_guard_blocks_huashuo_c700953_signed_with_aos_pdf(tmp_path: Path) -> None:
+    """回归验证：板上实际为华朔 C700953 时，严禁用 AOS 原厂手册签核放行（同名异厂拦截）。"""
+    import shutil
+
+    repo = Path(__file__).resolve().parents[1]
+    c2_dir = repo / "cases" / "Case2_Dual_MOSFET_LoadSwitch_Board"
+    if not c2_dir.is_dir():
+        return
+    mismatched_board = tmp_path / "Case2_Huashuo_Board"
+    shutil.copytree(c2_dir, mismatched_board)
+    esch = mismatched_board / "sch" / "Schematic1" / "P1.esch2"
+    txt = esch.read_text(encoding="utf-8")
+    assert '"value":"AOS"' in txt or '"AOS"' in txt
+    esch.write_text(txt.replace('"AOS"', '"HUASHUO"').replace('"C20917"', '"C700953"'), encoding="utf-8")
+
+    orig_digest = directory_digest(mismatched_board)
+    aos_signed_sr = RefdesSignOffResult(
+        refdes="Q1",
+        original_part="AO3400A",
+        candidate_part="Si2302CDS-T1-GE3",
+        original_manufacturer="Alpha & Omega Semiconductor",
+        candidate_manufacturer="Vishay Siliconix",
+        status=SignOffStatus.PASS,
+        summary="PASS",
+        condition=OperatingCondition(refdes="Q1", vin_max_v=12.0),
+    )
+    report = execute_transactional_eco(
+        original_project_dir=mismatched_board,
+        signoff_results=[aos_signed_sr],
+        candidate_lcsc_or_name="C10488",
+        sandbox_root=tmp_path / "sb_prov",
+        dry_run=False,
+    )
+    assert report.success is False
+    assert report.rolled_back is True
+    assert any("溯源拦截" in e for e in report.errors)
+    assert report.diffs.get("provenance_mismatches")[0]["kind"] == "MANUFACTURER_MISMATCH"
+    assert directory_digest(mismatched_board) == orig_digest
+
+
+def test_eco_mid_sync_abort_preserves_original_per_file_sha256(tmp_path: Path) -> None:
+    """故障注入验证：PCB 同步中途异常中断时自动回滚，原工程目录逐文件 SHA-256 100% 不变。"""
+    from specguard_eda.cli_bridge import LcedaCliError
+    from specguard_eda.eco_transaction import _per_file_sha256
+
+    repo = Path(__file__).resolve().parents[1]
+    c1_dir = repo / "cases" / "Case1_Industrial_DualLDO_Board"
+    if not c1_dir.is_dir():
+        return
+
+    before_hashes = _per_file_sha256(c1_dir)
+    closed_sessions: list[str] = []
+
+    class _AbortMidSyncBridge:
+        def doctor(self):
+            return {"ok": True, "value": {"connected": True}}
+
+        def open_project(self, _p, headless=False):
+            return {"sessionId": "abort-test-sid"}
+
+        def lookup_lcsc_device(self, _sid, _q):
+            return {"libraryUuid": "sys", "name": "TLV75533PDBVR", "supplierId": "C404027"}
+
+        def replace_component_and_sync(self, **_kw):
+            raise LcedaCliError("模拟 PCB_Document.importChanges 同步中途异常断连")
+
+        def close_session(self, sid, destroy=True):
+            closed_sessions.append(sid)
+            return {"ok": True}
+
+    pass_sr = RefdesSignOffResult(
+        refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="TLV75533PDBVR",
+        original_manufacturer="Texas Instruments", candidate_manufacturer="Texas Instruments",
+        status=SignOffStatus.PASS, summary="PASS",
+        condition=OperatingCondition(refdes="U3", vin_max_v=5.25),
+    )
+    report = execute_transactional_eco(
+        original_project_dir=c1_dir,
+        signoff_results=[pass_sr],
+        candidate_lcsc_or_name="C404027",
+        sandbox_root=tmp_path / "sb_abort",
+        cli_bridge=_AbortMidSyncBridge(),  # type: ignore[arg-type]
+    )
+    after_hashes = _per_file_sha256(c1_dir)
+    assert report.success is False
+    assert report.rolled_back is True
+    assert closed_sessions == ["abort-test-sid"]
+    assert any("同步中途异常断连" in e for e in report.errors)
+    assert before_hashes == after_hashes
+    assert report.diffs.get("original_digest_unchanged") is True

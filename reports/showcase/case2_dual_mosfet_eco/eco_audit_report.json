@@ -1,0 +1,617 @@
+{
+  "success": true,
+  "rolled_back": false,
+  "original_project_dir": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\cases\\Case2_Dual_MOSFET_LoadSwitch_Board",
+  "sandbox_project_dir": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\reports\\tmp\\verify_case2\\Case2_Dual_MOSFET_LoadSwitch_Board_eco_20261208_175855",
+  "target_refdes_replaced": [
+    "Q1"
+  ],
+  "target_refdes_preserved": [
+    "Q2"
+  ],
+  "precheck_clean": true,
+  "bom_verified": true,
+  "pad_net_verified": true,
+  "zero_collateral_drift": true,
+  "drc_no_regression": true,
+  "format_validate_ok": true,
+  "diffs": {
+    "bom_ok": true,
+    "bom_checks": [
+      {
+        "refdes": "Q1",
+        "expected": "REPLACED",
+        "before": "AO3400A_C20917 (C20917)",
+        "after": "Si2302CDS-T1-GE3 (C10488)",
+        "ok": true
+      },
+      {
+        "refdes": "Q2",
+        "expected": "PRESERVED",
+        "before": "AO3400A_C20917 (C20917)",
+        "after": "AO3400A_C20917 (C20917)",
+        "ok": true
+      }
+    ],
+    "before_bom_groups": {
+      "CL10B104KB8NNNC (C1591)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1",
+        "J3"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2",
+        "J4"
+      ],
+      "AO3400A (C20917)": [
+        "Q1",
+        "Q2"
+      ],
+      "0603WAF1000T5E (C22775)": [
+        "R1",
+        "R3"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R2",
+        "R4"
+      ]
+    },
+    "after_bom_groups": {
+      "CL10B104KB8NNNC (C1591)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1",
+        "J3"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2",
+        "J4"
+      ],
+      "Si2302CDS-T1-GE3 (C10488)": [
+        "Q1"
+      ],
+      "AO3400A (C20917)": [
+        "Q2"
+      ],
+      "0603WAF1000T5E (C22775)": [
+        "R1",
+        "R3"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R2",
+        "R4"
+      ]
+    },
+    "pad_net_ok": true,
+    "pad_net_mismatches": [],
+    "zero_collateral_drift": true,
+    "collateral_drifts": [],
+    "bom_before": {
+      "CL10B104KB8NNNC (C1591)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1",
+        "J3"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2",
+        "J4"
+      ],
+      "AO3400A (C20917)": [
+        "Q1",
+        "Q2"
+      ],
+      "0603WAF1000T5E (C22775)": [
+        "R1",
+        "R3"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R2",
+        "R4"
+      ]
+    },
+    "bom_after": {
+      "CL10B104KB8NNNC (C1591)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1",
+        "J3"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2",
+        "J4"
+      ],
+      "Si2302CDS-T1-GE3 (C10488)": [
+        "Q1"
+      ],
+      "AO3400A (C20917)": [
+        "Q2"
+      ],
+      "0603WAF1000T5E (C22775)": [
+        "R1",
+        "R3"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R2",
+        "R4"
+      ]
+    },
+    "cli_steps": [
+      {
+        "refdes": "Q1",
+        "result": {
+          "replaced": true,
+          "swapStrategy": "native_replace",
+          "reconnectWires": [],
+          "restoredNoConnects": [],
+          "pcbPoseRestored": false,
+          "replaceResult": {
+            "ok": true,
+            "value": {
+              "primitiveId": "13404c620d6da68d",
+              "designator": "Q1"
+            }
+          },
+          "drcBeforeErrors": 0,
+          "drcAfterErrors": 0,
+          "drcBeforeWarnings": 0,
+          "drcAfterWarnings": 0,
+          "drcBeforeTotal": 0,
+          "drcAfterTotal": 0,
+          "pcbDrcBeforeState": "passed",
+          "pcbDrcAfterState": "passed",
+          "pcbDrcBeforeViolations": 0,
+          "pcbDrcAfterViolations": 0,
+          "pcbDrcBeforeFailedItems": 0,
+          "pcbDrcAfterFailedItems": 0,
+          "ratlinesBefore": 0,
+          "ratlinesAfter": 0,
+          "pcbImportOk": true
+        }
+      }
+    ],
+    "reopen_native_audit": {
+      "schDrcErrors": 0,
+      "schDrcWarnings": 0,
+      "schDrcTotal": 0,
+      "schDrcItems": [],
+      "pcbState": "passed",
+      "pcbTotalCount": 0,
+      "pcbFailedItems": 0,
+      "pcbViolationsCount": 0,
+      "ratlinesTotal": 0
+    },
+    "format_validate": [
+      {
+        "file": "sch\\Schematic1\\P1.esch2",
+        "ok": true
+      },
+      {
+        "file": "pcb\\PCB1.epcb2",
+        "ok": true
+      }
+    ],
+    "original_digest_unchanged": true
+  },
+  "errors": [],
+  "warnings": [],
+  "signoff_results": [
+    {
+      "refdes": "Q1",
+      "original_part": "AO3400A",
+      "candidate_part": "SI2302CDS-T1-GE3",
+      "status": "PASS",
+      "summary": "该 MOSFET 位号的全部核验项通过",
+      "checks": [
+        {
+          "check_id": "pinout_package",
+          "title": "封装与逐引脚功能",
+          "status": "PASS",
+          "margin": null,
+          "unit": null,
+          "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
+          "reason": "封装与逐引脚功能一致",
+          "evidence": [
+            {
+              "part_number": "AO3400A",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf",
+              "doc_revision": "Rev 3.1",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "SOT23"
+            },
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "SOT-23"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "channel_polarity",
+          "title": "MOSFET 沟道极性",
+          "status": "PASS",
+          "margin": null,
+          "unit": null,
+          "formula": "N-Channel → N-Channel",
+          "reason": "沟道极性一致",
+          "evidence": [
+            {
+              "part_number": "AO3400A",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf",
+              "doc_revision": "Rev 3.1",
+              "section": "General Description / Features",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "N-Channel"
+            },
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "General Description / Features",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "N-Channel"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vds_max",
+          "title": "漏源耐压上限 (VDS)",
+          "status": "PASS",
+          "margin": 8.0,
+          "unit": "V",
+          "formula": "vds_max - vds_max_v = 20 - 12 = +8.00 V",
+          "reason": "满足额定上限",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Electrical Characteristics",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "VDS (V) 20"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vgs_max",
+          "title": "栅源驱动耐压上限 (VGS)",
+          "status": "PASS",
+          "margin": 3.0,
+          "unit": "V",
+          "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V",
+          "reason": "满足额定上限",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "Gate-source voltage VGS ± 8 ± 8"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "id_max",
+          "title": "连续漏极电流上限 (ID)",
+          "status": "PASS",
+          "margin": 1.4,
+          "unit": "A",
+          "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+          "reason": "满足额定上限",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "2.9 2.6 TA = 25 °C Continuous drain current (TJ = 150 °C) a ID"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vgs_th_turnon",
+          "title": "栅极开启阈值裕量 (VGS_drive_min vs VGS(th)_max)",
+          "status": "PASS",
+          "margin": 2.45,
+          "unit": "V",
+          "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
+          "reason": "最低栅极驱动高于最大开启阈值",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Electrical Characteristics",
+              "page": 2,
+              "table_or_clause": null,
+              "quote": "Gate-threshold voltage VGS(th) VDS = VGS, ID = 250 μA 0.40 - 0.85"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "rds_on_power",
+          "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
+          "status": "PASS",
+          "margin": 0.6279,
+          "unit": "W",
+          "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+          "reason": "稳态导通功耗满足封装耗散上限",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Electrical Characteristics",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "RDS(on) max. () at VGS = 4.5 V 0.057"
+            },
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "0.86 0.71 TA = 25 °C Power dissipation a W PD"
+            }
+          ],
+          "missing_evidence": []
+        }
+      ],
+      "supply_net": "VBUS_12V",
+      "output_net": "LOAD_12V_SW",
+      "en_net": "GATE_DRV_1",
+      "gnd_net": "GND",
+      "associated_caps": [
+        "C1"
+      ],
+      "condition": {
+        "refdes": "Q1",
+        "vin_min_v": null,
+        "vin_max_v": 12.0,
+        "vout_expected_v": null,
+        "iout_max_ma": 1200.0,
+        "en_high_min_v": 3.3,
+        "en_low_max_v": null,
+        "cout_nominal_uf": null,
+        "cout_effective_uf": null,
+        "cout_esr_mohm": null,
+        "ambient_temp_max_c": null,
+        "source_note": "heldout_12v_load_switch_q1"
+      }
+    },
+    {
+      "refdes": "Q2",
+      "original_part": "AO3400A",
+      "candidate_part": "SI2302CDS-T1-GE3",
+      "status": "REJECT",
+      "summary": "越限或不兼容项 vds_max",
+      "checks": [
+        {
+          "check_id": "pinout_package",
+          "title": "封装与逐引脚功能",
+          "status": "PASS",
+          "margin": null,
+          "unit": null,
+          "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
+          "reason": "封装与逐引脚功能一致",
+          "evidence": [
+            {
+              "part_number": "AO3400A",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf",
+              "doc_revision": "Rev 3.1",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "SOT23"
+            },
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "SOT-23"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "channel_polarity",
+          "title": "MOSFET 沟道极性",
+          "status": "PASS",
+          "margin": null,
+          "unit": null,
+          "formula": "N-Channel → N-Channel",
+          "reason": "沟道极性一致",
+          "evidence": [
+            {
+              "part_number": "AO3400A",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf",
+              "doc_revision": "Rev 3.1",
+              "section": "General Description / Features",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "N-Channel"
+            },
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "General Description / Features",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "N-Channel"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vds_max",
+          "title": "漏源耐压上限 (VDS)",
+          "status": "REJECT",
+          "margin": -4.0,
+          "unit": "V",
+          "formula": "vds_max - vds_max_v = 20 - 24 = -4.00 V",
+          "reason": "vds_max_v (24 V) 超出候选额定上限 20 V",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Electrical Characteristics",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "VDS (V) 20"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vgs_max",
+          "title": "栅源驱动耐压上限 (VGS)",
+          "status": "PASS",
+          "margin": 3.0,
+          "unit": "V",
+          "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V",
+          "reason": "满足额定上限",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "Gate-source voltage VGS ± 8 ± 8"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "id_max",
+          "title": "连续漏极电流上限 (ID)",
+          "status": "PASS",
+          "margin": 1.4,
+          "unit": "A",
+          "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+          "reason": "满足额定上限",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "2.9 2.6 TA = 25 °C Continuous drain current (TJ = 150 °C) a ID"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vgs_th_turnon",
+          "title": "栅极开启阈值裕量 (VGS_drive_min vs VGS(th)_max)",
+          "status": "PASS",
+          "margin": 2.45,
+          "unit": "V",
+          "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
+          "reason": "最低栅极驱动高于最大开启阈值",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Electrical Characteristics",
+              "page": 2,
+              "table_or_clause": null,
+              "quote": "Gate-threshold voltage VGS(th) VDS = VGS, ID = 250 μA 0.40 - 0.85"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "rds_on_power",
+          "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
+          "status": "PASS",
+          "margin": 0.6279,
+          "unit": "W",
+          "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+          "reason": "稳态导通功耗满足封装耗散上限",
+          "evidence": [
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Electrical Characteristics",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "RDS(on) max. () at VGS = 4.5 V 0.057"
+            },
+            {
+              "part_number": "SI2302CDS-T1-GE3",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+              "doc_revision": "S12-2336-Rev. D",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "0.86 0.71 TA = 25 °C Power dissipation a W PD"
+            }
+          ],
+          "missing_evidence": []
+        }
+      ],
+      "supply_net": "VBUS_24V",
+      "output_net": "LOAD_24V_SW",
+      "en_net": "GATE_DRV_2",
+      "gnd_net": "GND",
+      "associated_caps": [
+        "C2"
+      ],
+      "condition": {
+        "refdes": "Q2",
+        "vin_min_v": null,
+        "vin_max_v": 24.0,
+        "vout_expected_v": null,
+        "iout_max_ma": 1200.0,
+        "en_high_min_v": 3.3,
+        "en_low_max_v": null,
+        "cout_nominal_uf": null,
+        "cout_effective_uf": null,
+        "cout_esr_mohm": null,
+        "ambient_temp_max_c": null,
+        "source_note": "heldout_24v_industrial_switch_q2"
+      }
+    }
+  ]
+}

@@ -112,17 +112,31 @@ def render_eco_order_markdown(report: EcoAuditReport) -> str:
         lines.extend([
             "### 替换执行链路明细",
             "",
-            "| 位号 | 执行策略 | 原理图 DRC 改前/改后 Error | PCB 同步 | PCB 坐标复位 |",
-            "| :--- | :--- | :---: | :---: | :---: |",
+            "| 位号 | 执行策略 | SCH DRC (Err/Warn) | PCB DRC (State / Total / FailedItems) | 飞线数 | PCB 坐标复位 |",
+            "| :--- | :--- | :---: | :---: | :---: | :---: |",
         ])
         for st in cli_steps:
             res = st.get("result") or {}
             lines.append(
                 f"| `{st.get('refdes')}` | `{res.get('swapStrategy', 'native_replace')}` | "
-                f"`{res.get('drcBeforeErrors', 0)}` → `{res.get('drcAfterErrors', 0)}` | "
-                f"`{res.get('pcbImportOk')}` | `{res.get('pcbPoseRestored', False)}` |"
+                f"`{res.get('drcBeforeErrors', 0)}/{res.get('drcBeforeWarnings', 0)}` → "
+                f"`{res.get('drcAfterErrors', 0)}/{res.get('drcAfterWarnings', 0)}` | "
+                f"`{res.get('pcbDrcAfterState', 'N/A')} / {res.get('pcbDrcAfterViolations', 0)} / {res.get('pcbDrcAfterFailedItems', 0)}` | "
+                f"`{res.get('ratlinesBefore', 0)} → {res.get('ratlinesAfter', 0)}` | "
+                f"`{res.get('pcbPoseRestored', False)}` |"
             )
         lines.append("")
+
+    reopen_audit = (report.diffs.get("reopen_native_audit") or {}) if isinstance(report.diffs, dict) else {}
+    if reopen_audit:
+        lines.extend([
+            "### 真实客户端重开复验原生快照",
+            "",
+            f"- **SCH DRC**：`{reopen_audit.get('schDrcErrors', 0)} error / {reopen_audit.get('schDrcWarnings', 0)} warning`",
+            f"- **PCB DRC**：`state={reopen_audit.get('pcbState')}` ｜ `totalCount={reopen_audit.get('pcbTotalCount', 0)}` ｜ `failedItems={reopen_audit.get('pcbFailedItems', 0)}`",
+            f"- **PCB 飞线（Ratlines）**：`{reopen_audit.get('ratlinesTotal', 0)}`",
+            "",
+        ])
 
     if bom_before or bom_after:
         lines.extend([

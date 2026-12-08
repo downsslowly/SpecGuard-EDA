@@ -1,0 +1,23 @@
+{
+  "scenario": "mid_sync_pcb_import_abort_on_Case1_Industrial_DualLDO_Board",
+  "success": false,
+  "rolled_back": true,
+  "errors": [
+    "ECO 执行中断: FAULT_INJECTION: PCB_Document.importChanges aborted mid-sync"
+  ],
+  "per_file_sha256_before": {
+    "Case1_Industrial_DualLDO_Board.eprj3": "1228a62269ecf2263b748dada67b66c81dc5735b6b7b09519236c6b1571478f7",
+    "panel/Panel1.epan2": "c23718dce41909b2ed3f079e0cb8d854abfc2a380481bc2222b80ea67f36b98d",
+    "pcb/PCB1.epcb2": "7e287a5a0f6f369947f80c184c79354510f2ae82f46316ca49a19828fdc5213e",
+    "sch/Schematic1/P1.esch2": "e42877c2a65dc5362a5c55a32bc44535dfa5264fc9aa05c8c0ee364399a915cd",
+    "sch/Schematic1/Schematic1.ecfg": "39ed54008c2cc53143bdb7ef252230827ca23ab04b7772e055ead953a8034dc7"
+  },
+  "per_file_sha256_after": {
+    "Case1_Industrial_DualLDO_Board.eprj3": "1228a62269ecf2263b748dada67b66c81dc5735b6b7b09519236c6b1571478f7",
+    "panel/Panel1.epan2": "c23718dce41909b2ed3f079e0cb8d854abfc2a380481bc2222b80ea67f36b98d",
+    "pcb/PCB1.epcb2": "7e287a5a0f6f369947f80c184c79354510f2ae82f46316ca49a19828fdc5213e",
+    "sch/Schematic1/P1.esch2": "e42877c2a65dc5362a5c55a32bc44535dfa5264fc9aa05c8c0ee364399a915cd",
+    "sch/Schematic1/Schematic1.ecfg": "39ed54008c2cc53143bdb7ef252230827ca23ab04b7772e055ead953a8034dc7"
+  },
+  "all_files_byte_identical": true
+}

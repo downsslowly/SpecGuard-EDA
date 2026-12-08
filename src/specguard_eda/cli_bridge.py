@@ -189,6 +189,7 @@ class LcedaCliBridge:
         sync_pcb: bool = True,
         refdes: Optional[str] = None,
         connected_pin_nets: Optional[dict[str, str]] = None,
+        explicit_no_connect_pins: Optional[dict[str, str]] = None,
         allow_symbol_reconnect: bool = True,
     ) -> dict[str, Any]:
         """在当前会话的工程上按位号图元 ID 执行选择性器件替换并同步 PCB。
@@ -210,25 +211,44 @@ class LcedaCliBridge:
         const pageObj = (pages || []).find(p => p.name === a.pageName) || (pages && pages[0]);
         if (!schObj || !pageObj) throw new Error('未找到目标原理图页');
 
-        // 0. 若需同步 PCB，先采集目标位号在改前的精确 PCB 坐标/层/角度（供 Tier 2 精确复位）
+        // 0. 若需同步 PCB，先采集目标位号在改前的精确 PCB 坐标/层/角度及改前 PCB DRC / 飞线基线
         let prePcbPose = null;
+        let pcbDrcBeforeState = 'skipped';
+        let pcbDrcBeforeViolations = 0;
+        let pcbDrcBeforeFailedItems = 0;
+        let ratlinesBefore = 0;
         const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
-        if (a.syncPcb && pcbs && pcbs.length > 0 && a.refdes) {
+        if (a.syncPcb && pcbs && pcbs.length > 0) {
           await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
           await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
-          const allPcbComps = await eda.pcb_PrimitiveComponent.getAll();
-          const targetPcb = (allPcbComps || []).find(c => c.getState_Designator() === a.refdes);
-          if (targetPcb) {
-            prePcbPose = {
-              x: targetPcb.getState_X(),
-              y: targetPcb.getState_Y(),
-              rotation: targetPcb.getState_Rotation(),
-              layer: targetPcb.getState_Layer(),
-            };
+          await new Promise(r => setTimeout(r, 600));
+          if (a.refdes) {
+            const allPcbComps = await eda.pcb_PrimitiveComponent.getAll();
+            const targetPcb = (allPcbComps || []).find(c => c.getState_Designator() === a.refdes);
+            if (targetPcb) {
+              prePcbPose = {
+                x: targetPcb.getState_X(),
+                y: targetPcb.getState_Y(),
+                rotation: targetPcb.getState_Rotation(),
+                layer: targetPcb.getState_Layer(),
+              };
+            }
+          }
+          if (eda.pcb_Drc && eda.pcb_Drc.checkDetailed) {
+            const pd0 = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
+            pcbDrcBeforeState = (pd0 && pd0.state) || 'unknown';
+            pcbDrcBeforeViolations = (pd0 && typeof pd0.totalCount === 'number')
+              ? pd0.totalCount
+              : ((pd0 && Array.isArray(pd0.violations)) ? pd0.violations.length : 0);
+            pcbDrcBeforeFailedItems = (pd0 && typeof pd0.failedItems === 'number') ? pd0.failedItems : 0;
+          }
+          if (eda.pcb_Document && eda.pcb_Document.getRatlines) {
+            const rl0 = await eda.pcb_Document.getRatlines({ limit: 100 });
+            ratlinesBefore = (rl0 && typeof rl0.total === 'number') ? rl0.total : 0;
           }
         }
 
-        // 1. 激活目标原理图页并记录改前基线（DRC + 器件几何 + 引脚坐标）
+        // 1. 激活目标原理图页并记录改前基线（DRC + 器件几何 + 引脚坐标 + 显式 noConnect 引脚）
         await eda.dmt_EditorControl.openDocument(pageObj.uuid);
         await eda.dmt_EditorControl.waitForDocumentReady(pageObj.uuid);
         await eda.sch_Document.waitForAllDocsConsistent();
@@ -242,8 +262,49 @@ class LcedaCliBridge:
         });
         const oldPins = (oldPinsRes && oldPinsRes.ok && Array.isArray(oldPinsRes.value)) ? oldPinsRes.value : [];
 
+        // 读取旧器件实例上显式设置的 noConnect 引脚（同时兼容 Source.get、画布 getAllPins 与静态 .esch2 提取）
+        const normPinFn = (s) => {
+          const u = String(s || '').trim().toUpperCase();
+          if (u === 'N/C' || u === 'N.C.' || u === 'NC' || u === 'DNC') return 'NC';
+          return u;
+        };
+        const oldNoConnectByNum = {};
+        try {
+          const srcGet = await eda.sch_SourcePrimitiveComponent.get({
+            projectId: cur.uuid,
+            schematicName: schObj.name,
+            pageName: pageObj.name,
+            primitiveId: a.primitiveId,
+          });
+          const srcPins = (srcGet && srcGet.ok && srcGet.value && Array.isArray(srcGet.value.pins)) ? srcGet.value.pins : [];
+          for (const sp of srcPins) {
+            if (sp && (sp.noConnect === true || sp.noConnected === true)) {
+              const pnum = String(sp.pinNumber ?? sp.number ?? '');
+              if (pnum) oldNoConnectByNum[pnum] = normPinFn(sp.pinName ?? sp.name ?? '');
+            }
+          }
+        } catch (_e) {}
+
         const allSchComps = await eda.sch_PrimitiveComponent.getAll();
         const oldComp = (allSchComps || []).find(c => c.getState_PrimitiveId() === a.primitiveId);
+        if (oldComp && oldComp.getAllPins) {
+          try {
+            const cPins = await oldComp.getAllPins();
+            for (const cp of (cPins || [])) {
+              const isNc = cp && cp.getState_NoConnected && Boolean(cp.getState_NoConnected());
+              if (isNc) {
+                const pnum = String((cp.getState_PinNumber && cp.getState_PinNumber()) ?? '');
+                const pname = (cp.getState_PinName && cp.getState_PinName()) ?? '';
+                if (pnum) oldNoConnectByNum[pnum] = normPinFn(pname);
+              }
+            }
+          } catch (_e) {}
+        }
+        if (a.explicitNoConnectPins && typeof a.explicitNoConnectPins === 'object') {
+          for (const [k, v] of Object.entries(a.explicitNoConnectPins)) {
+            if (!oldNoConnectByNum[String(k)]) oldNoConnectByNum[String(k)] = normPinFn(v);
+          }
+        }
         const oldPose = oldComp ? {
           x: oldComp.getState_X(),
           y: oldComp.getState_Y(),
@@ -255,6 +316,7 @@ class LcedaCliBridge:
         // 2. Tier 1：尝试原生 SCH_SourcePrimitiveComponent.replace
         let swapStrategy = 'native_replace';
         let reconnectWires = [];
+        let restoredNoConnects = [];
         let repRes = await eda.sch_SourcePrimitiveComponent.replace({
           projectId: cur.uuid,
           schematicName: schObj.name,
@@ -311,8 +373,32 @@ class LcedaCliBridge:
             const pnum = String(np.pinNumber ?? np.number);
             const op = oldPinMap[pnum];
             if (!op) continue;
-            // 仅对原理图上实际有连接网络的引脚进行坐标补偿，不给悬空 NC 脚乱连线
             const netName = connMap[pnum];
+
+            // 若旧器件该脚显式标记了 noConnect，且新脚未接网络且引脚身份一致（如均为 NC），跨图元保留 noConnect 属性
+            if (!netName && Object.prototype.hasOwnProperty.call(oldNoConnectByNum, pnum)) {
+              const oldFn = oldNoConnectByNum[pnum] || normPinFn(op.pinName ?? op.name ?? '');
+              const newFn = normPinFn(np.pinName ?? np.name ?? '');
+              if ((!oldFn && !newFn) || oldFn === newFn || (oldFn === 'NC' && newFn === 'NC')) {
+                const ncRes = await eda.sch_SourcePin.setNoConnect({
+                  projectId: cur.uuid,
+                  schematicName: schObj.name,
+                  pageName: pageObj.name,
+                  primitiveId: newPid,
+                  pinId: np.pinId,
+                  noConnect: true,
+                });
+                restoredNoConnects.push({
+                  pin: pnum,
+                  pinId: np.pinId,
+                  oldFn,
+                  newFn,
+                  ok: Boolean(ncRes && ncRes.ok),
+                });
+              }
+              continue;
+            }
+
             if (!netName) continue;
             if (np.x === op.x && np.y === op.y) continue;
 
@@ -358,7 +444,7 @@ class LcedaCliBridge:
           };
         }
 
-        // 4. 等待原理图异步一致性落稳、等待源数据落盘、保存并复查 DRC
+        // 4. 等待原理图异步一致性落稳、等待源数据落盘、保存并复查 DRC（含 error 与 warning）
         await eda.sch_Document.waitForAllDocsConsistent();
         if (eda.sch_SourceDocument && eda.sch_SourceDocument.waitForPersistReady) {
           await eda.sch_SourceDocument.waitForPersistReady({ projectId: cur.uuid });
@@ -370,9 +456,13 @@ class LcedaCliBridge:
         }
         const drcAfter = await eda.sch_Drc.check(true, false, true);
 
-        // 5. 同步导入 PCB；若走 Tier 2，将新封装精确复位至改前 (x, y, rotation, layer) 后保存
+        // 5. 同步导入 PCB；若走 Tier 2，将新封装精确复位至改前 (x, y, rotation, layer) 后保存并复查 PCB DRC / 飞线
         let pcbImportOk = null;
         let pcbPoseRestored = false;
+        let pcbDrcAfterState = 'skipped';
+        let pcbDrcAfterViolations = 0;
+        let pcbDrcAfterFailedItems = 0;
+        let ratlinesAfter = 0;
         if (a.syncPcb && pcbs && pcbs.length > 0) {
           await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
           await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
@@ -395,22 +485,48 @@ class LcedaCliBridge:
           }
           await eda.pcb_Document.save();
           await new Promise(r => setTimeout(r, 1000));
+          if (eda.pcb_Drc && eda.pcb_Drc.checkDetailed) {
+            const pd1 = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
+            pcbDrcAfterState = (pd1 && pd1.state) || 'unknown';
+            pcbDrcAfterViolations = (pd1 && typeof pd1.totalCount === 'number')
+              ? pd1.totalCount
+              : ((pd1 && Array.isArray(pd1.violations)) ? pd1.violations.length : 0);
+            pcbDrcAfterFailedItems = (pd1 && typeof pd1.failedItems === 'number') ? pd1.failedItems : 0;
+          }
+          if (eda.pcb_Document && eda.pcb_Document.getRatlines) {
+            const rl1 = await eda.pcb_Document.getRatlines({ limit: 100 });
+            ratlinesAfter = (rl1 && typeof rl1.total === 'number') ? rl1.total : 0;
+          }
         }
 
         const errOnly = (arr) => Array.isArray(arr)
           ? arr.filter(x => x && (x.type === 'error' || x.type === 'fatalError'))
+          : [];
+        const warnOnly = (arr) => Array.isArray(arr)
+          ? arr.filter(x => x && (x.type === 'warn' || x.type === 'warning'))
           : [];
 
         return {
           replaced: true,
           swapStrategy,
           reconnectWires,
+          restoredNoConnects,
           pcbPoseRestored,
           replaceResult: repRes,
           drcBeforeErrors: errOnly(drcBefore).length,
           drcAfterErrors: errOnly(drcAfter).length,
+          drcBeforeWarnings: warnOnly(drcBefore).length,
+          drcAfterWarnings: warnOnly(drcAfter).length,
           drcBeforeTotal: Array.isArray(drcBefore) ? drcBefore.length : 0,
           drcAfterTotal: Array.isArray(drcAfter) ? drcAfter.length : 0,
+          pcbDrcBeforeState,
+          pcbDrcAfterState,
+          pcbDrcBeforeViolations,
+          pcbDrcAfterViolations,
+          pcbDrcBeforeFailedItems,
+          pcbDrcAfterFailedItems,
+          ratlinesBefore,
+          ratlinesAfter,
           pcbImportOk,
         };
         """
@@ -426,7 +542,101 @@ class LcedaCliBridge:
                 "syncPcb": sync_pcb,
                 "refdes": refdes,
                 "connectedPinNets": connected_pin_nets or {},
+                "explicitNoConnectPins": explicit_no_connect_pins or {},
                 "allowSymbolReconnect": allow_symbol_reconnect,
             },
             timeout_ms=120000,
         )
+
+    def audit_reopened_project(
+        self,
+        eprj3_file: str | Path,
+        schematic_name: str = "Schematic1",
+        page_name: str = "P1",
+        check_pcb: bool = True,
+    ) -> dict[str, Any]:
+        """在全新 CLI 会话中真实重开保存后的 `.eprj3`，复核 SCH 错误/警告、PCB DRC 与飞线。"""
+        opened = self.open_project(eprj3_file, headless=False)
+        sid = opened.get("sessionId")
+        if not sid:
+            raise LcedaCliError(f"重开复验会话失败: {opened}")
+        try:
+            js = r"""
+            const a = __CLI__.args;
+            const schs = await eda.dmt_Schematic.getAllSchematicsInfo();
+            const schObj = (schs || []).find(s => s.name === a.schematicName) || (schs && schs[0]);
+            const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
+            const pageObj = (pages || []).find(p => p.name === a.pageName) || (pages && pages[0]);
+            let schDrc = [];
+            if (pageObj) {
+              await eda.dmt_EditorControl.openDocument(pageObj.uuid);
+              await eda.dmt_EditorControl.waitForDocumentReady(pageObj.uuid);
+              await eda.sch_Document.waitForAllDocsConsistent();
+              schDrc = (await eda.sch_Drc.check(true, false, true)) || [];
+            }
+
+            let pcbTotalCount = 0;
+            let pcbFailedItems = 0;
+            let pcbState = 'skipped';
+            let pcbViolations = [];
+            let ratlinesTotal = 0;
+            if (a.checkPcb) {
+              if (eda.dmt_Project && eda.dmt_Project.waitForReady) {
+                try { await eda.dmt_Project.waitForReady(); } catch (_e) {}
+              }
+              let pcbs = [];
+              for (let attempt = 0; attempt < 15; attempt++) {
+                pcbs = (await eda.dmt_Pcb.getAllPcbsInfo()) || [];
+                if (pcbs.length > 0) break;
+                await new Promise(r => setTimeout(r, 500));
+              }
+              if (pcbs.length > 0) {
+                await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
+                await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
+                await new Promise(r => setTimeout(r, 1000));
+                if (eda.pcb_Drc && eda.pcb_Drc.checkDetailed) {
+                  const pd = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
+                  pcbState = (pd && pd.state) || 'unknown';
+                  pcbViolations = (pd && Array.isArray(pd.violations)) ? pd.violations : [];
+                  pcbTotalCount = (pd && typeof pd.totalCount === 'number') ? pd.totalCount : pcbViolations.length;
+                  pcbFailedItems = (pd && typeof pd.failedItems === 'number') ? pd.failedItems : 0;
+                } else {
+                  pcbState = 'unknown';
+                }
+                if (eda.pcb_Document && eda.pcb_Document.getRatlines) {
+                  const rl = await eda.pcb_Document.getRatlines({ limit: 100 });
+                  ratlinesTotal = (rl && typeof rl.total === 'number') ? rl.total : 0;
+                }
+              } else {
+                pcbState = 'missing_pcb';
+              }
+            }
+            const errOnly = (arr) => Array.isArray(arr)
+              ? arr.filter(x => x && (x.type === 'error' || x.type === 'fatalError'))
+              : [];
+            const warnOnly = (arr) => Array.isArray(arr)
+              ? arr.filter(x => x && (x.type === 'warn' || x.type === 'warning'))
+              : [];
+            return {
+              schDrcErrors: errOnly(schDrc).length,
+              schDrcWarnings: warnOnly(schDrc).length,
+              schDrcTotal: Array.isArray(schDrc) ? schDrc.length : 0,
+              schDrcItems: schDrc,
+              pcbState,
+              pcbTotalCount,
+              pcbFailedItems,
+              pcbViolationsCount: pcbViolations.length,
+              ratlinesTotal,
+            };
+            """
+            return self.invoke(
+                sid,
+                js,
+                {"schematicName": schematic_name, "pageName": page_name, "checkPcb": check_pcb},
+                timeout_ms=90000,
+            )
+        finally:
+            try:
+                self.close_session(sid, destroy=True)
+            except Exception:
+                pass

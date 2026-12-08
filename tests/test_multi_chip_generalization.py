@@ -274,3 +274,100 @@ def test_dirty_pcb_pending_diff_is_intercepted_before_eco(tmp_path: Path):
     assert report.precheck_clean is False
     assert any("预检拦截" in e for e in report.errors)
     assert directory_digest(dirty_proj) == orig_digest
+
+
+def test_case3_heldout_microne_me6211_board_independent_generalization():
+    """G4 留出泛化复测：国产微盟 ME6211C33M5G-N (C82942) 实板 + 官方 V14 手册多候选对比验证。"""
+    from specguard_eda.datasheet_evidence import extract_datasheet
+    from specguard_eda.eprj3_parser import locate_refdes_context
+    from specguard_eda.signoff_engine import evaluate_ldo_substitution
+
+    c3_dir = REPO_ROOT / "cases" / "Case3_HeldOut_Domestic_LDO_Board"
+    me_pdf = DS / "me6211.pdf"
+    assert c3_dir.is_dir() and me_pdf.is_file()
+
+    snap = load_board_snapshot(c3_dir)
+    ctx = locate_refdes_context(snap, "U1")
+    assert (ctx.supply_net, ctx.output_net, ctx.en_net, ctx.gnd_net) == ("VIN_5V", "VDD_3V3", "EN", "GND")
+    assert snap.components["U1"].lcsc_part == "C82942"
+
+    # 1. 从官方 me6211.pdf (V14) 构建带真实页码与原句的微盟规格，并通过确定性防幻觉原句门控核验
+    me_raw = DeviceSpecSheet(
+        part_number="ME6211C33M5G-N",
+        manufacturer="MICRONE",
+        package="SOT-23-5",
+        doc_revision="V14",
+        datasheet_file=str(me_pdf),
+        pinout={"1": "VIN", "2": "VSS", "3": "CE", "4": "NC", "5": "VOUT"},
+        params={
+            "vout_nom": SpecParameter(
+                name="vout_nom", value=3.3, unit="V", value_type=SpecValueType.NOMINAL,
+                evidence=EvidenceRef(
+                    part_number="ME6211C33M5G-N", datasheet_file=str(me_pdf), doc_revision="V14",
+                    section="Selection Guide", page=3, quote="ME6211C33M5G Enable can be set 3.3V SOT23-5",
+                ),
+            ),
+            "vin_abs_max": SpecParameter(
+                name="vin_abs_max", value=6.5, max_value=6.5, unit="V", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="ME6211C33M5G-N", datasheet_file=str(me_pdf), doc_revision="V14",
+                    section="Absolute Maximum Ratings", page=5, quote="Input Voltage VIN 6.5 V",
+                ),
+            ),
+            "vin_rec_max": SpecParameter(
+                name="vin_rec_max", value=6.0, max_value=6.0, unit="V", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="ME6211C33M5G-N", datasheet_file=str(me_pdf), doc_revision="V14",
+                    section="Recommended Operating Conditions", page=1, quote="Operating Voltage Range: 2V～6.0V",
+                ),
+            ),
+            "dropout_v": SpecParameter(
+                name="dropout_v", value=0.100, unit="V", value_type=SpecValueType.TYPICAL,
+                condition="IOUT = 100mA",
+                evidence=EvidenceRef(
+                    part_number="ME6211C33M5G-N", datasheet_file=str(me_pdf), doc_revision="V14",
+                    section="Features", page=1, quote="Dropout Voltage: 100mV@ IOUT =100mA",
+                ),
+            ),
+            "pinout": SpecParameter(
+                name="pinout", value=5.0, unit="pins", value_type=SpecValueType.NOMINAL,
+                evidence=EvidenceRef(
+                    part_number="ME6211C33M5G-N", datasheet_file=str(me_pdf), doc_revision="V14",
+                    section="Pin Configuration", page=4, quote="ME6211CXXG/ ME6211HXXG",
+                ),
+            ),
+            "package_pin_count": SpecParameter(
+                name="package_pin_count", value=5.0, unit="pins", value_type=SpecValueType.NOMINAL,
+                evidence=EvidenceRef(
+                    part_number="ME6211C33M5G-N", datasheet_file=str(me_pdf), doc_revision="V14",
+                    section="Pin Configuration", page=4, quote="SOT23-5/SOT353",
+                ),
+            ),
+        },
+    )
+    me_sheet, rejected_claims = verify_grounded_spec_sheet(me_pdf, me_raw)
+    assert rejected_claims == [], f"ME6211 真实引文意外被拒: {rejected_claims}"
+
+    # 2. 独立工况 A：U1 (ME6211C33M5G-N) -> TI TLV75533PDBVR，5.20V 轨 -> 预期 PASS (+0.30V)
+    tlv = extract_datasheet(DS / "tlv755p.pdf", "TLV75533PDBVR")
+    cond_pass = OperatingCondition(
+        refdes="U1", vin_min_v=4.6, vin_max_v=5.20, vout_expected_v=3.3, iout_max_ma=200.0,
+        en_high_min_v=1.8, en_low_max_v=0.15, cout_nominal_uf=2.2, cout_effective_uf=1.4,
+        source_note="case3_heldout_5v20_rail",
+    )
+    res_pass = evaluate_ldo_substitution(me_sheet, tlv, cond_pass, ctx)
+    assert res_pass.status == SignOffStatus.PASS
+    vin_ck = next(c for c in res_pass.checks if c.check_id == "vin_rec_max")
+    assert vin_ck.margin == 0.3
+
+    # 3. 独立工况 B：同一候选 TLV75533PDBVR 在 5.75V 轨 -> 预期 REJECT (-0.25V)
+    cond_rej = cond_pass.model_copy(update={"vin_max_v": 5.75, "source_note": "case3_heldout_5v75_surge"})
+    res_rej = evaluate_ldo_substitution(me_sheet, tlv, cond_rej, ctx)
+    assert res_rej.status == SignOffStatus.REJECT
+    assert next(c for c in res_rej.checks if c.check_id == "vin_rec_max").margin == -0.25
+
+    # 4. 反向评估：将仅提供典型压差的 ME6211C33M5G-N 作为候选料 -> 必然触发 MANUAL_REVIEW（绝不将典型值当保证上限）
+    res_typ_only = evaluate_ldo_substitution(tlv, me_sheet, cond_pass, ctx)
+    assert res_typ_only.status == SignOffStatus.MANUAL_REVIEW
+    drop_ck = next(c for c in res_typ_only.checks if c.check_id == "dropout")
+    assert "candidate.dropout_v.guaranteed_max" in drop_ck.missing_evidence

@@ -25,7 +25,7 @@ def build_mosfet_board(project_name: str, projects_root: Path, export_to: Path |
         raise LcedaCliError("未检测到活动会话。")
     host_sid = sessions[0]["sessionId"]
 
-    mos_dev = bridge.lookup_lcsc_device(host_sid, "C700953")  # AO3400A SOT-23-3 30V 5.7A
+    mos_dev = bridge.lookup_lcsc_device(host_sid, "C20917")  # AOS 原厂 AO3400A SOT-23-3 30V 5.7A
     res_dev = bridge.lookup_lcsc_device(host_sid, "C25804")   # 10k 0603
     if not mos_dev or not res_dev:
         raise LcedaCliError(f"系统库查料失败: mos={bool(mos_dev)}, res={bool(res_dev)}")

@@ -1,0 +1,832 @@
+[
+  {
+    "refdes": "U1",
+    "original_part": "ME6211C33M5G-N",
+    "candidate_part": "TLV75533PDBVR",
+    "original_manufacturer": "MICRONE",
+    "candidate_manufacturer": "Texas Instruments",
+    "status": "PASS",
+    "summary": "该位号的全部核验项通过",
+    "checks": [
+      {
+        "check_id": "pinout_package",
+        "title": "封装与逐引脚功能",
+        "status": "PASS",
+        "margin": null,
+        "unit": null,
+        "formula": "SOT-23-5 / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+        "reason": "封装及每个引脚的功能一致",
+        "evidence": [
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Pin Configuration",
+            "page": 4,
+            "table_or_clause": null,
+            "quote": "SOT23-5/SOT353"
+          },
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Pin Configuration",
+            "page": 4,
+            "table_or_clause": null,
+            "quote": "ME6211CXXG/ ME6211HXXG"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "PACKAGE OPTION ADDENDUM",
+            "page": 28,
+            "table_or_clause": "Orderable part number / Package | Pins",
+            "quote": "TLV75533PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes SN Level-1-260C-UNLIM -40 to 125 1FWF"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "4 Pin Configuration and Functions",
+            "page": 3,
+            "table_or_clause": "Table 4-1. Pin Functions, DBV",
+            "quote": "NAME DQN DBV DYD DRV\nEN 3 3 3 4\nGND 2 2 2 3\nIN 4 1 1 6\nNC — 4 4 2, 5\nOUT 1 5 5 1"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vout_nom",
+        "title": "固定输出电压",
+        "status": "PASS",
+        "margin": 0.0,
+        "unit": "V",
+        "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+        "reason": "候选固定输出与原件及位号期望一致",
+        "evidence": [
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Selection Guide",
+            "page": 3,
+            "table_or_clause": null,
+            "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "8.1.1 Device Nomenclature",
+            "page": 23,
+            "table_or_clause": "Table 8-1. Device Nomenclature",
+            "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vin_rec_max",
+        "title": "推荐输入电压上限",
+        "status": "PASS",
+        "margin": 0.3,
+        "unit": "V",
+        "formula": "vin_rec_max - vin_max_v = 5.5 - 5.2 = +0.30 V",
+        "reason": "位号工况满足推荐工作边界",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "VIN Input voltage 1.45 5.5 V"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vin_rec_min",
+        "title": "推荐输入电压下限",
+        "status": "PASS",
+        "margin": 3.15,
+        "unit": "V",
+        "formula": "vin_min_v - vin_rec_min = 4.6 - 1.45 = +3.15 V",
+        "reason": "位号工况满足推荐工作边界",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "VIN Input voltage 1.45 5.5 V"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "iout_max",
+        "title": "推荐输出电流上限",
+        "status": "PASS",
+        "margin": 300.0,
+        "unit": "mA",
+        "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA",
+        "reason": "位号工况满足推荐工作边界",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "IOUT Output current 0 500 mA"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "dropout",
+        "title": "负载及输出电压对应的压差",
+        "status": "PASS",
+        "margin": 1.062,
+        "unit": "V",
+        "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.6 - 3.3 = 1.3 V；可用压差 - VDO_max = 1.3 - 0.238 = +1.062 V",
+        "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.5 Electrical Characteristics (continued)",
+            "page": 6,
+            "table_or_clause": "MIN / TYP / MAX / UNIT",
+            "quote": "VDO Dropout voltage IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V 238 mV"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "TJ Junction temperature –40 125 °C"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "en_threshold",
+        "title": "使能高低电平",
+        "status": "PASS",
+        "margin": 0.15,
+        "unit": "V",
+        "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+        "reason": "使能高、低两种驱动电平均满足手册阈值",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.5 Electrical Characteristics (continued)",
+            "page": 6,
+            "table_or_clause": "MIN / TYP / MAX / UNIT",
+            "quote": "VHI EN pin high voltage (enabled) 1 V"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.5 Electrical Characteristics (continued)",
+            "page": 6,
+            "table_or_clause": "MIN / TYP / MAX / UNIT",
+            "quote": "VLO EN pin low voltage (enabled) 0.3 V"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "cout_stability",
+        "title": "输出电容稳定性下限",
+        "status": "PASS",
+        "margin": 0.93,
+        "unit": "uF",
+        "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+        "reason": "有效输出电容满足手册稳定性下限",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "4 Pin Configuration and Functions",
+            "page": 3,
+            "table_or_clause": "Table 4-1. Pin Functions, footnote (1)",
+            "quote": "Make sure the nominal input and output capacitance is greater than 0.47µF. Throughout this document the nominal derating on these capacitors is 50%. Make sure the effective capacitance at the pin is greater than 0.47µF."
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "COUT Output capacitor 1 200 μF"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "datasheet_evidence",
+        "title": "料号、额定值来源与工况一致性",
+        "status": "PASS",
+        "margin": null,
+        "unit": null,
+        "formula": "",
+        "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.1 Absolute Maximum Ratings",
+            "page": 4,
+            "table_or_clause": "MIN / MAX / UNIT",
+            "quote": "Supply voltage, VIN −0.3 6.0 V"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "TJ Junction temperature –40 125 °C"
+          }
+        ],
+        "missing_evidence": []
+      }
+    ],
+    "supply_net": "VIN_5V",
+    "output_net": "VDD_3V3",
+    "en_net": "EN",
+    "gnd_net": "GND",
+    "associated_caps": [
+      "C1",
+      "C2"
+    ],
+    "condition": {
+      "refdes": "U1",
+      "vin_min_v": 4.6,
+      "vin_max_v": 5.2,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 200.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "cout_esr_mohm": null,
+      "ambient_temp_max_c": null,
+      "source_note": "case3_heldout_5v20_rail"
+    }
+  },
+  {
+    "refdes": "U1",
+    "original_part": "ME6211C33M5G-N",
+    "candidate_part": "TLV75533PDBVR",
+    "original_manufacturer": "MICRONE",
+    "candidate_manufacturer": "Texas Instruments",
+    "status": "REJECT",
+    "summary": "越限或不兼容项 vin_rec_max",
+    "checks": [
+      {
+        "check_id": "pinout_package",
+        "title": "封装与逐引脚功能",
+        "status": "PASS",
+        "margin": null,
+        "unit": null,
+        "formula": "SOT-23-5 / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+        "reason": "封装及每个引脚的功能一致",
+        "evidence": [
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Pin Configuration",
+            "page": 4,
+            "table_or_clause": null,
+            "quote": "SOT23-5/SOT353"
+          },
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Pin Configuration",
+            "page": 4,
+            "table_or_clause": null,
+            "quote": "ME6211CXXG/ ME6211HXXG"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "PACKAGE OPTION ADDENDUM",
+            "page": 28,
+            "table_or_clause": "Orderable part number / Package | Pins",
+            "quote": "TLV75533PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes SN Level-1-260C-UNLIM -40 to 125 1FWF"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "4 Pin Configuration and Functions",
+            "page": 3,
+            "table_or_clause": "Table 4-1. Pin Functions, DBV",
+            "quote": "NAME DQN DBV DYD DRV\nEN 3 3 3 4\nGND 2 2 2 3\nIN 4 1 1 6\nNC — 4 4 2, 5\nOUT 1 5 5 1"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vout_nom",
+        "title": "固定输出电压",
+        "status": "PASS",
+        "margin": 0.0,
+        "unit": "V",
+        "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+        "reason": "候选固定输出与原件及位号期望一致",
+        "evidence": [
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Selection Guide",
+            "page": 3,
+            "table_or_clause": null,
+            "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "8.1.1 Device Nomenclature",
+            "page": 23,
+            "table_or_clause": "Table 8-1. Device Nomenclature",
+            "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vin_rec_max",
+        "title": "推荐输入电压上限",
+        "status": "REJECT",
+        "margin": -0.25,
+        "unit": "V",
+        "formula": "vin_rec_max - vin_max_v = 5.5 - 5.75 = -0.25 V",
+        "reason": "vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "VIN Input voltage 1.45 5.5 V"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.1 Absolute Maximum Ratings",
+            "page": 4,
+            "table_or_clause": "MIN / MAX / UNIT",
+            "quote": "Supply voltage, VIN −0.3 6.0 V"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vin_rec_min",
+        "title": "推荐输入电压下限",
+        "status": "PASS",
+        "margin": 3.15,
+        "unit": "V",
+        "formula": "vin_min_v - vin_rec_min = 4.6 - 1.45 = +3.15 V",
+        "reason": "位号工况满足推荐工作边界",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "VIN Input voltage 1.45 5.5 V"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "iout_max",
+        "title": "推荐输出电流上限",
+        "status": "PASS",
+        "margin": 300.0,
+        "unit": "mA",
+        "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA",
+        "reason": "位号工况满足推荐工作边界",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "IOUT Output current 0 500 mA"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "dropout",
+        "title": "负载及输出电压对应的压差",
+        "status": "PASS",
+        "margin": 1.062,
+        "unit": "V",
+        "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.6 - 3.3 = 1.3 V；可用压差 - VDO_max = 1.3 - 0.238 = +1.062 V",
+        "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.5 Electrical Characteristics (continued)",
+            "page": 6,
+            "table_or_clause": "MIN / TYP / MAX / UNIT",
+            "quote": "VDO Dropout voltage IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V 238 mV"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "TJ Junction temperature –40 125 °C"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "en_threshold",
+        "title": "使能高低电平",
+        "status": "PASS",
+        "margin": 0.15,
+        "unit": "V",
+        "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+        "reason": "使能高、低两种驱动电平均满足手册阈值",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.5 Electrical Characteristics (continued)",
+            "page": 6,
+            "table_or_clause": "MIN / TYP / MAX / UNIT",
+            "quote": "VHI EN pin high voltage (enabled) 1 V"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.5 Electrical Characteristics (continued)",
+            "page": 6,
+            "table_or_clause": "MIN / TYP / MAX / UNIT",
+            "quote": "VLO EN pin low voltage (enabled) 0.3 V"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "cout_stability",
+        "title": "输出电容稳定性下限",
+        "status": "PASS",
+        "margin": 0.93,
+        "unit": "uF",
+        "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+        "reason": "有效输出电容满足手册稳定性下限",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "4 Pin Configuration and Functions",
+            "page": 3,
+            "table_or_clause": "Table 4-1. Pin Functions, footnote (1)",
+            "quote": "Make sure the nominal input and output capacitance is greater than 0.47µF. Throughout this document the nominal derating on these capacitors is 50%. Make sure the effective capacitance at the pin is greater than 0.47µF."
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "COUT Output capacitor 1 200 μF"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "datasheet_evidence",
+        "title": "料号、额定值来源与工况一致性",
+        "status": "PASS",
+        "margin": null,
+        "unit": null,
+        "formula": "",
+        "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.1 Absolute Maximum Ratings",
+            "page": 4,
+            "table_or_clause": "MIN / MAX / UNIT",
+            "quote": "Supply voltage, VIN −0.3 6.0 V"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "5.3 Recommended Operating Conditions",
+            "page": 4,
+            "table_or_clause": "MIN / NOM / MAX / UNIT",
+            "quote": "TJ Junction temperature –40 125 °C"
+          }
+        ],
+        "missing_evidence": []
+      }
+    ],
+    "supply_net": "VIN_5V",
+    "output_net": "VDD_3V3",
+    "en_net": "EN",
+    "gnd_net": "GND",
+    "associated_caps": [
+      "C1",
+      "C2"
+    ],
+    "condition": {
+      "refdes": "U1",
+      "vin_min_v": 4.6,
+      "vin_max_v": 5.75,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 200.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "cout_esr_mohm": null,
+      "ambient_temp_max_c": null,
+      "source_note": "case3_heldout_5v75_surge"
+    }
+  },
+  {
+    "refdes": "U1",
+    "original_part": "TLV75533PDBVR",
+    "candidate_part": "ME6211C33M5G-N",
+    "original_manufacturer": "Texas Instruments",
+    "candidate_manufacturer": "MICRONE",
+    "status": "MANUAL_REVIEW",
+    "summary": "待补证项 vin_rec_min、iout_max、dropout、en_threshold、cout_stability、datasheet_evidence",
+    "checks": [
+      {
+        "check_id": "pinout_package",
+        "title": "封装与逐引脚功能",
+        "status": "PASS",
+        "margin": null,
+        "unit": null,
+        "formula": "SOT-23-5 (DBV) / SOT-23-5；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+        "reason": "封装及每个引脚的功能一致",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "PACKAGE OPTION ADDENDUM",
+            "page": 28,
+            "table_or_clause": "Orderable part number / Package | Pins",
+            "quote": "TLV75533PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes SN Level-1-260C-UNLIM -40 to 125 1FWF"
+          },
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "4 Pin Configuration and Functions",
+            "page": 3,
+            "table_or_clause": "Table 4-1. Pin Functions, DBV",
+            "quote": "NAME DQN DBV DYD DRV\nEN 3 3 3 4\nGND 2 2 2 3\nIN 4 1 1 6\nNC — 4 4 2, 5\nOUT 1 5 5 1"
+          },
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Pin Configuration",
+            "page": 4,
+            "table_or_clause": null,
+            "quote": "SOT23-5/SOT353"
+          },
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Pin Configuration",
+            "page": 4,
+            "table_or_clause": null,
+            "quote": "ME6211CXXG/ ME6211HXXG"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vout_nom",
+        "title": "固定输出电压",
+        "status": "PASS",
+        "margin": 0.0,
+        "unit": "V",
+        "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+        "reason": "候选固定输出与原件及位号期望一致",
+        "evidence": [
+          {
+            "part_number": "TLV75533PDBVR",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "doc_revision": "SBVS320D",
+            "section": "8.1.1 Device Nomenclature",
+            "page": 23,
+            "table_or_clause": "Table 8-1. Device Nomenclature",
+            "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+          },
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Selection Guide",
+            "page": 3,
+            "table_or_clause": null,
+            "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vin_rec_max",
+        "title": "推荐输入电压上限",
+        "status": "PASS",
+        "margin": 0.8,
+        "unit": "V",
+        "formula": "vin_rec_max - vin_max_v = 6 - 5.2 = +0.80 V",
+        "reason": "位号工况满足推荐工作边界",
+        "evidence": [
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Recommended Operating Conditions",
+            "page": 1,
+            "table_or_clause": null,
+            "quote": "Operating Voltage Range: 2V～6.0V"
+          }
+        ],
+        "missing_evidence": []
+      },
+      {
+        "check_id": "vin_rec_min",
+        "title": "推荐输入电压下限",
+        "status": "MANUAL_REVIEW",
+        "margin": null,
+        "unit": "V",
+        "formula": "",
+        "reason": "缺少 ME6211C33M5G-N 的 vin_rec_min",
+        "evidence": [],
+        "missing_evidence": [
+          "candidate.vin_rec_min"
+        ]
+      },
+      {
+        "check_id": "iout_max",
+        "title": "推荐输出电流上限",
+        "status": "MANUAL_REVIEW",
+        "margin": null,
+        "unit": "mA",
+        "formula": "",
+        "reason": "缺少 ME6211C33M5G-N 的 iout_max",
+        "evidence": [],
+        "missing_evidence": [
+          "candidate.iout_max"
+        ]
+      },
+      {
+        "check_id": "dropout",
+        "title": "负载及输出电压对应的压差",
+        "status": "MANUAL_REVIEW",
+        "margin": null,
+        "unit": "V",
+        "formula": "IOUT = 100mA；VIN_min - VOUT_expected = 4.6 - 3.3 = 1.3 V",
+        "reason": "手册仅给出典型压差，缺少保证最大值。手册测试电流 100 mA 低于板上 200 mA",
+        "evidence": [
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Features",
+            "page": 1,
+            "table_or_clause": null,
+            "quote": "Dropout Voltage: 100mV@ IOUT =100mA"
+          }
+        ],
+        "missing_evidence": [
+          "candidate.dropout_v.guaranteed_max",
+          "candidate.dropout_v.test_current"
+        ]
+      },
+      {
+        "check_id": "en_threshold",
+        "title": "使能高低电平",
+        "status": "MANUAL_REVIEW",
+        "margin": null,
+        "unit": "V",
+        "formula": "",
+        "reason": "缺少 ME6211C33M5G-N 的 ven_ih_min。缺少 ME6211C33M5G-N 的 ven_il_max",
+        "evidence": [],
+        "missing_evidence": [
+          "candidate.ven_ih_min",
+          "candidate.ven_il_max"
+        ]
+      },
+      {
+        "check_id": "cout_stability",
+        "title": "输出电容稳定性下限",
+        "status": "MANUAL_REVIEW",
+        "margin": null,
+        "unit": "uF",
+        "formula": "",
+        "reason": "缺少 ME6211C33M5G-N 的 cout_min_uf",
+        "evidence": [],
+        "missing_evidence": [
+          "candidate.cout_min_uf"
+        ]
+      },
+      {
+        "check_id": "datasheet_evidence",
+        "title": "料号、额定值来源与工况一致性",
+        "status": "MANUAL_REVIEW",
+        "margin": null,
+        "unit": null,
+        "formula": "",
+        "reason": "缺少 ME6211C33M5G-N 的 tj_min。缺少 ME6211C33M5G-N 的 tj_max",
+        "evidence": [
+          {
+            "part_number": "ME6211C33M5G-N",
+            "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+            "doc_revision": "V14",
+            "section": "Absolute Maximum Ratings",
+            "page": 5,
+            "table_or_clause": null,
+            "quote": "Input Voltage VIN 6.5 V"
+          }
+        ],
+        "missing_evidence": [
+          "candidate.tj_min",
+          "candidate.tj_max"
+        ]
+      }
+    ],
+    "supply_net": "VIN_5V",
+    "output_net": "VDD_3V3",
+    "en_net": "EN",
+    "gnd_net": "GND",
+    "associated_caps": [
+      "C1",
+      "C2"
+    ],
+    "condition": {
+      "refdes": "U1",
+      "vin_min_v": 4.6,
+      "vin_max_v": 5.2,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 200.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "cout_esr_mohm": null,
+      "ambient_temp_max_c": null,
+      "source_note": "case3_heldout_5v20_rail"
+    }
+  }
+]

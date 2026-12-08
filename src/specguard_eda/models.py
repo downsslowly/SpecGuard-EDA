@@ -136,6 +136,8 @@ class RefdesSignOffResult(BaseModel):
     refdes: str
     original_part: str
     candidate_part: str
+    original_manufacturer: Optional[str] = None
+    candidate_manufacturer: Optional[str] = None
     status: SignOffStatus
     summary: str
     checks: list[CheckItemResult] = Field(default_factory=list)
@@ -211,6 +213,9 @@ class RefdesContext(BaseModel):
     output_net: Optional[str] = None
     en_net: Optional[str] = None
     gnd_net: Optional[str] = None
+    gate_net: Optional[str] = None
+    source_net: Optional[str] = None
+    drain_net: Optional[str] = None
     associated_caps: list[dict[str, Any]] = Field(default_factory=list)
     associated_neighbors: list[dict[str, Any]] = Field(default_factory=list)
 

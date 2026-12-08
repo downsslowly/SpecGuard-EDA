@@ -1,0 +1,188 @@
+{
+  "editor": "4.1.126.e878aa07",
+  "projects": [
+    {
+      "project": "cases\\Case1_Industrial_DualLDO_Board",
+      "bomRefs": 16,
+      "connectedPads": 38,
+      "topSegments": 48,
+      "tracks": 63,
+      "vias": 4,
+      "bottomGroundPours": 1,
+      "schError": 0,
+      "schWarning": 0,
+      "pcbDRC": "passed",
+      "pcbViolations": 0,
+      "ratlines": 0,
+      "schOverlaps": [],
+      "nativePADSNetlistDiff": {},
+      "format": {
+        "P1.esch2": {
+          "error": 0,
+          "warning": 1,
+          "info": 1,
+          "byCode": {
+            "COMPANION_MISSING": 1,
+            "REF_UNVERIFIABLE": 1
+          }
+        },
+        "PCB1.epcb2": {
+          "error": 0,
+          "warning": 0,
+          "info": 1,
+          "byCode": {
+            "REF_UNVERIFIABLE": 1
+          }
+        }
+      },
+      "directorySHA256": "4112272670411d49c5ae9bcbf364fc59af4efd39b4441ad613835074f5ebaa44",
+      "routeSHA256": "5ecc07febdf9029cb3fe288c297a67b8fdfb588833176b4cdc9e8d84b1ce75c6",
+      "inspect": "case1_inspect.json",
+      "nativeReopen": "1_native_reopen.json"
+    },
+    {
+      "project": "cases\\Case2_Dual_MOSFET_LoadSwitch_Board",
+      "bomRefs": 12,
+      "connectedPads": 28,
+      "topSegments": 38,
+      "tracks": 45,
+      "vias": 2,
+      "bottomGroundPours": 1,
+      "schError": 0,
+      "schWarning": 0,
+      "pcbDRC": "passed",
+      "pcbViolations": 0,
+      "ratlines": 0,
+      "schOverlaps": [],
+      "nativePADSNetlistDiff": {},
+      "format": {
+        "P1.esch2": {
+          "error": 0,
+          "warning": 1,
+          "info": 1,
+          "byCode": {
+            "COMPANION_MISSING": 1,
+            "REF_UNVERIFIABLE": 1
+          }
+        },
+        "PCB1.epcb2": {
+          "error": 0,
+          "warning": 0,
+          "info": 1,
+          "byCode": {
+            "REF_UNVERIFIABLE": 1
+          }
+        }
+      },
+      "directorySHA256": "8d76cd1fede633abc9db7236dae805f3724fdbd5f4743e841c8521cc2b1f03e7",
+      "routeSHA256": "08ab2631ffe3196a3b10659eaebf70c08a7c051463a84379dc7bf6fee7491b4c",
+      "inspect": "case2_inspect.json",
+      "nativeReopen": "2_native_reopen.json"
+    },
+    {
+      "project": "cases\\Case3_HeldOut_Domestic_LDO_Board",
+      "bomRefs": 6,
+      "connectedPads": 15,
+      "topSegments": 18,
+      "tracks": 24,
+      "vias": 2,
+      "bottomGroundPours": 1,
+      "schError": 0,
+      "schWarning": 0,
+      "pcbDRC": "passed",
+      "pcbViolations": 0,
+      "ratlines": 0,
+      "schOverlaps": [],
+      "nativePADSNetlistDiff": {},
+      "format": {
+        "P1.esch2": {
+          "error": 0,
+          "warning": 1,
+          "info": 1,
+          "byCode": {
+            "COMPANION_MISSING": 1,
+            "REF_UNVERIFIABLE": 1
+          }
+        },
+        "PCB1.epcb2": {
+          "error": 0,
+          "warning": 0,
+          "info": 1,
+          "byCode": {
+            "REF_UNVERIFIABLE": 1
+          }
+        }
+      },
+      "directorySHA256": "27d70be2430457f13814191551de07c615758a3611ba66bc5c0ce82430fda918",
+      "routeSHA256": "a2f2266d5ba055efddbd631f5abe523483d8923486f55383e4c76902ff307954",
+      "inspect": "case3_inspect.json",
+      "nativeReopen": "3_native_reopen.json"
+    }
+  ],
+  "eco": [
+    {
+      "case": 1,
+      "report": "reports/tmp/verify_case1/eco_audit_report.json",
+      "after": "reports\\tmp\\verify_case1\\Case1_Industrial_DualLDO_Board_eco_20261208_175823",
+      "replaced": {
+        "U3": "C404027"
+      },
+      "preserved": {
+        "U7": "C2862740"
+      },
+      "strategy": "geometry_aware_pin_reconnect",
+      "assertions": {
+        "bom_verified": true,
+        "pad_net_verified": true,
+        "zero_collateral_drift": true,
+        "drc_no_regression": true,
+        "format_validate_ok": true
+      },
+      "originalDigestUnchanged": true,
+      "reopen": {
+        "schDrcErrors": 0,
+        "schDrcWarnings": 0,
+        "schDrcTotal": 0,
+        "schDrcItems": [],
+        "pcbState": "passed",
+        "pcbTotalCount": 0,
+        "pcbFailedItems": 0,
+        "pcbViolationsCount": 0,
+        "ratlinesTotal": 0
+      },
+      "independentReopen": "eco_native_reopen.json"
+    },
+    {
+      "case": 2,
+      "report": "reports/tmp/verify_case2/eco_audit_report.json",
+      "after": "reports\\tmp\\verify_case2\\Case2_Dual_MOSFET_LoadSwitch_Board_eco_20261208_175855",
+      "replaced": {
+        "Q1": "C10488"
+      },
+      "preserved": {
+        "Q2": "C20917"
+      },
+      "strategy": "native_replace",
+      "assertions": {
+        "bom_verified": true,
+        "pad_net_verified": true,
+        "zero_collateral_drift": true,
+        "drc_no_regression": true,
+        "format_validate_ok": true
+      },
+      "originalDigestUnchanged": true,
+      "reopen": {
+        "schDrcErrors": 0,
+        "schDrcWarnings": 0,
+        "schDrcTotal": 0,
+        "schDrcItems": [],
+        "pcbState": "passed",
+        "pcbTotalCount": 0,
+        "pcbFailedItems": 0,
+        "pcbViolationsCount": 0,
+        "ratlinesTotal": 0
+      },
+      "independentReopen": "eco2_native_reopen.json"
+    }
+  ]
+}

@@ -318,6 +318,21 @@ def _extract_schematic_page(
                     pin_nets[pnum] = net_name
                     nets.setdefault(net_name, []).append(f"{des}.{pnum}")
 
+            # 提取该器件实例上显式标注的 NO_CONNECT 引脚映射（pin_number -> pin_name）
+            no_connect_pins: dict[str, str] = {}
+            for sp in symbol_pins.get(sym_uuid, []):
+                if part_id and sp.get("partId") and sp["partId"] != part_id:
+                    continue
+                p_elem_id = f"{cid}-{sp['id']}"
+                pin_inst_attrs = attrs_by_parent.get(p_elem_id, {})
+                nc_val = str(pin_inst_attrs.get("NO_CONNECT") or "").strip().lower()
+                if nc_val in ("yes", "true", "1"):
+                    no_connect_pins[sp["number"]] = sp["name"]
+
+            merged_props = {k: v for k, v in merged.items() if v is not None}
+            if no_connect_pins:
+                merged_props["_explicit_no_connect_pins"] = no_connect_pins
+
             components[des] = ComponentInstance(
                 primitive_id=cid,
                 refdes=des,
@@ -331,7 +346,7 @@ def _extract_schematic_page(
                 x=cx,
                 y=cy,
                 rotation=rot,
-                properties={k: v for k, v in merged.items() if v is not None},
+                properties=merged_props,
                 pin_nets=pin_nets,
                 pin_names=pin_names,
             )
@@ -585,32 +600,72 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str) -> RefdesContext
         pin_nets.update(pcomp.pad_nets)
 
     supply_net = output_net = en_net = gnd_net = None
-    for pnum, net_name in pin_nets.items():
-        pname = (comp.pin_names.get(pnum) or "").upper()
-        n_up = net_name.upper()
-        if any(k in pname for k in ("VIN", "IN", "VCC", "VDD")) and "OUT" not in pname:
-            supply_net = supply_net or net_name
-        elif any(k in pname for k in ("VOUT", "OUT")):
-            output_net = output_net or net_name
-        elif any(k in pname for k in ("EN", "CE", "SHDN")):
-            en_net = en_net or net_name
-        elif "GND" in pname or n_up in ("GND", "AGND", "PGND", "DGND"):
-            gnd_net = gnd_net or net_name
+    gate_net = source_net = drain_net = None
 
-    # 若符号引脚名未标清，按引脚编号常见约定回退（针对 5 脚 LDO DBV）
-    if not supply_net and "1" in pin_nets and pin_nets["1"].upper() != "GND":
-        supply_net = pin_nets["1"]
-    if not gnd_net and "2" in pin_nets and "GND" in pin_nets["2"].upper():
-        gnd_net = pin_nets["2"]
-    if not en_net and "3" in pin_nets:
-        en_net = pin_nets["3"]
-    if not output_net and "5" in pin_nets:
-        output_net = pin_nets["5"]
+    # 识别是否为功率 MOSFET（存在 G/GATE、S/SOURCE、D/DRAIN 三端引脚定义）
+    pin_fn_by_num = {pnum: (comp.pin_names.get(pnum) or "").strip().upper() for pnum in pin_nets}
+    mos_g = next((p for p, fn in pin_fn_by_num.items() if fn in ("G", "GATE")), None)
+    mos_s = next((p for p, fn in pin_fn_by_num.items() if fn in ("S", "SOURCE")), None)
+    mos_d = next((p for p, fn in pin_fn_by_num.items() if fn in ("D", "DRAIN")), None)
+    is_mosfet = bool(mos_g and mos_s and mos_d)
 
-    # 查找挂载在输出/输入网络上的关联电容与其他邻居器件
+    if is_mosfet:
+        gate_net = pin_nets.get(mos_g)
+        source_net = pin_nets.get(mos_s)
+        drain_net = pin_nets.get(mos_d)
+        en_net = gate_net
+        output_net = drain_net
+        if source_net and any(g in source_net.upper() for g in ("GND", "VSS")):
+            gnd_net = source_net
+        elif drain_net and any(g in drain_net.upper() for g in ("GND", "VSS")):
+            gnd_net = drain_net
+
+        # 沿漏极/源极所接的 2 针负载接口或负载电阻，追踪另一端对应的上游供电轨（如 VBUS_12V / VBUS_24V）
+        switched_node = drain_net if drain_net and drain_net != gnd_net else source_net
+        if switched_node:
+            for other_ref, other_comp in sorted(snapshot.components.items()):
+                if other_ref == refdes:
+                    continue
+                o_nets_map = dict(other_comp.pin_nets)
+                if other_ref in snapshot.pcb_components:
+                    o_nets_map.update(snapshot.pcb_components[other_ref].pad_nets)
+                o_net_vals = list(dict.fromkeys(o_nets_map.values()))
+                if len(o_net_vals) == 2 and switched_node in o_net_vals:
+                    peer_net = next(n for n in o_net_vals if n != switched_node)
+                    peer_up = peer_net.upper()
+                    if peer_net != gnd_net and peer_net != gate_net and not any(g in peer_up for g in ("GND", "VSS")):
+                        if any(k in peer_up for k in ("VBUS", "VIN", "VDD", "VCC", "VBAT", "PWR", "+12", "+24", "+5", "12V", "24V")):
+                            supply_net = peer_net
+                            break
+                        if supply_net is None:
+                            supply_net = peer_net
+    else:
+        for pnum, net_name in pin_nets.items():
+            pname = (comp.pin_names.get(pnum) or "").upper()
+            n_up = net_name.upper()
+            if any(k in pname for k in ("VIN", "IN", "VCC", "VDD")) and "OUT" not in pname:
+                supply_net = supply_net or net_name
+            elif any(k in pname for k in ("VOUT", "OUT")):
+                output_net = output_net or net_name
+            elif any(k in pname for k in ("EN", "CE", "SHDN")):
+                en_net = en_net or net_name
+            elif "GND" in pname or n_up in ("GND", "AGND", "PGND", "DGND"):
+                gnd_net = gnd_net or net_name
+
+        # 若符号引脚名未标清，按引脚编号常见约定回退（针对 5 脚 LDO DBV）
+        if not supply_net and "1" in pin_nets and pin_nets["1"].upper() != "GND":
+            supply_net = pin_nets["1"]
+        if not gnd_net and "2" in pin_nets and "GND" in pin_nets["2"].upper():
+            gnd_net = pin_nets["2"]
+        if not en_net and "3" in pin_nets:
+            en_net = pin_nets["3"]
+        if not output_net and "5" in pin_nets:
+            output_net = pin_nets["5"]
+
+    # 查找挂载在供电/输出/控制/开关网络上的关联电容与其他邻居器件
     associated_caps: list[dict[str, Any]] = []
     associated_neighbors: list[dict[str, Any]] = []
-    watched_nets = {n for n in (supply_net, output_net, en_net) if n}
+    watched_nets = {n for n in (supply_net, output_net, en_net, gate_net, drain_net) if n and n != gnd_net}
 
     for other_ref, other_comp in sorted(snapshot.components.items()):
         if other_ref == refdes:
@@ -643,6 +698,9 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str) -> RefdesContext
         output_net=output_net,
         en_net=en_net,
         gnd_net=gnd_net,
+        gate_net=gate_net,
+        source_net=source_net,
+        drain_net=drain_net,
         associated_caps=associated_caps,
         associated_neighbors=associated_neighbors,
     )
@@ -653,10 +711,15 @@ def diff_board_snapshots(
     after: BoardSnapshot,
     replaced_refdes: list[str],
     preserved_refdes: list[str],
+    expected_after_parts: Optional[dict[str, dict[str, Optional[str]]]] = None,
 ) -> dict[str, Any]:
-    """执行改前/改后三向等价审计：BOM 变更与拆分、全部 pad→net、非目标布局布线零旁改。"""
+    """执行改前/改后三向等价审计：BOM 变更与目标料号/立创编号核对、全部 pad→net、非目标布局布线零旁改。"""
     replaced_set = set(replaced_refdes)
     preserved_set = set(preserved_refdes)
+    exp_map = expected_after_parts or {}
+
+    def _norm_id(s: Optional[str]) -> str:
+        return "".join(ch for ch in (s or "").upper() if ch.isalnum())
 
     bom_checks: list[dict[str, Any]] = []
     bom_ok = True
@@ -670,14 +733,37 @@ def diff_board_snapshots(
                 or b_c.manufacturer_part != a_c.manufacturer_part
             )
         )
+        target_match = True
+        target_mismatch_reason = None
+        exp = exp_map.get(r)
+        if exp and a_c:
+            exp_lcsc = (exp.get("lcsc") or "").strip().upper()
+            exp_part = _norm_id(exp.get("part"))
+            act_lcsc = (a_c.lcsc_part or "").strip().upper()
+            act_mpn = _norm_id(a_c.manufacturer_part)
+            act_dev = _norm_id(a_c.device_name)
+            if exp_lcsc and act_lcsc and exp_lcsc != act_lcsc:
+                target_match = False
+                target_mismatch_reason = f"改后立创编号不符：期望 {exp_lcsc}，实际 {act_lcsc}"
+            elif exp_part and not (
+                exp_part in act_mpn or act_mpn in exp_part or exp_part in act_dev or act_dev in exp_part
+            ):
+                target_match = False
+                target_mismatch_reason = (
+                    f"改后料号不符：期望 {exp.get('part')}，实际 {a_c.manufacturer_part or a_c.device_name}"
+                )
+        row_ok = changed and target_match
         bom_checks.append({
             "refdes": r,
             "expected": "REPLACED",
+            "expected_target": exp,
             "before": f"{b_c.device_name} ({b_c.lcsc_part})" if b_c else None,
             "after": f"{a_c.device_name} ({a_c.lcsc_part})" if a_c else None,
-            "ok": changed,
+            "target_match": target_match,
+            "mismatch_reason": target_mismatch_reason,
+            "ok": row_ok,
         })
-        if not changed:
+        if not row_ok:
             bom_ok = False
 
     for r in preserved_refdes:
