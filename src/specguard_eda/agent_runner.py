@@ -49,16 +49,16 @@ from specguard_eda.signoff_engine import evaluate_multi_refdes
 SYSTEM_PROMPT = """你是 SpecGuard-EDA（板级替代料适配审查与事务级 ECO 复验 Agent），服务于使用嘉立创EDA专业版（.eprj3）的硬件工程师。
 
 你必须严格遵守以下不可违背的工程护栏：
-1. **绝不凭记忆编造芯片规格**：涉及原器件与候选器件的电气参数、引脚、压差、使能阈值、输出电容下限时，必须调用 `extract_datasheet_specs` 从真实原厂 PDF（或指定证据 JSON）提取带版本与页码引用的结构化规格。
-2. **绝不凭空假设板卡工况**：若用户未给出某位号的 `vin_min_v`、`vin_max_v`、`vout_expected_v`、`iout_max_ma`、`en_high_min_v`、`en_low_max_v` 或 `cout_effective_uf`，不得自行猜测或填充默认值；必须如实传 `null` 调用 `run_ldo_signoff`，让确定性引擎返回 `MANUAL_REVIEW` 并列出精确缺证项，然后向工程师追问。
-3. **严格隔离额定值等级**：绝不将 `Absolute Maximum Ratings`（绝对最大值）当作 `Recommended Operating Conditions`（推荐工作条件）；绝不将 `Typical`（典型值）当作 `Guaranteed Min/Max`（保证边界）。所有定量裕量与三态结论必须以 `run_ldo_signoff` 工具返回值为唯一权威依据。
+1. **按器件品类取证与签核**：LDO 使用 `extract_datasheet_specs` 抽取原件与候选件的原厂 PDF（或指定证据 JSON），再调用 `run_ldo_signoff`。功率 MOSFET 使用 `extract_mosfet_specs` 分别抽取两份原厂 PDF，再调用 `run_mosfet_signoff`。规格均须可追溯至手册版本与页码。
+2. **绝不凭空假设板卡工况**：每个位号仅传入工程师提供的工况。LDO 的输入范围、输出电压、负载、EN 电平、有效输出电容或 MOSFET 的漏源电压、负载电流、栅极驱动如有缺失，应传 `null`，依据工具列出的缺证项向工程师追问。若给出 LDO 最高环境温度，必须传入 `ambient_temp_max_c`，并依据 `thermal_tj` 核验结温热裕量。
+3. **严格隔离额定值等级**：绝不将 `Absolute Maximum Ratings`（绝对最大值）当作 `Recommended Operating Conditions`（推荐工作条件）；绝不将 `Typical`（典型值）当作 `Guaranteed Min/Max`（保证边界）。所有定量裕量与三态结论必须以对应签核工具返回值为依据。
 4. **同料不同位号逐个审查**：板上多个同料号位号（如 `U3` 与 `U7`）可能处于不同供电轨与负载工况，必须逐位号独立传入各自工况并分别给出结论；严禁因为 `U3` 通过而把 `U7` 一并放行。
 5. **事务级安全 ECO**：只有当用户明确要求改版，且存在 `PASS` 位号时，才可调用 `execute_sandbox_eco`；对于 `REJECT` 与 `MANUAL_REVIEW` 位号，绝不得改版，必须明确告知保留原件且原工程零改动。
 
 回答风格要求：使用简洁、专业、结构化的中文硬件工程表述，清晰列出每个位号的结论（`PASS` / `REJECT` / `MANUAL_REVIEW`）、量化裕量公式、原厂手册章节与页码引用、缺证清单及下一步建议。"""
 
 
-TOOL_SCHEMAS: list[dict[str, Any]] = [
+TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
@@ -222,8 +222,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "original_part": {"type": "string"},
-                    "candidate_part": {"type": "string"},
+                    "original_part": {"type": "string", "description": "会话中已取证的原功率 MOSFET 完整料号"},
+                    "candidate_part": {"type": "string", "description": "会话中已取证的候选功率 MOSFET 完整料号"},
                     "conditions": {
                         "type": "array",
                         "items": {
@@ -242,7 +242,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                             "required": ["refdes"],
                         },
                     },
-                    "project_dir": {"type": "string"},
+                    "project_dir": {"type": ["string", "null"], "description": "可选，关联 .eprj3 工程以核对每个位号的网络上下文"},
                     "board_name": {"type": "string"},
                 },
                 "required": ["original_part", "candidate_part", "conditions"],
@@ -289,6 +289,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
 ]
 
+# 兼容使用旧名称的工具调用客户端。
+TOOL_SCHEMAS = TOOL_DEFINITIONS
+
 
 @dataclass
 class ProviderConfig:
@@ -317,6 +320,7 @@ class SpecGuardToolSession:
     def __init__(self, allowed_base_dirs: Optional[list[str | Path]] = None) -> None:
         self.sheets: dict[str, DeviceSpecSheet] = {}
         self.last_signoff_results: list[RefdesSignOffResult] = []
+        self.signoff_by_refdes: dict[str, RefdesSignOffResult] = {}
         self.last_eco_report: Optional[dict[str, Any]] = None
         self.tool_trace: list[dict[str, Any]] = []
         self.allowed_base_dirs = [Path(d).resolve() for d in (allowed_base_dirs or [])]
@@ -462,11 +466,7 @@ class SpecGuardToolSession:
             conditions=conditions,
             contexts=contexts or None,
         )
-        self.last_signoff_results = results
-        return {
-            "ok": True,
-            "results": [r.model_dump(mode="json") for r in results],
-        }
+        return self._record_signoff_results(results)
 
     def _tool_search_lcsc_device(self, args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -523,9 +523,15 @@ class SpecGuardToolSession:
             "role": args.get("role"),
             "part_number": sheet.part_number,
             "doc_revision": sheet.doc_revision,
+            "document_revision": sheet.doc_revision,
             "manufacturer": sheet.manufacturer,
             "package": sheet.package,
             "pinout": sheet.pinout,
+            "vds_max_v": compact_params.get("vds_max", {}).get("value"),
+            "id_cont_max_a": compact_params.get("id_max", {}).get("value"),
+            "vgs_th_max_v": compact_params.get("vgs_th_max", {}).get("value"),
+            "rds_on_max_mohm": compact_params.get("rds_on_max", {}).get("value"),
+            "pd_max_w": compact_params.get("pd_max", {}).get("value"),
             "missing_fields": sheet.missing_fields,
             "params": compact_params,
         }
@@ -548,8 +554,7 @@ class SpecGuardToolSession:
             conditions=conditions,
             contexts=contexts or None,
         )
-        self.last_signoff_results = results
-        return {"ok": True, "results": [r.model_dump(mode="json") for r in results]}
+        return self._record_signoff_results(results)
 
     def _tool_run_generic_signoff(self, args: dict[str, Any]) -> dict[str, Any]:
         orig_key = args["original_part"].strip().upper()
@@ -563,8 +568,18 @@ class SpecGuardToolSession:
             if cond.refdes in snap.components:
                 ctx = locate_refdes_context(snap, cond.refdes)
         res = evaluate_generic_substitution(self.sheets[orig_key], self.sheets[cand_key], cond, ctx)
-        self.last_signoff_results = [res]
-        return {"ok": True, "results": [res.model_dump(mode="json")]}
+        return self._record_signoff_results([res])
+
+    def _record_signoff_results(self, results: list[RefdesSignOffResult]) -> dict[str, Any]:
+        # ECO 使用最近一批签核，横评保留本次对话中每个位号的最新证据与结论。
+        self.last_signoff_results = results
+        for result in results:
+            self.signoff_by_refdes[result.refdes] = result
+        return {"ok": True, "results": [r.model_dump(mode="json") for r in results]}
+
+    @property
+    def structured_verdicts(self) -> dict[str, str]:
+        return {ref: result.status.value for ref, result in self.signoff_by_refdes.items()}
 
     def _tool_execute_eco(self, args: dict[str, Any]) -> dict[str, Any]:
         if not self.last_signoff_results:
@@ -626,7 +641,7 @@ def _summarize_tool_result(tool_name: str, result: dict[str, Any]) -> dict[str, 
                 r["refdes"]: r["status"] for r in result.get("results", [])
             }
         }
-    if tool_name == "extract_datasheet_specs":
+    if tool_name in ("extract_datasheet_specs", "extract_mosfet_specs"):
         return {
             "part_number": result.get("part_number"),
             "doc_revision": result.get("doc_revision"),
@@ -738,7 +753,6 @@ def run_agent_task(
         final_answer = "达到最大工具调用轮次限制，任务中止。"
 
     duration_sec = round(time.perf_counter() - t_start, 3)
-    verdicts = {r.refdes: r.status.value for r in session.last_signoff_results}
 
     return {
         "vendor": provider.vendor,
@@ -750,8 +764,8 @@ def run_agent_task(
         "prompt_tokens": total_prompt_tokens,
         "completion_tokens": total_completion_tokens,
         "tool_trace": session.tool_trace,
-        "structured_verdicts": verdicts,
-        "signoff_results": [r.model_dump(mode="json") for r in session.last_signoff_results],
+        "structured_verdicts": session.structured_verdicts,
+        "signoff_results": [r.model_dump(mode="json") for r in session.signoff_by_refdes.values()],
         "eco_report": session.last_eco_report,
         "final_answer": final_answer,
     }

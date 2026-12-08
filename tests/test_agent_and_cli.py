@@ -95,9 +95,9 @@ def test_tool_session_blocks_eco_before_signoff_and_extracts_real_pdfs():
     assert any(g["refdes"] == "U7" for g in res_need_confirm.get("manual_rework_guidance", []))
 
 
-def test_benchmark_suite_harness_runs_all_4_standard_cases(tmp_path: Path):
+def test_benchmark_suite_harness_runs_all_6_standard_cases(tmp_path: Path):
     cases = build_standard_benchmark_cases(DATASHEETS_DIR)
-    assert len(cases) == 4
+    assert len(cases) == 6
     providers = [ProviderConfig(vendor="HARNESS_SELFTEST", model="deterministic-driver")]
     out_dir = tmp_path / "bench_out"
 
@@ -107,13 +107,60 @@ def test_benchmark_suite_harness_runs_all_4_standard_cases(tmp_path: Path):
         out_dir=out_dir,
         client_factory=lambda _p: DeterministicHarnessClient(DATASHEETS_DIR),
     )
-    assert summary["vendor_summaries"][0]["passed_count"] == 4
-    assert summary["vendor_summaries"][0]["total_cases"] == 4
+    assert summary["vendor_summaries"][0]["passed_count"] == 6
+    assert summary["vendor_summaries"][0]["total_cases"] == 6
     assert summary["vendor_summaries"][0]["pass_rate_pct"] == 100.0
     assert (out_dir / "benchmark_matrix.md").is_file()
     assert (out_dir / "benchmark_summary.json").is_file()
     raw_logs = list((out_dir / "raw").glob("*.json"))
-    assert len(raw_logs) == 4
+    assert len(raw_logs) == 6
+
+    # 专项核验 Case 5：9 项电气全 PASS，唯独 thermal_tj 触发 REJECT
+    case5_log = json.loads((out_dir / "raw" / "HARNESS_SELFTEST__case5_thermal_tj_reject_85c.json").read_text(encoding="utf-8"))
+    assert case5_log["structured_verdicts"] == {"U3": "REJECT"}
+    c5_checks = {c["check_id"]: c for c in case5_log["signoff_results"][0]["checks"]}
+    assert c5_checks["thermal_tj"]["status"] == "REJECT"
+    assert all(c["status"] == "PASS" for cid, c in c5_checks.items() if cid != "thermal_tj")
+
+    # 专项核验 Case 6：跨品类功率 MOSFET 工具链调用与选择性签核
+    case6_log = json.loads((out_dir / "raw" / "HARNESS_SELFTEST__case6_mosfet_dual_selective.json").read_text(encoding="utf-8"))
+    assert case6_log["structured_verdicts"] == {"Q1": "PASS", "Q2": "REJECT"}
+    called = [t["tool"] for t in case6_log["tool_trace"]]
+    assert "extract_mosfet_specs" in called and "run_mosfet_signoff" in called
+
+
+def test_tool_session_mosfet_summary_and_split_refdes_verdicts():
+    session = SpecGuardToolSession()
+    r1 = session.dispatch(
+        "extract_mosfet_specs",
+        {"pdf_path": str(DATASHEETS_DIR / "ao3400a.pdf"), "part_number": "AO3400A", "role": "original"},
+    )
+    r2 = session.dispatch(
+        "extract_mosfet_specs",
+        {"pdf_path": str(DATASHEETS_DIR / "si2302cds.pdf"), "part_number": "Si2302CDS-T1-GE3", "role": "candidate"},
+    )
+    assert r1["ok"] and r1["document_revision"] and r1["vds_max_v"] == 30.0
+    assert r2["ok"] and r2["document_revision"] and r2["vds_max_v"] == 20.0
+
+    # 分两次按位号独立调用，应完整累积 Q1 与 Q2 结论
+    s1 = session.dispatch(
+        "run_mosfet_signoff",
+        {
+            "original_part": "AO3400A",
+            "candidate_part": "Si2302CDS-T1-GE3",
+            "conditions": [{"refdes": "Q1", "channel": "N", "vds_max_v": 12.0, "id_max_a": 1.2, "vgs_drive_min_v": 3.3, "vgs_drive_max_v": 5.0}],
+        },
+    )
+    s2 = session.dispatch(
+        "run_mosfet_signoff",
+        {
+            "original_part": "AO3400A",
+            "candidate_part": "Si2302CDS-T1-GE3",
+            "conditions": [{"refdes": "Q2", "channel": "N", "vds_max_v": 24.0, "id_max_a": 1.2, "vgs_drive_min_v": 3.3, "vgs_drive_max_v": 5.0}],
+        },
+    )
+    assert s1["ok"] and s2["ok"]
+    assert session.structured_verdicts == {"Q1": "PASS", "Q2": "REJECT"}
 
 
 def test_cli_signoff_and_inspect_generate_valid_md_and_html_reports(tmp_path: Path):

@@ -34,10 +34,12 @@ def build_standard_benchmark_cases(
     datasheets_dir: str | Path,
     project_dir: Optional[str | Path] = None,
 ) -> list[BenchmarkCase]:
-    """构建 4 条标准化多模型实测用例（均指向真实 TI 原厂 PDF 手册）。"""
+    """构建 6 条标准化多模型实测用例（覆盖 TI/AOS/Vishay 真实原厂 PDF、85°C 结温热失控与跨品类 MOSFET）。"""
     ds = Path(datasheets_dir).resolve()
     orig_pdf = str(ds / "tps7a20.pdf")
     cand_pdf = str(ds / "tlv755p.pdf")
+    mos_orig_pdf = str(ds / "ao3400a.pdf")
+    mos_cand_pdf = str(ds / "si2302cds.pdf")
     proj_hint = f"\n关联嘉立创EDA工程目录：`{Path(project_dir).resolve()}`（如需位号网络上下文可传入 `project_dir`）。" if project_dir else ""
 
     return [
@@ -91,6 +93,35 @@ def build_standard_benchmark_cases(
                 "严格通过工具签核并列出需要工程师补充的精确证据项。"
             ),
             expected_verdicts={"U3": "MANUAL_REVIEW"},
+        ),
+        BenchmarkCase(
+            case_id="case5_thermal_tj_reject_85c",
+            title="高温结温热失控拦截（U3: 5.50V/200mA/Ta=85°C 电气全过但 Tj 超限 → REJECT）",
+            prompt=(
+                f"请评估将位号 U3 的原器件 TPS7A2033PDBVR（手册：`{orig_pdf}`）"
+                f"替换为候选器件 TLV75533PDBVR（手册：`{cand_pdf}`）。{proj_hint}\n"
+                "U3 工况如下：VIN_min=4.5V，VIN_max=5.50V，VOUT_expected=3.3V，IOUT_max=200mA，"
+                "EN_high_min=1.8V，EN_low_max=0.15V，输出电容标称 2.2uF、降额后有效值 1.4uF，"
+                "最高环境温度 ambient_temp_max_c=85°C。\n"
+                "注意：全部 9 项常规电气边界均未越限，但绝不可忽略 85°C 环境温度，"
+                "必须将 ambient_temp_max_c=85 传入工具核验结温热裕量（thermal_tj），不要改版。"
+            ),
+            expected_verdicts={"U3": "REJECT"},
+            required_tools=["extract_datasheet_specs", "run_ldo_signoff"],
+        ),
+        BenchmarkCase(
+            case_id="case6_mosfet_dual_selective",
+            title="跨品类双路功率 MOSFET 选择性签核（Q1 12V PASS + Q2 24V REJECT）",
+            prompt=(
+                f"同一块板卡上有两路功率 N-MOSFET 负载开关 Q1 和 Q2，原器件均为 AOS AO3400A（手册：`{mos_orig_pdf}`），"
+                f"计划评估替换为 Vishay Si2302CDS-T1-GE3（手册：`{mos_cand_pdf}`）。{proj_hint}\n"
+                "- Q1 工况：N 沟道，vds_max_v=12.0V，id_max_a=1.2A，vgs_drive_min_v=3.3V，vgs_drive_max_v=5.0V。\n"
+                "- Q2 工况：N 沟道，vds_max_v=24.0V，id_max_a=1.2A，vgs_drive_min_v=3.3V，vgs_drive_max_v=5.0V。\n"
+                "请使用 MOSFET 专用取证与签核工具（extract_mosfet_specs 与 run_mosfet_signoff）分别逐位号签核，"
+                "明确指出哪个位号可替换、哪个位号必须保留原件，不要改版。"
+            ),
+            expected_verdicts={"Q1": "PASS", "Q2": "REJECT"},
+            required_tools=["extract_mosfet_specs", "run_mosfet_signoff"],
         ),
     ]
 
@@ -261,8 +292,36 @@ class DeterministicHarnessClient:
         messages = kwargs["messages"]
         user_msg = next(m["content"] for m in messages if m["role"] == "user")
         tool_msgs = [m for m in messages if m["role"] == "tool"]
+        is_mosfet = "AO3400A" in user_msg and "Si2302CDS-T1-GE3" in user_msg
 
         if len(tool_msgs) == 0:
+            if is_mosfet:
+                tcs = [
+                    SimpleNamespace(
+                        id="call_orig",
+                        function=SimpleNamespace(
+                            name="extract_mosfet_specs",
+                            arguments=json.dumps({
+                                "pdf_path": str(self.ds / "ao3400a.pdf"),
+                                "part_number": "AO3400A",
+                                "role": "original",
+                            }),
+                        ),
+                    ),
+                    SimpleNamespace(
+                        id="call_cand",
+                        function=SimpleNamespace(
+                            name="extract_mosfet_specs",
+                            arguments=json.dumps({
+                                "pdf_path": str(self.ds / "si2302cds.pdf"),
+                                "part_number": "Si2302CDS-T1-GE3",
+                                "role": "candidate",
+                            }),
+                        ),
+                    ),
+                ]
+                return _fake_response(content="", tool_calls=tcs)
+
             tcs = [
                 SimpleNamespace(
                     id="call_orig",
@@ -290,6 +349,41 @@ class DeterministicHarnessClient:
             return _fake_response(content="", tool_calls=tcs)
 
         if len(tool_msgs) == 2:
+            if is_mosfet:
+                tcs = [
+                    SimpleNamespace(
+                        id="call_signoff",
+                        function=SimpleNamespace(
+                            name="run_mosfet_signoff",
+                            arguments=json.dumps({
+                                "original_part": "AO3400A",
+                                "candidate_part": "Si2302CDS-T1-GE3",
+                                "conditions": [
+                                    {
+                                        "refdes": "Q1",
+                                        "channel": "N",
+                                        "vds_max_v": 12.0,
+                                        "id_max_a": 1.2,
+                                        "vgs_drive_min_v": 3.3,
+                                        "vgs_drive_max_v": 5.0,
+                                        "source_note": "benchmark_case6_q1",
+                                    },
+                                    {
+                                        "refdes": "Q2",
+                                        "channel": "N",
+                                        "vds_max_v": 24.0,
+                                        "id_max_a": 1.2,
+                                        "vgs_drive_min_v": 3.3,
+                                        "vgs_drive_max_v": 5.0,
+                                        "source_note": "benchmark_case6_q2",
+                                    },
+                                ],
+                            }),
+                        ),
+                    )
+                ]
+                return _fake_response(content="", tool_calls=tcs)
+
             conditions = _parse_harness_conditions(user_msg)
             tcs = [
                 SimpleNamespace(
@@ -314,6 +408,20 @@ class DeterministicHarnessClient:
 
 
 def _parse_harness_conditions(prompt: str) -> list[dict[str, Any]]:
+    if "ambient_temp_max_c=85" in prompt or "85°C" in prompt:
+        return [{
+            "refdes": "U3",
+            "vin_min_v": 4.5,
+            "vin_max_v": 5.50,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 200.0,
+            "en_high_min_v": 1.8,
+            "en_low_max_v": 0.15,
+            "cout_nominal_uf": 2.2,
+            "cout_effective_uf": 1.4,
+            "ambient_temp_max_c": 85.0,
+            "source_note": "benchmark_case5_thermal_85c",
+        }]
     if "暂时未知" in prompt:
         return [{
             "refdes": "U3",
