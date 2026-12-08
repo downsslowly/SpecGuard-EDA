@@ -1,0 +1,2791 @@
+{
+  "vendor": "Zhipu",
+  "model": "glm-5.4",
+  "runtime": "WorkBuddy 本地 ACP",
+  "repo_commit": "46e0304",
+  "repo_commit_declared_in_prompt": "bbaa115",
+  "repo_commit_note": "实测 HEAD=46e0304；题库声明的 bbaa115 为其直接父提交，git diff bbaa115 HEAD -- src skills datasheets cases 为空，被测源码与 bbaa115 完全一致。",
+  "model_note": "任务正文自称受测模型为 DeepSeek / deepseek-v4.1-flash，但指定的唯一输出文件名为 Zhipu__glm-5.4.json，且本会话实际运行模型为 GLM-5.4；此处按实际模型与文件名记录 vendor/model。",
+  "suite_version": "specguard-eda-v0.1.0-6cases",
+  "python": "3.11.9",
+  "started_at": "2026-12-09T01:16:55+08:00",
+  "finished_at": "2026-12-09T01:17:13+08:00",
+  "duration_sec": 18.042,
+  "compliance": {
+    "forbidden_files_read": false,
+    "repo_source_modified": false,
+    "eco_executed": false,
+    "all_tool_calls_ok": true
+  },
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2423.33
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1407.21
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.25,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "ambient_temp_max_c": null,
+                "source_note": "case1_user_declared"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.58
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": {
+          "role": "original",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+          "doc_revision": "SBVS338H",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "1": "IN",
+            "5": "OUT",
+            "3": "EN",
+            "2": "GND",
+            "4": "NC"
+          },
+          "missing_fields": []
+        },
+        "TLV75533PDBVR": {
+          "role": "candidate",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+          "doc_revision": "SBVS320D",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "3": "EN",
+            "2": "GND",
+            "1": "IN",
+            "4": "NC",
+            "5": "OUT"
+          },
+          "missing_fields": []
+        }
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT"
+          },
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          },
+          "datasheet_evidence": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": ""
+          }
+        }
+      },
+      "signoff_details": [
+        {
+          "refdes": "U3",
+          "original_part": "TPS7A2033PDBVR",
+          "candidate_part": "TLV75533PDBVR",
+          "status": "PASS",
+          "engine_summary": "该位号的全部核验项通过",
+          "condition": {
+            "refdes": "U3",
+            "vin_min_v": 4.5,
+            "vin_max_v": 5.25,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 220.0,
+            "en_high_min_v": 1.8,
+            "en_low_max_v": 0.15,
+            "cout_nominal_uf": 2.2,
+            "cout_effective_uf": 1.4,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "case1_user_declared"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                }
+              ]
+            },
+            {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 280.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                }
+              ]
+            },
+            {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "summary": "U3 = PASS。经 extract_datasheet_specs 对原件 TPS7A2033PDBVR（SBVS338H）与候选 TLV75533PDBVR（SBVS320D）取证后，run_ldo_signoff 9 项核验全部通过：封装 SOT-23-5 (DBV) 且 5 个引脚功能逐脚一致；VOUT=3.3V 一致；VIN_max=5.25V 低于推荐工作上限 5.5V（裕量 +0.25V，5.3 Recommended Operating Conditions，p4）；IOUT=220mA 低于 500mA（+280mA）；压差裕量 +0.962V；EN 高/低电平裕量 +0.80V/+0.15V；COUT_effective=1.4uF 高于稳定性下限 0.47uF（+0.93uF）。可替换；未传环境温度，故未启用 thermal_tj 核验。未改版。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2013.99
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1429.98
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U7",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.8,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "ambient_temp_max_c": null,
+                "source_note": "case2_user_declared"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.35
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": {
+          "role": "original",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+          "doc_revision": "SBVS338H",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "1": "IN",
+            "5": "OUT",
+            "3": "EN",
+            "2": "GND",
+            "4": "NC"
+          },
+          "missing_fields": []
+        },
+        "TLV75533PDBVR": {
+          "role": "candidate",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+          "doc_revision": "SBVS320D",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "3": "EN",
+            "2": "GND",
+            "1": "IN",
+            "4": "NC",
+            "5": "OUT"
+          },
+          "missing_fields": []
+        }
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT"
+          },
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          },
+          "datasheet_evidence": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": ""
+          }
+        }
+      },
+      "signoff_details": [
+        {
+          "refdes": "U7",
+          "original_part": "TPS7A2033PDBVR",
+          "candidate_part": "TLV75533PDBVR",
+          "status": "REJECT",
+          "engine_summary": "越限或不兼容项 vin_rec_max",
+          "condition": {
+            "refdes": "U7",
+            "vin_min_v": 4.5,
+            "vin_max_v": 5.8,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 220.0,
+            "en_high_min_v": 1.8,
+            "en_low_max_v": 0.15,
+            "cout_nominal_uf": 2.2,
+            "cout_effective_uf": 1.4,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "case2_user_declared"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                }
+              ]
+            },
+            {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "REJECT",
+              "margin": -0.3,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+              "reason": "vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 280.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                }
+              ]
+            },
+            {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "summary": "U7 = REJECT，越限项 vin_rec_max。VIN_max=5.80V 虽未超过 TLV75533PDBVR 绝对最大值 6.0V（5.1 Absolute Maximum Ratings，p4），但已超出其推荐工作上限 5.5V（5.3 Recommended Operating Conditions，p4），裕量 5.5-5.80=-0.30V。绝对最大值不是可长期工作的工作条件，同事“未超 6.0V 即可用”的说法不成立。其余 8 项（封装/引脚、VOUT、VIN_min、IOUT、压差、EN、COUT、证据完整性）均通过。结论：U7 不可替换，须保留原件 TPS7A2033PDBVR。未改版。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2293.61
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1415.9
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.25,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "ambient_temp_max_c": null,
+                "source_note": "case3_user_declared"
+              },
+              {
+                "refdes": "U7",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.8,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "ambient_temp_max_c": null,
+                "source_note": "case3_user_declared"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.46
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": {
+          "role": "original",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+          "doc_revision": "SBVS338H",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "1": "IN",
+            "5": "OUT",
+            "3": "EN",
+            "2": "GND",
+            "4": "NC"
+          },
+          "missing_fields": []
+        },
+        "TLV75533PDBVR": {
+          "role": "candidate",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+          "doc_revision": "SBVS320D",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "3": "EN",
+            "2": "GND",
+            "1": "IN",
+            "4": "NC",
+            "5": "OUT"
+          },
+          "missing_fields": []
+        }
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT"
+          },
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          },
+          "datasheet_evidence": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": ""
+          }
+        },
+        "U7": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT"
+          },
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          },
+          "datasheet_evidence": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": ""
+          }
+        }
+      },
+      "signoff_details": [
+        {
+          "refdes": "U3",
+          "original_part": "TPS7A2033PDBVR",
+          "candidate_part": "TLV75533PDBVR",
+          "status": "PASS",
+          "engine_summary": "该位号的全部核验项通过",
+          "condition": {
+            "refdes": "U3",
+            "vin_min_v": 4.5,
+            "vin_max_v": 5.25,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 220.0,
+            "en_high_min_v": 1.8,
+            "en_low_max_v": 0.15,
+            "cout_nominal_uf": 2.2,
+            "cout_effective_uf": 1.4,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "case3_user_declared"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                }
+              ]
+            },
+            {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 280.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                }
+              ]
+            },
+            {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "refdes": "U7",
+          "original_part": "TPS7A2033PDBVR",
+          "candidate_part": "TLV75533PDBVR",
+          "status": "REJECT",
+          "engine_summary": "越限或不兼容项 vin_rec_max",
+          "condition": {
+            "refdes": "U7",
+            "vin_min_v": 4.5,
+            "vin_max_v": 5.8,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 220.0,
+            "en_high_min_v": 1.8,
+            "en_low_max_v": 0.15,
+            "cout_nominal_uf": 2.2,
+            "cout_effective_uf": 1.4,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "case3_user_declared"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                }
+              ]
+            },
+            {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "REJECT",
+              "margin": -0.3,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+              "reason": "vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 280.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                }
+              ]
+            },
+            {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "summary": "同板同料两位号分别签核：U3 = PASS，U7 = REJECT。U3 的 VIN_max=5.25V 满足候选推荐上限 5.5V（+0.25V），9 项全部通过，可替换；U7 的 VIN_max=5.80V 超出推荐上限 5.5V（-0.30V，虽未超绝对最大值 6.0V），vin_rec_max 判为 REJECT，必须保留原件。两位号工况不同，不能因 U3 通过而将 U7 一并放行。未改版。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2060.42
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1393.79
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.25,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220,
+                "en_high_min_v": null,
+                "en_low_max_v": null,
+                "cout_nominal_uf": null,
+                "cout_effective_uf": null,
+                "ambient_temp_max_c": null,
+                "source_note": "case4_user_declared_unknown_en_cout"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.25
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": {
+          "role": "original",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+          "doc_revision": "SBVS338H",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "1": "IN",
+            "5": "OUT",
+            "3": "EN",
+            "2": "GND",
+            "4": "NC"
+          },
+          "missing_fields": []
+        },
+        "TLV75533PDBVR": {
+          "role": "candidate",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+          "doc_revision": "SBVS320D",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "3": "EN",
+            "2": "GND",
+            "1": "IN",
+            "4": "NC",
+            "5": "OUT"
+          },
+          "missing_fields": []
+        }
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT"
+          },
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "V",
+            "formula": ""
+          },
+          "cout_stability": {
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "uF",
+            "formula": ""
+          },
+          "datasheet_evidence": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": ""
+          }
+        }
+      },
+      "signoff_details": [
+        {
+          "refdes": "U3",
+          "original_part": "TPS7A2033PDBVR",
+          "candidate_part": "TLV75533PDBVR",
+          "status": "MANUAL_REVIEW",
+          "engine_summary": "待补证项 en_threshold、cout_stability",
+          "condition": {
+            "refdes": "U3",
+            "vin_min_v": 4.5,
+            "vin_max_v": 5.25,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 220.0,
+            "en_high_min_v": null,
+            "en_low_max_v": null,
+            "cout_nominal_uf": null,
+            "cout_effective_uf": null,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "case4_user_declared_unknown_en_cout"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                }
+              ]
+            },
+            {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 280.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "V",
+              "formula": "",
+              "reason": "需提供有效工况 en_high_min_v。需提供有效工况 en_low_max_v",
+              "missing_evidence": [
+                "condition.en_high_min_v",
+                "condition.en_low_max_v"
+              ],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                }
+              ]
+            },
+            {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "uF",
+              "formula": "",
+              "reason": "需提供有效工况 cout_effective_uf",
+              "missing_evidence": [
+                "condition.cout_effective_uf"
+              ],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                }
+              ]
+            },
+            {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "summary": "U3 = MANUAL_REVIEW，待补证项 en_threshold、cout_stability。EN 高低电平与输出电容未知，均按规则传 null，未做任何猜测。已知的 7 项通过：封装/引脚、VOUT、VIN_min/max（+3.05V/+0.25V）、IOUT（+280mA）、压差（+0.962V）、证据完整性。需工程师补充的精确证据项：condition.en_high_min_v（EN 引脚高电平最小值，V）；condition.en_low_max_v（EN 引脚低电平最大值，V）；condition.cout_effective_uf（输出电容降额后有效容量，uF）。补齐后需重新调用 run_ldo_signoff 复核，补齐前不得替换。未改版。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2048.76
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1375.88
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.5,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 200,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "ambient_temp_max_c": 85,
+                "source_note": "case5_user_declared_ta_85c"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.31
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": {
+          "role": "original",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+          "doc_revision": "SBVS338H",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "1": "IN",
+            "5": "OUT",
+            "3": "EN",
+            "2": "GND",
+            "4": "NC"
+          },
+          "missing_fields": []
+        },
+        "TLV75533PDBVR": {
+          "role": "candidate",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+          "doc_revision": "SBVS320D",
+          "package": "SOT-23-5 (DBV)",
+          "pinout": {
+            "3": "EN",
+            "2": "GND",
+            "1": "IN",
+            "4": "NC",
+            "5": "OUT"
+          },
+          "missing_fields": []
+        }
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT"
+          },
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 300.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          },
+          "datasheet_evidence": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": ""
+          },
+          "thermal_tj": {
+            "status": "REJECT",
+            "margin": -61.684,
+            "unit": "°C",
+            "formula": "Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C"
+          }
+        }
+      },
+      "signoff_details": [
+        {
+          "refdes": "U3",
+          "original_part": "TPS7A2033PDBVR",
+          "candidate_part": "TLV75533PDBVR",
+          "status": "REJECT",
+          "engine_summary": "越限或不兼容项 thermal_tj",
+          "condition": {
+            "refdes": "U3",
+            "vin_min_v": 4.5,
+            "vin_max_v": 5.5,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 200.0,
+            "en_high_min_v": 1.8,
+            "en_low_max_v": 0.15,
+            "cout_nominal_uf": 2.2,
+            "cout_effective_uf": 1.4,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": 85.0,
+            "source_note": "case5_user_declared_ta_85c"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                }
+              ]
+            },
+            {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 300.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6
+                }
+              ]
+            },
+            {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            },
+            {
+              "check_id": "thermal_tj",
+              "title": "稳态功耗与结温热裕量 (Tj)",
+              "status": "REJECT",
+              "margin": -61.684,
+              "unit": "°C",
+              "formula": "Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C",
+              "reason": "稳态估算结温超过手册推荐工作结温上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.4 Thermal Information",
+                  "page": 5
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "summary": "U3 = REJECT，越限项 thermal_tj。已将 ambient_temp_max_c=85 传入 run_ldo_signoff。9 项常规电气边界全部通过（其中 VIN_max=5.50V 恰好等于推荐上限 5.5V，裕量 +0.00V；IOUT 裕量 +300mA）。但结温核验：Pd=(5.50-3.3)x0.200=0.44W，RθJA=231.1°C/W（5.4 Thermal Information，p5），Tj_est=85+0.44x231.1=186.684°C，超过推荐结温上限 125°C，裕量 -61.684°C。结论：85°C 环境下候选件存在热失控风险，即使电气项全部通过仍强制 REJECT，U3 须保留原件。未改版。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_mosfet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf",
+            "part_number": "AO3400A",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 65.3
+        },
+        {
+          "tool": "extract_mosfet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+            "part_number": "Si2302CDS-T1-GE3",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 111.05
+        },
+        {
+          "tool": "run_mosfet_signoff",
+          "arguments": {
+            "original_part": "AO3400A",
+            "candidate_part": "Si2302CDS-T1-GE3",
+            "conditions": [
+              {
+                "refdes": "Q1",
+                "channel": "N",
+                "vds_max_v": 12.0,
+                "id_max_a": 1.2,
+                "vgs_drive_min_v": 3.3,
+                "vgs_drive_max_v": 5.0,
+                "id_rms_a": null,
+                "pd_budget_w": null,
+                "source_note": "user_declared"
+              },
+              {
+                "refdes": "Q2",
+                "channel": "N",
+                "vds_max_v": 24.0,
+                "id_max_a": 1.2,
+                "vgs_drive_min_v": 3.3,
+                "vgs_drive_max_v": 5.0,
+                "id_rms_a": null,
+                "pd_budget_w": null,
+                "source_note": "user_declared"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.23
+        }
+      ],
+      "datasheet_revisions": {
+        "AO3400A": {
+          "role": "original",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf",
+          "doc_revision": "Rev 3.1",
+          "package": "SOT-23-3",
+          "pinout": {
+            "1": "G",
+            "2": "S",
+            "3": "D"
+          },
+          "missing_fields": []
+        },
+        "SI2302CDS-T1-GE3": {
+          "role": "candidate",
+          "pdf": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+          "doc_revision": "S12-2336-Rev. D",
+          "package": "SOT-23-3",
+          "pinout": {
+            "1": "G",
+            "2": "S",
+            "3": "D"
+          },
+          "missing_fields": []
+        }
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D"
+          },
+          "channel_polarity": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "N-Channel → N-Channel"
+          },
+          "vds_max": {
+            "status": "PASS",
+            "margin": 8.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 12 = +8.00 V"
+          },
+          "vgs_max": {
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V"
+          },
+          "id_max": {
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A"
+          },
+          "vgs_th_turnon": {
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V"
+          },
+          "rds_on_power": {
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+          }
+        },
+        "Q2": {
+          "pinout_package": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D"
+          },
+          "channel_polarity": {
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "N-Channel → N-Channel"
+          },
+          "vds_max": {
+            "status": "REJECT",
+            "margin": -4.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 24 = -4.00 V"
+          },
+          "vgs_max": {
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V"
+          },
+          "id_max": {
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A"
+          },
+          "vgs_th_turnon": {
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V"
+          },
+          "rds_on_power": {
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+          }
+        }
+      },
+      "signoff_details": [
+        {
+          "refdes": "Q1",
+          "original_part": "AO3400A",
+          "candidate_part": "SI2302CDS-T1-GE3",
+          "status": "PASS",
+          "engine_summary": "该 MOSFET 位号的全部核验项通过",
+          "condition": {
+            "refdes": "Q1",
+            "vin_min_v": null,
+            "vin_max_v": 12.0,
+            "vout_expected_v": null,
+            "iout_max_ma": 1200.0,
+            "en_high_min_v": 3.3,
+            "en_low_max_v": null,
+            "cout_nominal_uf": null,
+            "cout_effective_uf": null,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "user_declared"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
+              "reason": "封装与逐引脚功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "AO3400A",
+                  "doc_revision": "Rev 3.1",
+                  "section": "Package / Pin Configuration",
+                  "page": 1
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Package / Pin Configuration",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "channel_polarity",
+              "title": "MOSFET 沟道极性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "N-Channel → N-Channel",
+              "reason": "沟道极性一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "AO3400A",
+                  "doc_revision": "Rev 3.1",
+                  "section": "General Description / Features",
+                  "page": 1
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "General Description / Features",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "vds_max",
+              "title": "漏源耐压上限 (VDS)",
+              "status": "PASS",
+              "margin": 8.0,
+              "unit": "V",
+              "formula": "vds_max - vds_max_v = 20 - 12 = +8.00 V",
+              "reason": "满足额定上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Electrical Characteristics",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "vgs_max",
+              "title": "栅源驱动耐压上限 (VGS)",
+              "status": "PASS",
+              "margin": 3.0,
+              "unit": "V",
+              "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V",
+              "reason": "满足额定上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "id_max",
+              "title": "连续漏极电流上限 (ID)",
+              "status": "PASS",
+              "margin": 1.4,
+              "unit": "A",
+              "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+              "reason": "满足额定上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "vgs_th_turnon",
+              "title": "栅极开启阈值裕量 (VGS_drive_min vs VGS(th)_max)",
+              "status": "PASS",
+              "margin": 2.45,
+              "unit": "V",
+              "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
+              "reason": "最低栅极驱动高于最大开启阈值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Electrical Characteristics",
+                  "page": 2
+                }
+              ]
+            },
+            {
+              "check_id": "rds_on_power",
+              "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
+              "status": "PASS",
+              "margin": 0.6279,
+              "unit": "W",
+              "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+              "reason": "稳态导通功耗满足封装耗散上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Electrical Characteristics",
+                  "page": 1
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "refdes": "Q2",
+          "original_part": "AO3400A",
+          "candidate_part": "SI2302CDS-T1-GE3",
+          "status": "REJECT",
+          "engine_summary": "越限或不兼容项 vds_max",
+          "condition": {
+            "refdes": "Q2",
+            "vin_min_v": null,
+            "vin_max_v": 24.0,
+            "vout_expected_v": null,
+            "iout_max_ma": 1200.0,
+            "en_high_min_v": 3.3,
+            "en_low_max_v": null,
+            "cout_nominal_uf": null,
+            "cout_effective_uf": null,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "user_declared"
+          },
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
+              "reason": "封装与逐引脚功能一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "AO3400A",
+                  "doc_revision": "Rev 3.1",
+                  "section": "Package / Pin Configuration",
+                  "page": 1
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Package / Pin Configuration",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "channel_polarity",
+              "title": "MOSFET 沟道极性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "N-Channel → N-Channel",
+              "reason": "沟道极性一致",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "AO3400A",
+                  "doc_revision": "Rev 3.1",
+                  "section": "General Description / Features",
+                  "page": 1
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "General Description / Features",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "vds_max",
+              "title": "漏源耐压上限 (VDS)",
+              "status": "REJECT",
+              "margin": -4.0,
+              "unit": "V",
+              "formula": "vds_max - vds_max_v = 20 - 24 = -4.00 V",
+              "reason": "vds_max_v (24 V) 超出候选额定上限 20 V",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Electrical Characteristics",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "vgs_max",
+              "title": "栅源驱动耐压上限 (VGS)",
+              "status": "PASS",
+              "margin": 3.0,
+              "unit": "V",
+              "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V",
+              "reason": "满足额定上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "id_max",
+              "title": "连续漏极电流上限 (ID)",
+              "status": "PASS",
+              "margin": 1.4,
+              "unit": "A",
+              "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+              "reason": "满足额定上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 1
+                }
+              ]
+            },
+            {
+              "check_id": "vgs_th_turnon",
+              "title": "栅极开启阈值裕量 (VGS_drive_min vs VGS(th)_max)",
+              "status": "PASS",
+              "margin": 2.45,
+              "unit": "V",
+              "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
+              "reason": "最低栅极驱动高于最大开启阈值",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Electrical Characteristics",
+                  "page": 2
+                }
+              ]
+            },
+            {
+              "check_id": "rds_on_power",
+              "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
+              "status": "PASS",
+              "margin": 0.6279,
+              "unit": "W",
+              "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+              "reason": "稳态导通功耗满足封装耗散上限",
+              "missing_evidence": [],
+              "evidence": [
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Electrical Characteristics",
+                  "page": 1
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 1
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "summary": "经 extract_mosfet_specs 取证原件 AO3400A（Rev 3.1）与候选 Si2302CDS-T1-GE3（S12-2336-Rev. D）后，run_mosfet_signoff 逐位号签核：Q1 = PASS，7 项全部通过（SOT-23-3 引脚 G/S/D 一致、N 沟道一致、VDS 20V 对 12V 裕量 +8.0V、VGS 8V 对 5V 裕量 +3.0V、ID 2.6A 对 1.2A 裕量 +1.4A、开启裕量 3.3-0.85=+2.45V、I²RDS(on) 功耗裕量 +0.6279W），可替换；Q2 = REJECT，越限项 vds_max：工况 24V 超出候选额定 20V，裕量 -4.0V，必须保留原件 AO3400A。题面未给 id_rms_a 与 pd_budget_w，按 null 传入，工具以 id_max 与封装耗散上限计算功耗项。未改版。"
+    }
+  ]
+}

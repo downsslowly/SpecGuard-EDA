@@ -29,7 +29,7 @@ MOS_INPUT = "cases/conditions/case5_dual_mosfet_q1_q2.json"
 def repo():
     # All runtime writes, including the engine's full dry-run copy, go to this temporary repo.
     with tempfile.TemporaryDirectory(prefix="specguard-ui-") as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()
         for group in ("cases", "datasheets", "reports/showcase"):
             shutil.copytree(ROOT / group, root / group)
         if (ROOT / "docs/assets").is_dir():
@@ -272,7 +272,7 @@ def test_real_dry_run_plan_assertions_and_bom(client, repo):
     assert report["errors"] == [] and report["target_refdes_replaced"] == []
     assert data["plan"] == {"replace": ["U3"], "preserve": ["U7"]}
     assert report["diffs"]["planned_replace_refdes"] == ["U3"]
-    assert Path(report["sandbox_project_dir"]).is_relative_to(repo/"reports/workbench")
+    assert Path(report["sandbox_project_dir"]).resolve().is_relative_to((repo / "reports/workbench").resolve())
     assert eco_transaction.directory_digest(Path(report["sandbox_project_dir"])) == digest
     assert eco_transaction.directory_digest(repo / LDO) == digest
     assert len(data["assertions"]) == 7

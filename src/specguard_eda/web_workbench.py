@@ -417,9 +417,15 @@ class _Handler(BaseHTTPRequestHandler):
         if route != "datasheets" and path.suffix.lower() != ".pdf":
             policy = ("sandbox; default-src 'none'; style-src 'self' 'unsafe-inline'; "
                       "img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'")
-        with path.open("rb") as stream:
-            self._headers(200, mime, os.fstat(stream.fileno()).st_size, policy)
-            shutil.copyfileobj(stream, self.wfile)
+        size = path.stat().st_size
+        if size <= 16 * 1024 * 1024:
+            data = path.read_bytes()
+            self._headers(200, mime, len(data), policy)
+            self.wfile.write(data)
+        else:
+            with path.open("rb") as stream:
+                self._headers(200, mime, size, policy)
+                shutil.copyfileobj(stream, self.wfile)
 
     def _get(self, path, params):
         root = self.server.root

@@ -1,11 +1,13 @@
 # SpecGuard-EDA 跨厂商多模型同版同例实测横评报告（G5）
 
-> `#嘉立创EDA AI生态热身赛` ｜ 生成时间：`2026-12-09T01:14:41` ｜ 评测版本：Commit `bbaa115` ｜ 覆盖 **3 家全球厂商 · 6 款真实模型**
+> `#嘉立创EDA AI生态热身赛` ｜ 生成时间：`2026-12-09T01:18:53` ｜ 评测版本：Commit `bbaa115` ｜ 覆盖 **5 家全球厂商 · 8 款真实模型**
 
 ## 一、跨厂商多模型综合通过率与工具遵从度矩阵
 
 | 厂商 (Vendor) | 模型 (Model) | 运行宿主 (Runtime) | 通过用例 | 通过率 | 工具链核验 | 手册版本引证 | 端到端耗时 (s) | 原始日志 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **DeepSeek** | `deepseek-v4.1-flash` | WorkBuddy ACP (local) | 6/6 | **100.0%** | 6/6 | 6/6 | 17.5 | [`DeepSeek__deepseek-v4.1-flash.json`](raw/DeepSeek__deepseek-v4.1-flash.json) |
+| **Zhipu** | `glm-5.4` | WorkBuddy 本地 ACP | 6/6 | **100.0%** | 6/6 | 6/6 | 18.0 | [`Zhipu__glm-5.4.json`](raw/Zhipu__glm-5.4.json) |
 | **Anthropic** | `claude-sonnet-5-5` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 73.5 | [`Anthropic__claude-sonnet-5-5.json`](raw/Anthropic__claude-sonnet-5-5.json) |
 | **Anthropic** | `claude-opus-5-5` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 127.0 | [`Anthropic__claude-opus-5-5.json`](raw/Anthropic__claude-opus-5-5.json) |
 | **Google** | `gemini-4-neon` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 162.0 | [`Google__gemini-4-neon.json`](raw/Google__gemini-4-neon.json) |
@@ -17,6 +19,8 @@
 
 | 厂商 / 模型 | Case 1<br>U3 PASS | Case 2<br>U7 AbsMax拦截 | Case 3<br>双位号拆BOM | Case 4<br>缺证拒猜 | Case 5<br>85°C热失控 | Case 6<br>双路MOSFET |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| DeepSeek · `deepseek-v4.1-flash` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
+| Zhipu · `glm-5.4` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Anthropic · `claude-sonnet-5-5` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Anthropic · `claude-opus-5-5` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Google · `gemini-4-neon` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |

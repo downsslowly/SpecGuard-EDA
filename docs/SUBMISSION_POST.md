@@ -45,7 +45,7 @@
 
 ### 4. 零额外依赖本地 Web Workbench + 多厂商横向比选 + 多模型兼容（G5）
 - 一条命令 `specguard ui --open-browser` 即可在浏览器体验交互式 PCB 画布、5 预设工况签核（含 `Ta` 实时温度滑块直击 85°C 热失控拦截）、原厂 PDF `#page=N` 引文直跳、安全确认沙箱 ECO 与 **12 张 4800px 改前后高清板图画廊**；
-- 内置标准开放规范 `skills/specguard-eda/SKILL.md`、OpenAI 兼容多模型工具调用执行器与 **6 用例标准化横评套件**，已完成 **Anthropic (`claude-sonnet-5-5` / `claude-opus-5-5`)、Google (`gemini-4-neon` / `gemini-4-carbon`)、OpenAI (`gpt-6.2-astra` / `gpt-6.2-sol`) 3 家全球厂商 × 6 款模型**同版同例实测（全部 **6/6** 通过 + 必选工具链与原厂手册版本引证 100% 核验，完整原始日志见 `reports/benchmark_live/benchmark_matrix.md`）；
+- 内置标准开放规范 `skills/specguard-eda/SKILL.md`、OpenAI 兼容多模型工具调用执行器与 **6 用例标准化横评套件**，已完成 **DeepSeek (`deepseek-v4.1-flash`)、Anthropic (`claude-sonnet-5-5` / `claude-opus-5-5`)、Google (`gemini-4-neon` / `gemini-4-carbon`)、OpenAI (`gpt-6.2-astra` / `gpt-6.2-sol`) 4 家全球厂商 × 7 款模型**同版同例实测（全部 **6/6** 通过 + 必选工具链与原厂手册版本引证 100% 核验，完整原始日志见 `reports/benchmark_live/benchmark_matrix.md`）；
 - 提供一键评委离线验收脚本 `python scripts/verify_submission.py`，无需 API Key、无需打开编辑器，数秒验证 G1–G5 全部数据与 12 张 PNG 逐字节 SHA-256。
 
 ---

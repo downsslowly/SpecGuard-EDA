@@ -92,6 +92,7 @@ flowchart LR
 
 | 厂商 (Vendor) | 模型 (Model) | 运行宿主 | 通过率 | 工具链 / 手册版本核验 | 端到端耗时 | 原始日志 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **DeepSeek** | `deepseek-v4.1-flash` | WorkBuddy ACP (local) | **6/6 (100%)** | 6/6 · 6/6 | `17.5 s` | [`JSON`](reports/benchmark_live/raw/DeepSeek__deepseek-v4.1-flash.json) |
 | **Anthropic** | `claude-sonnet-5-5` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `73.5 s` | [`JSON`](reports/benchmark_live/raw/Anthropic__claude-sonnet-5-5.json) |
 | **Anthropic** | `claude-opus-5-5` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `127.0 s` | [`JSON`](reports/benchmark_live/raw/Anthropic__claude-opus-5-5.json) |
 | **Google** | `gemini-4-neon` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `162.0 s` | [`JSON`](reports/benchmark_live/raw/Google__gemini-4-neon.json) |
