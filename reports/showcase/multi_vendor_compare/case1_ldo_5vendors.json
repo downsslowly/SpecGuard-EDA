@@ -1,0 +1,2826 @@
+{
+  "category": "ldo",
+  "orig_part": "TPS7A2033PDBVR",
+  "orig_pdf": "datasheets/tps7a20.pdf",
+  "project_dir": "cases/Case1_Industrial_DualLDO_Board",
+  "board_name": "Board1",
+  "refdes": [
+    "U3",
+    "U7"
+  ],
+  "conditions": [
+    {
+      "refdes": "U3",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.25,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 220.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "cout_esr_mohm": null,
+      "ambient_temp_max_c": null,
+      "source_note": "board_rail_5v_usb_u3"
+    },
+    {
+      "refdes": "U7",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.8,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 220.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "cout_esr_mohm": null,
+      "ambient_temp_max_c": null,
+      "source_note": "board_rail_5v8_aux_u7"
+    }
+  ],
+  "ranking": [
+    {
+      "part_number": "TLV75533PDBVR",
+      "pdf_path": "datasheets\\tlv755p.pdf",
+      "lcsc": "C404027",
+      "manufacturer": "Texas Instruments",
+      "doc_revision": "SBVS320D",
+      "pass_count": 1,
+      "reject_count": 1,
+      "manual_review_count": 0,
+      "pass_margins": {
+        "vin_rec_max": 0.25
+      },
+      "pass_margin_summary": "vin_rec_max +0.25 V",
+      "per_refdes": {
+        "U3": {
+          "status": "PASS",
+          "key_margins": {
+            "vin_rec_max": 0.25
+          },
+          "missing_evidence": [],
+          "bottlenecks": [],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TLV75533PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes SN Level-1-260C-UNLIM -40 to 125 1FWF"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 4-1. Pin Functions, DBV",
+                  "quote": "NAME DQN DBV DYD DRV\nEN 3 3 3 4\nGND 2 2 2 3\nIN 4 1 1 6\nNC — 4 4 2, 5\nOUT 1 5 5 1"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.45 5.5 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.45 5.5 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 280.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "IOUT Output current 0 500 mA"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VDO Dropout voltage IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V 238 mV"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VHI EN pin high voltage (enabled) 1 V"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VLO EN pin low voltage (enabled) 0.3 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 4-1. Pin Functions, footnote (1)",
+                  "quote": "Make sure the nominal input and output capacitance is greater than 0.47µF. Throughout this document the nominal derating on these capacitors is 50%. Make sure the effective capacitance at the pin is greater than 0.47µF."
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "COUT Output capacitor 1 200 μF"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "Supply voltage, VIN −0.3 6.0 V"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            }
+          }
+        },
+        "U7": {
+          "status": "REJECT",
+          "key_margins": {
+            "vin_rec_max": -0.3
+          },
+          "missing_evidence": [],
+          "bottlenecks": [
+            "vin_rec_max"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TLV75533PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes SN Level-1-260C-UNLIM -40 to 125 1FWF"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 4-1. Pin Functions, DBV",
+                  "quote": "NAME DQN DBV DYD DRV\nEN 3 3 3 4\nGND 2 2 2 3\nIN 4 1 1 6\nNC — 4 4 2, 5\nOUT 1 5 5 1"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "REJECT",
+              "margin": -0.3,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+              "reason": "vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.45 5.5 V"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "Supply voltage, VIN −0.3 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.05,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.45 5.5 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 280.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "IOUT Output current 0 500 mA"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.962,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VDO Dropout voltage IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V 238 mV"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VHI EN pin high voltage (enabled) 1 V"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VLO EN pin low voltage (enabled) 0.3 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 4-1. Pin Functions, footnote (1)",
+                  "quote": "Make sure the nominal input and output capacitance is greater than 0.47µF. Throughout this document the nominal derating on these capacitors is 50%. Make sure the effective capacitance at the pin is greater than 0.47µF."
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "COUT Output capacitor 1 200 μF"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "Supply voltage, VIN −0.3 6.0 V"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            }
+          }
+        }
+      },
+      "rank": 1
+    },
+    {
+      "part_number": "AP2112K-3.3TRG1",
+      "pdf_path": "datasheets\\ap2112.pdf",
+      "lcsc": null,
+      "manufacturer": "Diodes Incorporated",
+      "doc_revision": "DS39724 Rev. 2 - 2",
+      "pass_count": 0,
+      "reject_count": 0,
+      "manual_review_count": 2,
+      "pass_margins": {},
+      "pass_margin_summary": "—",
+      "per_refdes": {
+        "U3": {
+          "status": "MANUAL_REVIEW",
+          "key_margins": {
+            "vin_rec_max": 0.75
+          },
+          "missing_evidence": [
+            "candidate.cout_min_uf",
+            "candidate.tj_max",
+            "candidate.tj_min"
+          ],
+          "bottlenecks": [
+            "cout_stability",
+            "datasheet_evidence"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT25；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Ordering Information",
+                  "page": 12,
+                  "table_or_clause": "Package / AP2112K-3.3TRG1",
+                  "quote": "K : SOT25"
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Pin Assignments",
+                  "page": 1,
+                  "table_or_clause": "SOT25, (Top View)",
+                  "quote": "VIN 1 5 VOUT\nGND 2\nEN 3 4 NC"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Ordering Information",
+                  "page": 12,
+                  "table_or_clause": "Package / Temperature Range / Condition / Part Number / Marking ID / Packing, SOT25",
+                  "quote": "3.3V AP2112K-3.3TRG1"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.75,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 6 - 5.25 = +0.75 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Recommended Operating Conditions",
+                  "page": 3,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "VIN Supply Voltage 2.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 2.0,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 2.5 = +2.00 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Recommended Operating Conditions",
+                  "page": 3,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "VIN Supply Voltage 2.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 380.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 600 - 220 = +380.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Description",
+                  "page": 1,
+                  "table_or_clause": "continuous load current",
+                  "quote": "delivers a guaranteed 600mA (min.) continuous load current."
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.8,
+              "unit": "V",
+              "formula": "IOUT = 600mA；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.4 = +0.80 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Electrical Characteristics (Cont.)",
+                  "page": 8,
+                  "table_or_clause": "AP2112-3.3, VDROP Dropout Voltage, MIN / TYP / MAX / UNIT",
+                  "quote": "IOUT = 600mA — 250 400"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1.5 = +0.30 V；VIL_max - EN_low_max = 0.4 - 0.15 = +0.25 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Electrical Characteristics (Cont.)",
+                  "page": 8,
+                  "table_or_clause": "AP2112-3.3, VIH VEN High Voltage, MIN / TYP / MAX / UNIT",
+                  "quote": "VIH VEN High Voltage Enable logic high, regulator on 1.5 — 6.0"
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Electrical Characteristics (Cont.)",
+                  "page": 8,
+                  "table_or_clause": "AP2112-3.3, VIL VEN Low Voltage, MIN / TYP / MAX / UNIT",
+                  "quote": "V\nVIL VEN Low Voltage Enable logic low, regulator off 0 — 0.4"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "uF",
+              "formula": "",
+              "reason": "缺少 AP2112K-3.3TRG1 的 cout_min_uf",
+              "evidence": [],
+              "missing_evidence": [
+                "candidate.cout_min_uf"
+              ]
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "缺少 AP2112K-3.3TRG1 的 tj_min。缺少 AP2112K-3.3TRG1 的 tj_max",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Absolute Maximum Ratings (Note 5)",
+                  "page": 3,
+                  "table_or_clause": "Power Supply Voltage",
+                  "quote": "VCC Power Supply Voltage 6.5 V"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.tj_min",
+                "candidate.tj_max"
+              ]
+            }
+          }
+        },
+        "U7": {
+          "status": "MANUAL_REVIEW",
+          "key_margins": {
+            "vin_rec_max": 0.2
+          },
+          "missing_evidence": [
+            "candidate.cout_min_uf",
+            "candidate.tj_max",
+            "candidate.tj_min"
+          ],
+          "bottlenecks": [
+            "cout_stability",
+            "datasheet_evidence"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT25；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Ordering Information",
+                  "page": 12,
+                  "table_or_clause": "Package / AP2112K-3.3TRG1",
+                  "quote": "K : SOT25"
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Pin Assignments",
+                  "page": 1,
+                  "table_or_clause": "SOT25, (Top View)",
+                  "quote": "VIN 1 5 VOUT\nGND 2\nEN 3 4 NC"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Ordering Information",
+                  "page": 12,
+                  "table_or_clause": "Package / Temperature Range / Condition / Part Number / Marking ID / Packing, SOT25",
+                  "quote": "3.3V AP2112K-3.3TRG1"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.2,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 6 - 5.8 = +0.20 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Recommended Operating Conditions",
+                  "page": 3,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "VIN Supply Voltage 2.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 2.0,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 2.5 = +2.00 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Recommended Operating Conditions",
+                  "page": 3,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "VIN Supply Voltage 2.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 380.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 600 - 220 = +380.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Description",
+                  "page": 1,
+                  "table_or_clause": "continuous load current",
+                  "quote": "delivers a guaranteed 600mA (min.) continuous load current."
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 0.8,
+              "unit": "V",
+              "formula": "IOUT = 600mA；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.4 = +0.80 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Electrical Characteristics (Cont.)",
+                  "page": 8,
+                  "table_or_clause": "AP2112-3.3, VDROP Dropout Voltage, MIN / TYP / MAX / UNIT",
+                  "quote": "IOUT = 600mA — 250 400"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1.5 = +0.30 V；VIL_max - EN_low_max = 0.4 - 0.15 = +0.25 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Electrical Characteristics (Cont.)",
+                  "page": 8,
+                  "table_or_clause": "AP2112-3.3, VIH VEN High Voltage, MIN / TYP / MAX / UNIT",
+                  "quote": "VIH VEN High Voltage Enable logic high, regulator on 1.5 — 6.0"
+                },
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Electrical Characteristics (Cont.)",
+                  "page": 8,
+                  "table_or_clause": "AP2112-3.3, VIL VEN Low Voltage, MIN / TYP / MAX / UNIT",
+                  "quote": "V\nVIL VEN Low Voltage Enable logic low, regulator off 0 — 0.4"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "uF",
+              "formula": "",
+              "reason": "缺少 AP2112K-3.3TRG1 的 cout_min_uf",
+              "evidence": [],
+              "missing_evidence": [
+                "candidate.cout_min_uf"
+              ]
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "缺少 AP2112K-3.3TRG1 的 tj_min。缺少 AP2112K-3.3TRG1 的 tj_max",
+              "evidence": [
+                {
+                  "part_number": "AP2112K-3.3TRG1",
+                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "doc_revision": "DS39724 Rev. 2 - 2",
+                  "section": "Absolute Maximum Ratings (Note 5)",
+                  "page": 3,
+                  "table_or_clause": "Power Supply Voltage",
+                  "quote": "VCC Power Supply Voltage 6.5 V"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.tj_min",
+                "candidate.tj_max"
+              ]
+            }
+          }
+        }
+      },
+      "rank": 2
+    },
+    {
+      "part_number": "ME6211C33M5G-N",
+      "pdf_path": "datasheets\\me6211.pdf",
+      "lcsc": "C82942",
+      "manufacturer": "Microne",
+      "doc_revision": "V14",
+      "pass_count": 0,
+      "reject_count": 0,
+      "manual_review_count": 2,
+      "pass_margins": {},
+      "pass_margin_summary": "—",
+      "per_refdes": {
+        "U3": {
+          "status": "MANUAL_REVIEW",
+          "key_margins": {
+            "vin_rec_max": 0.75
+          },
+          "missing_evidence": [
+            "candidate.cout_min_uf",
+            "candidate.dropout_v.guaranteed_max",
+            "candidate.dropout_v.test_current",
+            "candidate.dropout_v.test_temperature",
+            "candidate.iout_max",
+            "candidate.tj_max",
+            "candidate.tj_min"
+          ],
+          "bottlenecks": [
+            "iout_max",
+            "dropout",
+            "cout_stability",
+            "datasheet_evidence"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT23-5；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Selection Guide",
+                  "page": 3,
+                  "table_or_clause": "product series / product function / Output voltage / Package, Product Category -N, SOT23-5",
+                  "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Pin Assignment",
+                  "page": 4,
+                  "table_or_clause": "ME6211CXXG/ ME6211HXXG, SOT23-5/SOT353",
+                  "quote": "1 3 VIN Power Input\n2 2 VSS Ground\n3 1 CE ON / OFF Control\n4 5,6 NC No Connect\n5 4 VOUT Output"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Selection Guide",
+                  "page": 3,
+                  "table_or_clause": "product series / product function / Output voltage / Package, Product Category -N, SOT23-5",
+                  "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.75,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 6 - 5.25 = +0.75 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Features",
+                  "page": 1,
+                  "table_or_clause": "Operating Voltage Range",
+                  "quote": "Operating Voltage Range: 2V～6.0V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 2.5,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 2 = +2.50 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Features",
+                  "page": 1,
+                  "table_or_clause": "Operating Voltage Range",
+                  "quote": "Operating Voltage Range: 2V～6.0V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "mA",
+              "formula": "",
+              "reason": "iout_max 的引文未来自对应额定值表（Electrical Characteristics）",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 8,
+                  "table_or_clause": "ME6211C33, Maximum Output Current IOUTMAX, MIN / TYP / MAX / UNIT",
+                  "quote": "Maximum Output Current IOUTMAX VIN= VOUT+1V 500 mA"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.iout_max"
+              ]
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "V",
+              "formula": "IOUT =200mA, Ta=25OC；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V",
+              "reason": "手册仅给出典型压差，缺少保证最大值。手册测试电流 200 mA 低于板上 220 mA。缺少 ME6211C33M5G-N 的 tj_min。缺少 ME6211C33M5G-N 的 tj_max。压差温度条件未覆盖推荐结温范围，需补充板上结温证据",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 8,
+                  "table_or_clause": "ME6211C33, Dropout Voltage (Note 1) VDIF2, MIN / TYP / MAX / UNIT",
+                  "quote": "(Note 1) VDIF2 IOUT =200mA 260 mV"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.dropout_v.guaranteed_max",
+                "candidate.dropout_v.test_current",
+                "candidate.tj_min",
+                "candidate.tj_max",
+                "candidate.dropout_v.test_temperature"
+              ]
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.35,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.5 - 0.15 = +0.35 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 8,
+                  "table_or_clause": "ME6211C33, CE “High” Voltage VCEH, MIN / TYP / MAX / UNIT",
+                  "quote": "CE “High” Voltage VCEH Start up 1.0 V"
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 9,
+                  "table_or_clause": "ME6211C33, CE “Low” Voltage VCEL, MIN / TYP / MAX / UNIT",
+                  "quote": "CE “Low” Voltage VCEL Shut down 0.5 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "uF",
+              "formula": "",
+              "reason": "缺少 ME6211C33M5G-N 的 cout_min_uf",
+              "evidence": [],
+              "missing_evidence": [
+                "candidate.cout_min_uf"
+              ]
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "缺少 ME6211C33M5G-N 的 tj_min。缺少 ME6211C33M5G-N 的 tj_max",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 5,
+                  "table_or_clause": "Input Voltage",
+                  "quote": "Input Voltage VIN 6.5 V"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.tj_min",
+                "candidate.tj_max"
+              ]
+            }
+          }
+        },
+        "U7": {
+          "status": "MANUAL_REVIEW",
+          "key_margins": {
+            "vin_rec_max": 0.2
+          },
+          "missing_evidence": [
+            "candidate.cout_min_uf",
+            "candidate.dropout_v.guaranteed_max",
+            "candidate.dropout_v.test_current",
+            "candidate.dropout_v.test_temperature",
+            "candidate.iout_max",
+            "candidate.tj_max",
+            "candidate.tj_min"
+          ],
+          "bottlenecks": [
+            "iout_max",
+            "dropout",
+            "cout_stability",
+            "datasheet_evidence"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT23-5；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Selection Guide",
+                  "page": 3,
+                  "table_or_clause": "product series / product function / Output voltage / Package, Product Category -N, SOT23-5",
+                  "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Pin Assignment",
+                  "page": 4,
+                  "table_or_clause": "ME6211CXXG/ ME6211HXXG, SOT23-5/SOT353",
+                  "quote": "1 3 VIN Power Input\n2 2 VSS Ground\n3 1 CE ON / OFF Control\n4 5,6 NC No Connect\n5 4 VOUT Output"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Selection Guide",
+                  "page": 3,
+                  "table_or_clause": "product series / product function / Output voltage / Package, Product Category -N, SOT23-5",
+                  "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.2,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 6 - 5.8 = +0.20 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Features",
+                  "page": 1,
+                  "table_or_clause": "Operating Voltage Range",
+                  "quote": "Operating Voltage Range: 2V～6.0V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 2.5,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 2 = +2.50 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Features",
+                  "page": 1,
+                  "table_or_clause": "Operating Voltage Range",
+                  "quote": "Operating Voltage Range: 2V～6.0V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "mA",
+              "formula": "",
+              "reason": "iout_max 的引文未来自对应额定值表（Electrical Characteristics）",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 8,
+                  "table_or_clause": "ME6211C33, Maximum Output Current IOUTMAX, MIN / TYP / MAX / UNIT",
+                  "quote": "Maximum Output Current IOUTMAX VIN= VOUT+1V 500 mA"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.iout_max"
+              ]
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "V",
+              "formula": "IOUT =200mA, Ta=25OC；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V",
+              "reason": "手册仅给出典型压差，缺少保证最大值。手册测试电流 200 mA 低于板上 220 mA。缺少 ME6211C33M5G-N 的 tj_min。缺少 ME6211C33M5G-N 的 tj_max。压差温度条件未覆盖推荐结温范围，需补充板上结温证据",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 8,
+                  "table_or_clause": "ME6211C33, Dropout Voltage (Note 1) VDIF2, MIN / TYP / MAX / UNIT",
+                  "quote": "(Note 1) VDIF2 IOUT =200mA 260 mV"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.dropout_v.guaranteed_max",
+                "candidate.dropout_v.test_current",
+                "candidate.tj_min",
+                "candidate.tj_max",
+                "candidate.dropout_v.test_temperature"
+              ]
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.35,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.5 - 0.15 = +0.35 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 8,
+                  "table_or_clause": "ME6211C33, CE “High” Voltage VCEH, MIN / TYP / MAX / UNIT",
+                  "quote": "CE “High” Voltage VCEH Start up 1.0 V"
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Electrical Characteristics",
+                  "page": 9,
+                  "table_or_clause": "ME6211C33, CE “Low” Voltage VCEL, MIN / TYP / MAX / UNIT",
+                  "quote": "CE “Low” Voltage VCEL Shut down 0.5 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "uF",
+              "formula": "",
+              "reason": "缺少 ME6211C33M5G-N 的 cout_min_uf",
+              "evidence": [],
+              "missing_evidence": [
+                "candidate.cout_min_uf"
+              ]
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "缺少 ME6211C33M5G-N 的 tj_min。缺少 ME6211C33M5G-N 的 tj_max",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Absolute Maximum Ratings",
+                  "page": 5,
+                  "table_or_clause": "Input Voltage",
+                  "quote": "Input Voltage VIN 6.5 V"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.tj_min",
+                "candidate.tj_max"
+              ]
+            }
+          }
+        }
+      },
+      "rank": 3
+    },
+    {
+      "part_number": "RT9193-33GB",
+      "pdf_path": "datasheets\\rt9193.pdf",
+      "lcsc": null,
+      "manufacturer": "Richtek",
+      "doc_revision": "DS9193-18",
+      "pass_count": 0,
+      "reject_count": 2,
+      "manual_review_count": 0,
+      "pass_margins": {},
+      "pass_margin_summary": "—",
+      "per_refdes": {
+        "U3": {
+          "status": "REJECT",
+          "key_margins": {
+            "vin_rec_max": 0.25
+          },
+          "missing_evidence": [
+            "candidate.cout_min_uf",
+            "candidate.dropout_v.test_temperature"
+          ],
+          "bottlenecks": [
+            "pinout_package",
+            "dropout",
+            "cout_stability"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "REJECT",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → BP；pin 5: OUT → OUT",
+              "reason": "引脚 4 功能不兼容（NC → BP）",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Ordering Information",
+                  "page": 1,
+                  "table_or_clause": "Package Type / G : Green (Halogen Free and Pb Free)",
+                  "quote": "B : SOT-23-5"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Pin Configuration",
+                  "page": 2,
+                  "table_or_clause": "SC-70-5/SOT-23-5/TSOT-23-5, (TOP VIEW), pin 1 orientation mark",
+                  "quote": "VOUT BP\n5 4\n2 3\nVIN GND EN"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Ordering Information",
+                  "page": 1,
+                  "table_or_clause": "Output Voltage / 33",
+                  "quote": "Output Voltage 15 : 1.5V 16 : 1.6V : 49 : 4.9V 50 : 5.0V 1H : 1.85V 2H : 2.85V 4G : 4.75V (1.5V to 5V with 0.1V step is available)"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Supply Input Voltage",
+                  "quote": "Supply Input Voltage ---------------------------------------------------------------------------------------------------- 2.5V to 5.5V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 2.0,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 2.5 = +2.00 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Supply Input Voltage",
+                  "quote": "Supply Input Voltage ---------------------------------------------------------------------------------------------------- 2.5V to 5.5V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 80.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 300 - 220 = +80.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "300mA, Ultra-Low Noise, Ultra-Fast CMOS LDO Regulator",
+                  "page": 1,
+                  "table_or_clause": "LDO Regulator",
+                  "quote": "300mA, Ultra-Low Noise, Ultra-Fast CMOS LDO Regulator"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "V",
+              "formula": "IOUT = 300mA, VOUT > 2.8V, TA = 25°C；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V",
+              "reason": "压差温度条件未覆盖推荐结温范围，需补充板上结温证据",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Electrical Characteristics",
+                  "page": 3,
+                  "table_or_clause": "RT9193, Dropout Voltage (Note 5) VDROP, MIN / TYP / MAX / UNIT",
+                  "quote": "Dropout Voltage (Note 5) VDROP mV\nIOUT = 300mA, VOUT > 2.8V -- 220 300"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Junction Temperature Range",
+                  "quote": "Junction Temperature Range ------------------------------------------------------------------------------------------ −40°C to 125°C"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.dropout_v.test_temperature"
+              ]
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1.2 = +0.60 V；VIL_max - EN_low_max = 0.4 - 0.15 = +0.25 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Electrical Characteristics",
+                  "page": 4,
+                  "table_or_clause": "RT9193, EN Threshold Voltage Logic-High VIH, MIN / TYP / MAX / UNIT",
+                  "quote": "V\nVoltage Logic-High VIH VIN = 3V to 5.5V, Start-Up 1.2 -- --"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Electrical Characteristics",
+                  "page": 4,
+                  "table_or_clause": "RT9193, EN Threshold Voltage Logic-Low VIL, MIN / TYP / MAX / UNIT",
+                  "quote": "EN Threshold Logic-Low VIL VIN = 3V to 5.5V, Shutdown -- -- 0.4"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "MANUAL_REVIEW",
+              "margin": 1.2,
+              "unit": "uF",
+              "formula": "COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "缺少 RT9193-33GB 的 cout_min_uf",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Features",
+                  "page": 1,
+                  "table_or_clause": "Output Capacitor",
+                  "quote": "Only 1μF Output Capacitor Required for Stability"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.cout_min_uf"
+              ]
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Absolute Maximum Ratings (Note 1)",
+                  "page": 3,
+                  "table_or_clause": "Supply Input Voltage",
+                  "quote": "Supply Input Voltage ---------------------------------------------------------------------------------------------------- 6V"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Junction Temperature Range",
+                  "quote": "Junction Temperature Range ------------------------------------------------------------------------------------------ −40°C to 125°C"
+                }
+              ],
+              "missing_evidence": []
+            }
+          }
+        },
+        "U7": {
+          "status": "REJECT",
+          "key_margins": {
+            "vin_rec_max": -0.3
+          },
+          "missing_evidence": [
+            "candidate.cout_min_uf",
+            "candidate.dropout_v.test_temperature"
+          ],
+          "bottlenecks": [
+            "pinout_package",
+            "vin_rec_max",
+            "dropout",
+            "cout_stability"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "REJECT",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → BP；pin 5: OUT → OUT",
+              "reason": "引脚 4 功能不兼容（NC → BP）",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Ordering Information",
+                  "page": 1,
+                  "table_or_clause": "Package Type / G : Green (Halogen Free and Pb Free)",
+                  "quote": "B : SOT-23-5"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Pin Configuration",
+                  "page": 2,
+                  "table_or_clause": "SC-70-5/SOT-23-5/TSOT-23-5, (TOP VIEW), pin 1 orientation mark",
+                  "quote": "VOUT BP\n5 4\n2 3\nVIN GND EN"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Ordering Information",
+                  "page": 1,
+                  "table_or_clause": "Output Voltage / 33",
+                  "quote": "Output Voltage 15 : 1.5V 16 : 1.6V : 49 : 4.9V 50 : 5.0V 1H : 1.85V 2H : 2.85V 4G : 4.75V (1.5V to 5V with 0.1V step is available)"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "REJECT",
+              "margin": -0.3,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+              "reason": "vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Supply Input Voltage",
+                  "quote": "Supply Input Voltage ---------------------------------------------------------------------------------------------------- 2.5V to 5.5V"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Absolute Maximum Ratings (Note 1)",
+                  "page": 3,
+                  "table_or_clause": "Supply Input Voltage",
+                  "quote": "Supply Input Voltage ---------------------------------------------------------------------------------------------------- 6V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 2.0,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 2.5 = +2.00 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Supply Input Voltage",
+                  "quote": "Supply Input Voltage ---------------------------------------------------------------------------------------------------- 2.5V to 5.5V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 80.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 300 - 220 = +80.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "300mA, Ultra-Low Noise, Ultra-Fast CMOS LDO Regulator",
+                  "page": 1,
+                  "table_or_clause": "LDO Regulator",
+                  "quote": "300mA, Ultra-Low Noise, Ultra-Fast CMOS LDO Regulator"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "V",
+              "formula": "IOUT = 300mA, VOUT > 2.8V, TA = 25°C；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V",
+              "reason": "压差温度条件未覆盖推荐结温范围，需补充板上结温证据",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Electrical Characteristics",
+                  "page": 3,
+                  "table_or_clause": "RT9193, Dropout Voltage (Note 5) VDROP, MIN / TYP / MAX / UNIT",
+                  "quote": "Dropout Voltage (Note 5) VDROP mV\nIOUT = 300mA, VOUT > 2.8V -- 220 300"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Junction Temperature Range",
+                  "quote": "Junction Temperature Range ------------------------------------------------------------------------------------------ −40°C to 125°C"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.dropout_v.test_temperature"
+              ]
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.25,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1.2 = +0.60 V；VIL_max - EN_low_max = 0.4 - 0.15 = +0.25 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Electrical Characteristics",
+                  "page": 4,
+                  "table_or_clause": "RT9193, EN Threshold Voltage Logic-High VIH, MIN / TYP / MAX / UNIT",
+                  "quote": "V\nVoltage Logic-High VIH VIN = 3V to 5.5V, Start-Up 1.2 -- --"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Electrical Characteristics",
+                  "page": 4,
+                  "table_or_clause": "RT9193, EN Threshold Voltage Logic-Low VIL, MIN / TYP / MAX / UNIT",
+                  "quote": "EN Threshold Logic-Low VIL VIN = 3V to 5.5V, Shutdown -- -- 0.4"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "MANUAL_REVIEW",
+              "margin": 1.2,
+              "unit": "uF",
+              "formula": "COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "缺少 RT9193-33GB 的 cout_min_uf",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Features",
+                  "page": 1,
+                  "table_or_clause": "Output Capacitor",
+                  "quote": "Only 1μF Output Capacitor Required for Stability"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.cout_min_uf"
+              ]
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "evidence": [
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Absolute Maximum Ratings (Note 1)",
+                  "page": 3,
+                  "table_or_clause": "Supply Input Voltage",
+                  "quote": "Supply Input Voltage ---------------------------------------------------------------------------------------------------- 6V"
+                },
+                {
+                  "part_number": "RT9193-33GB",
+                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "doc_revision": "DS9193-18",
+                  "section": "Recommended Operating Conditions (Note 4)",
+                  "page": 3,
+                  "table_or_clause": "Junction Temperature Range",
+                  "quote": "Junction Temperature Range ------------------------------------------------------------------------------------------ −40°C to 125°C"
+                }
+              ],
+              "missing_evidence": []
+            }
+          }
+        }
+      },
+      "rank": 4
+    },
+    {
+      "part_number": "TPS7A0233PDBVR",
+      "pdf_path": "datasheets\\tps7a02.pdf",
+      "lcsc": null,
+      "manufacturer": "Texas Instruments",
+      "doc_revision": "SBVS277C",
+      "pass_count": 0,
+      "reject_count": 2,
+      "manual_review_count": 0,
+      "pass_margins": {},
+      "pass_margin_summary": "—",
+      "per_refdes": {
+        "U3": {
+          "status": "REJECT",
+          "key_margins": {
+            "vin_rec_max": 0.75
+          },
+          "missing_evidence": [
+            "candidate.dropout_v.test_current"
+          ],
+          "bottlenecks": [
+            "iout_max",
+            "dropout"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 32,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A0233PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 21FF"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "5 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 5-1. Pin Functions: DQN, DBV, DBV",
+                  "quote": "NAME DQN DBV\nEN 3 3\nGND 2 2\nIN 4 1\nNC — 4\nOUT 1 5"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "9.1.1 Device Nomenclature",
+                  "page": 29,
+                  "table_or_clause": "Table 9-1. Device Nomenclature(1) (2)",
+                  "quote": "XX(X) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8 V; 125 = 1.25 V)."
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.75,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 6 - 5.25 = +0.75 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.0,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.5 = +3.00 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "REJECT",
+              "margin": -20.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 200 - 220 = -20.00 mA",
+              "reason": "iout_max_ma 超出推荐工作上限",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "IOUT Output current 0 200 mA"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "V",
+              "formula": "TJ = –40°C to +125°C 3.3 V ≤ VOUT ≤ 5.0 V, Dropout is measured by ramping VIN down until VOUT = VOUT (nom) x 95%, with IOUT = 200 mA.；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V",
+              "reason": "手册测试电流 200 mA 低于板上 220 mA",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.5 Electrical Characteristics",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT, P.7 (4)",
+                  "quote": "VDO Dropout voltage(4) TJ = –40°C to +125°C 3.3 V ≤ VOUT ≤ 5.0 V 310 mV"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Operating junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.dropout_v.test_current"
+              ]
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1.1 = +0.70 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.5 Electrical Characteristics (continued)",
+                  "page": 7,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VEN(HI) EN pin logic high voltage 1.1 V"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.5 Electrical Characteristics (continued)",
+                  "page": 7,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VEN(LOW) EN pin logic low voltage 0.3 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.9,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.5 = +0.90 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "footnote (1)",
+                  "quote": "Effective output capacitance of 0.5 µF minimum required for stability."
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "COUT Output capacitor(1) (2) 1 1 22 µF"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.1 Absolute Maximum Ratings",
+                  "page": 4,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "Voltage VIN –0.3 6.5 V"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Operating junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            }
+          }
+        },
+        "U7": {
+          "status": "REJECT",
+          "key_margins": {
+            "vin_rec_max": 0.2
+          },
+          "missing_evidence": [
+            "candidate.dropout_v.test_current"
+          ],
+          "bottlenecks": [
+            "iout_max",
+            "dropout"
+          ],
+          "checks": {
+            "pinout_package": {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 45,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A2033PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 2AZF"
+                },
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 4,
+                  "table_or_clause": "Pin Functions: X2SON, SOT-23, SOT-23",
+                  "quote": "NAME X2SON SOT-23\nIN 4 1\nOUT 1 5\nEN 3 3\nGND 2 2\nN/C — 4"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 32,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TPS7A0233PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes NIPDAU | SN Level-1-260C-UNLIM -40 to 125 21FF"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "5 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 5-1. Pin Functions: DQN, DBV, DBV",
+                  "quote": "NAME DQN DBV\nEN 3 3\nGND 2 2\nIN 4 1\nNC — 4\nOUT 1 5"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vout_nom": {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "TPS7A2033PDBVR",
+                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "doc_revision": "SBVS338H",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 33,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "9.1.1 Device Nomenclature",
+                  "page": 29,
+                  "table_or_clause": "Table 9-1. Device Nomenclature(1) (2)",
+                  "quote": "XX(X) is the nominal output voltage. For output voltages with a resolution of 100 mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8 V; 125 = 1.25 V)."
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_max": {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.2,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 6 - 5.8 = +0.20 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "vin_rec_min": {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.0,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.5 - 1.5 = +3.00 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.5 6.0 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "iout_max": {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "REJECT",
+              "margin": -20.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 200 - 220 = -20.00 mA",
+              "reason": "iout_max_ma 超出推荐工作上限",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "IOUT Output current 0 200 mA"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "dropout": {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "MANUAL_REVIEW",
+              "margin": null,
+              "unit": "V",
+              "formula": "TJ = –40°C to +125°C 3.3 V ≤ VOUT ≤ 5.0 V, Dropout is measured by ramping VIN down until VOUT = VOUT (nom) x 95%, with IOUT = 200 mA.；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V",
+              "reason": "手册测试电流 200 mA 低于板上 220 mA",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.5 Electrical Characteristics",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT, P.7 (4)",
+                  "quote": "VDO Dropout voltage(4) TJ = –40°C to +125°C 3.3 V ≤ VOUT ≤ 5.0 V 310 mV"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Operating junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": [
+                "candidate.dropout_v.test_current"
+              ]
+            },
+            "en_threshold": {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1.1 = +0.70 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.5 Electrical Characteristics (continued)",
+                  "page": 7,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VEN(HI) EN pin logic high voltage 1.1 V"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.5 Electrical Characteristics (continued)",
+                  "page": 7,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VEN(LOW) EN pin logic low voltage 0.3 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "cout_stability": {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.9,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.5 = +0.90 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "footnote (1)",
+                  "quote": "Effective output capacitance of 0.5 µF minimum required for stability."
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "COUT Output capacitor(1) (2) 1 1 22 µF"
+                }
+              ],
+              "missing_evidence": []
+            },
+            "datasheet_evidence": {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "evidence": [
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.1 Absolute Maximum Ratings",
+                  "page": 4,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "Voltage VIN –0.3 6.5 V"
+                },
+                {
+                  "part_number": "TPS7A0233PDBVR",
+                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "doc_revision": "SBVS277C",
+                  "section": "6.3 Recommended Operating Conditions",
+                  "page": 5,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Operating junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            }
+          }
+        }
+      },
+      "rank": 5
+    }
+  ],
+  "ranking_rule": "先按通过数降序、拒绝数升序、待复核数升序，再依次比较 vin_rec_max（V）、thermal_tj（°C）。每项取通过位号中有该项数据的最小裕量，裕量大的优先，缺测项排后。同分按料号字母序。",
+  "per_refdes_recommendations": {
+    "U3": {
+      "action": "REPLACE",
+      "part_number": "TLV75533PDBVR",
+      "missing_evidence": [],
+      "reason": "签核通过。关键裕量为 vin_rec_max +0.25 V。"
+    },
+    "U7": {
+      "action": "VERIFY_MISSING_EVIDENCE",
+      "part_number": "AP2112K-3.3TRG1",
+      "missing_evidence": [
+        "candidate.cout_min_uf",
+        "candidate.tj_max",
+        "candidate.tj_min"
+      ],
+      "reason": "保留原件，优先补齐 3 项证据后复核。"
+    }
+  },
+  "board_strategy": "SELECTIVE_BOM_SPLIT",
+  "bom_plan": {
+    "TLV75533PDBVR": [
+      "U3"
+    ],
+    "TPS7A2033PDBVR": [
+      "U7"
+    ]
+  },
+  "strategy_summary": "按位号拆分 BOM。U3 替换为 TLV75533PDBVR。U7 保留原件 TPS7A2033PDBVR。按缺证清单复核 U7 的 AP2112K-3.3TRG1。"
+}

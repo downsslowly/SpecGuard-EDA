@@ -39,9 +39,10 @@ flowchart LR
    - 永不原地改用户原始 `.eprj3` 目录；写盘前强制要求用户显式确认（CLI 交互确认 / `--yes`，Agent 须 `user_confirmed=true`，Web UI 须严格布尔 `confirmed=true`）；
    - ECO 前预检原理图与 PCB 脏差异及厂商溯源一致性；支持 **Tier 1 原生 `replace` + Tier 2 几何自适应引脚重连（含跨图元 `noConnect` 保留）与 PCB 坐标精准复位**；
    - 关闭会话落盘后对全部 `.esch2` 与 `.epcb2` 执行原生 `lceda-pro format validate`，并在**全新客户端会话真实重开**核验四项硬断言（目标 BOM 拆分与料号/立创编号核对、100% `pad→net`、非目标布局布线零旁改、SCH Error/Warn + PCB `totalCount`/`state`/`failedItems` + 飞线全 0），输出标准化 **ECO 变更单（Markdown + HTML）**。
-5. **零额外依赖交互式 Web Workbench + 标准 Skill + 多模型横评套件（`web_workbench.py` + `agent_runner.py` + `benchmark_models.py`）**：
-   - 执行 `specguard ui --open-browser` 即可在本地启动零依赖浏览器控制台（交互式 PCB 画布透视、实时工况滑块签核与 PDF 引用页直跳、安全确认 ECO 沙箱、改前后板图并排对比画廊）；
-   - 开放标准 OpenAI Tool-Calling 接口兼容多家全球主流大模型厂商，提供同版本同用例自动化横评并留存完整原始日志。
+5. **零额外依赖交互式 Web Workbench + 多厂商一键横向比选 + 标准 Skill + 多模型横评套件（`web_workbench.py` + `compare_engine.py` + `agent_runner.py` + `benchmark_models.py`）**：
+   - 执行 `specguard ui --open-browser` 即可在本地启动零依赖浏览器控制台（交互式 PCB 画布透视、5 预设实时 `VIN/VDS/Ta` 滑块签核与 PDF `#page=N` 直跳、一键跨厂商候选矩阵比选 `/api/compare`、安全确认 ECO 沙箱、改前后板图并排对比画廊）；
+   - 执行 `specguard compare` 可在数秒内将多厂商真实 PDF（5 款 LDO / 2 款 MOSFET）对阵全板位号自动排序并输出单料通换 / 按位号拆 BOM 决策报告（[Case 1 五厂 LDO 横评](reports/showcase/multi_vendor_compare/case1_ldo_5vendors.md) · [Case 2 两厂 MOSFET 横评](reports/showcase/multi_vendor_compare/case2_mosfet_2vendors.md)）；
+   - 开放标准 OpenAI Tool-Calling 接口兼容多家全球主流大模型厂商，提供 6 用例同版本自动化横评并留存完整原始日志。
 
 ---
 
@@ -127,13 +128,21 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
   --out-md reports/demo_signoff.md `
   --out-html reports/demo_signoff.html
 
-# 6) 多模型评测流水线离线自检（零费用验证工具调用与打分闭环）
+# 6) 多厂商候选器件一键横向比选（5 份真实 LDO PDF 自动对阵 U3/U7 并输出 BOM 拆分策略）
+.\.venv\Scripts\specguard.exe compare `
+  --category ldo `
+  --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR `
+  --conditions cases/conditions/case3_dual_u3_u7.json `
+  --project cases/Case1_Industrial_DualLDO_Board `
+  --datasheets-dir datasheets
+
+# 7) 多模型评测流水线离线自检（零费用验证 6 用例工具调用与打分闭环）
 .\.venv\Scripts\specguard.exe benchmark `
   --datasheets-dir datasheets `
   --out-dir reports/benchmark_selftest `
   --offline-selftest
 
-# 7) 使用真实多家模型厂商 API 执行同版本同用例兼容性横评
+# 8) 使用真实多家模型厂商 API 执行同版本同用例兼容性横评
 # 复制 providers.example.json 为 providers.json 并设置对应 API Key 环境变量
 .\.venv\Scripts\specguard.exe benchmark `
   --datasheets-dir datasheets `
@@ -147,6 +156,7 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 
 ```text
 SpecGuard-EDA/
+├── .github/workflows/ci.yml       # Ubuntu + Windows 双平台自动化 CI（pytest + verify_submission）
 ├── datasheets/                    # 6 家原厂 9 份真实 PDF（TI/Diodes/Richtek/AOS/Vishay/南京微盟）
 ├── cases/                         # 3 套 0-DRC 工业级 .eprj3 演示板与标准测试工况 JSON
 │   ├── Case1_Industrial_DualLDO_Board/
@@ -156,8 +166,9 @@ SpecGuard-EDA/
 ├── docs/
 │   ├── PROPOSAL_V3.md             # 过审立项方案文档
 │   ├── DEMO_SCRIPT.md             # 3 分钟高清演示分镜与口播脚本
+│   ├── SUBMISSION_POST.md         # 立创开源广场参赛发布贴全文（可直接复制发布）
 │   └── assets/                    # 12 张 4800px 真实嘉立创EDA改前后原生板图与清单
-├── reports/showcase/              # 3 套板活体 ECO 审计报告、留出复测与故障注入归档
+├── reports/showcase/              # 3 套板活体 ECO 报告、多厂商横评报告、留出复测与故障注入归档
 ├── scripts/                       # 演示板构建、原生板图导出与一键离线验收脚本（verify_submission.py）
 ├── skills/
 │   └── specguard-eda/SKILL.md     # 符合开放规范的 Agent Skill 定义
@@ -168,14 +179,15 @@ SpecGuard-EDA/
 │   ├── pdf_grounding.py           # 通用中英文 PDF 检索、防幻觉原句门控与 3 份 MOSFET 抽取
 │   ├── signoff_engine.py          # 固定输出 LDO 10 项确定性三态签核引擎（含 thermal_tj）
 │   ├── multi_category_signoff.py  # 功率 MOSFET（7 项）与通用 IC 签核引擎 + 人工改版指引
+│   ├── compare_engine.py          # 多厂商候选一键横向比选、透明排序与 BOM 策略决策引擎
 │   ├── cli_bridge.py              # 嘉立创EDA专业版 lceda-pro CLI 安全封装（Tier-1/Tier-2）
 │   ├── eco_transaction.py         # 整目录工作副本事务 ECO、溯源预检与重开四项硬断言
 │   ├── reporting.py               # ECO 变更单与签核报告（Markdown + 独立离线 HTML）
-│   ├── web_workbench.py           # 零额外依赖交互式本地 Web Workbench 控制台（5 预设 + Ta 滑块）
-│   ├── agent_runner.py            # OpenAI 兼容多模型工具调用 Agent 执行器（LDO + MOSFET）
+│   ├── web_workbench.py           # 零额外依赖交互式本地 Web Workbench（5 预设 + Ta 滑块 + 比选矩阵）
+│   ├── agent_runner.py            # OpenAI 兼容多模型工具调用 Agent 执行器（LDO + MOSFET + 比选）
 │   ├── benchmark_models.py        # 跨厂商多模型 6 用例同版本横评套件（含 85°C 热失控与 MOSFET）
-│   └── cli.py                     # specguard 命令行统一入口（11 个子命令）
-├── tests/                         # 137 项全链路自动化测试（解析、PDF、签核、ECO、Web UI、一键验收）
+│   └── cli.py                     # specguard 命令行统一入口（12 个子命令）
+├── tests/                         # 146 项全链路自动化测试（解析、PDF、签核、比选、ECO、Web UI、验收）
 ├── providers.example.json         # 全球主流模型厂商 OpenAI-Compat 配置模板
 ├── ACCEPTANCE.md                  # G1~G5 立项目标逐项验收核对表
 └── pyproject.toml

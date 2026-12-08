@@ -106,8 +106,14 @@ specguard mosfet-eco \
   --yes
 ```
 
-#### Step 5：多模型 6 用例横评与一键离线提交验收
+#### Step 5：多厂商横向比选、多模型 6 用例横评与一键离线提交验收
 ```powershell
+specguard compare \
+  --category ldo \
+  --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR \
+  --conditions cases/conditions/case3_dual_u3_u7.json \
+  --project cases/Case1_Industrial_DualLDO_Board \
+  --datasheets-dir datasheets
 specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_selftest --offline-selftest
 python scripts/verify_submission.py
 ```
