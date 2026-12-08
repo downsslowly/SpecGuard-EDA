@@ -1,4 +1,4 @@
-"""Datasheet-to-signoff regressions. The two acceptance fixtures are the shipped TI PDFs."""
+"""Datasheet-to-signoff regressions using the six shipped manufacturer LDO PDFs."""
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -15,12 +15,18 @@ from specguard_eda.signoff_engine import evaluate_ldo_substitution, evaluate_mul
 PDFS = Path(__file__).resolve().parents[1] / "datasheets"
 TPS = "TPS7A2033PDBVR"
 TLV = "TLV75533PDBVR"
+TPS02 = "TPS7A0233PDBVR"
+AP = "AP2112K-3.3TRG1"
+RT = "RT9193-33GB"
+ME = "ME6211C33M5G-N"
 PASS, REJECT, REVIEW = SignOffStatus.PASS, SignOffStatus.REJECT, SignOffStatus.MANUAL_REVIEW
 
 
 @lru_cache
 def read(part):
-    filename = "tps7a20.pdf" if part.startswith("TPS7A20") else "tlv755p.pdf"
+    files = {"TPS7A20": "tps7a20.pdf", "TLV755": "tlv755p.pdf", "TPS7A02": "tps7a02.pdf",
+             "AP2112": "ap2112.pdf", "RT9193": "rt9193.pdf", "ME6211": "me6211.pdf"}
+    filename = next(name for prefix, name in files.items() if part.startswith(prefix))
     return extract_datasheet(PDFS / filename, part)
 
 
@@ -404,4 +410,239 @@ def test_borderless_generic_ldo_uses_printed_columns_units_and_exact_ordering_ro
     r = evaluate_ldo_substitution(sheet, sheet, board(vout_expected_v=2.8, vin_max_v=4.8))
     assert [c.check_id for c in r.checks if c.status != PASS] == ["dropout"]
     assert r.status == REVIEW
+
+
+@pytest.mark.parametrize("part,maker,revision,package,pin_page,order_page", [
+    (TPS02, "Texas Instruments", "SBVS277C", "SOT-23-5 (DBV)", 3, 32),
+    (AP, "Diodes Incorporated", "DS39724 Rev. 2 - 2", "SOT25", 1, 12),
+    (RT, "Richtek", "DS9193-18", "SOT-23-5", 2, 1),
+    (ME, "Microne", "V14", "SOT23-5", 4, 3),
+])
+def test_cross_vendor_evidence_belongs_to_part_revision_and_printed_page(part, maker, revision, package,
+                                                                        pin_page, order_page):
+    sheet = read(part)
+    assert (sheet.part_number, sheet.manufacturer, sheet.doc_revision, sheet.package) == (part, maker, revision, package)
+    assert "part_number" not in sheet.missing_fields
+    assert sheet.params["package_pin_count"].value == 5
+    assert sheet.params["package_pin_count"].evidence.page == order_page
+    assert sheet.params["pinout"].evidence.page == pin_page
+    assert sheet.params["vout_nom"].value == 3.3
+    with fitz.open(sheet.datasheet_file) as pdf:
+        for p in sheet.params.values():
+            ev = p.evidence
+            assert (ev.part_number, ev.doc_revision, ev.datasheet_file) == (part, revision, sheet.datasheet_file)
+            assert 1 <= ev.page <= len(pdf) and ev.section and ev.table_or_clause and ev.quote
+            # In diagrams and merged tables adjacent physical columns can interrupt a
+            # sentence in text reading order. Check the printed fragments on the cited page.
+            text = pdf[ev.page - 1].get_text(sort=True)
+            for token in ev.quote.split():
+                assert token in text, (p.name, ev.page, token)
+
+
+def test_tps7a02_dbv_whole_temperature_band_and_footnoted_load():
+    s = read(TPS02)
+    assert s.missing_fields == []
+    assert s.pinout == {"1": "IN", "2": "GND", "3": "EN", "4": "NC", "5": "OUT"}
+    for key, (value, page) in {
+        "vout_nom": (3.3, 29), "vin_abs_max": (6.5, 4), "vin_rec_min": (1.5, 5), "vin_rec_max": (6.0, 5),
+        "iout_max": (200, 5), "tj_max": (125, 5), "tj_min": (-40, 5), "dropout_v": (.310, 6),
+        "ven_ih_min": (1.1, 7), "ven_il_max": (.3, 7), "cout_min_uf": (.5, 5), "cout_nominal_min_uf": (1, 5),
+    }.items():
+        assert (s.params[key].value, s.params[key].evidence.page) == (value, page)
+    drop = s.params["dropout_v"]
+    assert drop.value_type == SpecValueType.GUARANTEED_MAX
+    assert "3.3 V ≤ VOUT ≤ 5.0 V" in drop.evidence.quote
+    assert "P.7 (4)" in drop.evidence.table_or_clause and "IOUT = 200 mA" in drop.condition
+    r = evaluate(s, vin_max_v=5.8, iout_max_ma=200)
+    assert r.status == PASS and check(r, "dropout").margin == .89
+
+
+def test_diodes_u7_passes_input_pinout_and_load_with_only_published_limits():
+    s = read(AP)
+    assert s.pinout == {"1": "VIN", "2": "GND", "3": "EN", "4": "NC", "5": "VOUT"}
+    assert s.params["package_pin_count"].evidence.quote == "K : SOT25"
+    assert "EN 3 4 NC" in s.params["pinout"].evidence.quote
+    assert s.params["vin_rec_min"].value == 2.5 and s.params["vin_abs_max"].value == 6.5
+    vin = s.params["vin_rec_max"]
+    assert (vin.value, vin.evidence.page, vin.evidence.section, vin.evidence.quote) == (
+        6, 3, "Recommended Operating Conditions", "VIN Supply Voltage 2.5 6.0 V")
+    assert s.params["iout_max"].value == 600 and "(min.) continuous load current" in s.params["iout_max"].evidence.quote
+    assert s.params["dropout_v"].value == .4 and s.params["dropout_v"].evidence.page == 8
+    r = evaluate(s, refdes="U7", vin_max_v=5.8, iout_max_ma=600)
+    assert check(r, "vin_rec_max").status == PASS and check(r, "vin_rec_max").margin == .20
+    assert check(r, "pinout_package").status == check(r, "iout_max").status == PASS
+    assert check(r, "dropout").status == check(r, "en_threshold").status == PASS
+    # Page 3 only rates ambient temperature for operation. Its absolute TJ must not certify junction margin.
+    assert {"tj_min", "tj_max", "cout_min_uf"} <= set(s.missing_fields)
+    assert r.status == REVIEW
+    hot = check(evaluate(s, ambient_temp_max_c=75), "thermal_tj")
+    assert hot.status == REVIEW and hot.missing_evidence == ["candidate.tj_max"]
+
+
+def test_richtek_bypass_rejects_on_its_own_and_alongside_overvoltage():
+    s = read(RT)
+    assert s.pinout == {"1": "VIN", "2": "GND", "3": "EN", "4": "BP", "5": "VOUT"}
+    assert s.params["pinout"].evidence.quote.startswith("VOUT BP\n5 4")
+    assert s.params["iout_max"].value == 300 and s.params["iout_max"].evidence.page == 1
+    assert s.params["vin_abs_max"].value == 6 and s.params["vin_rec_min"].value == 2.5
+    assert s.params["dropout_v"].value == .300 and "VOUT > 2.8V" in s.params["dropout_v"].condition
+    r = evaluate(s, vin_max_v=5.5, iout_max_ma=300)
+    pins = check(r, "pinout_package")
+    assert r.status == pins.status == REJECT and "NC → BP" in pins.reason
+    assert check(r, "vin_rec_max").status == check(r, "iout_max").status == PASS
+    u7 = evaluate(s, refdes="U7", vin_max_v=5.80)
+    assert {c.check_id for c in u7.checks if c.status == REJECT} == {"pinout_package", "vin_rec_max"}
+    assert check(u7, "vin_rec_max").margin == -.30
+
+
+def test_microne_3v3_typical_and_missing_thermal_data_are_preserved():
+    s = read(ME)
+    assert s.pinout == {"1": "VIN", "2": "VSS", "3": "CE", "4": "NC", "5": "VOUT"}
+    assert s.params["vin_abs_max"].value == 6.5 and s.params["vin_abs_max"].evidence.page == 5
+    assert (s.params["vin_rec_min"].value, s.params["vin_rec_max"].value) == (2, 6)
+    assert s.params["vin_rec_max"].evidence.quote == "Operating Voltage Range: 2V～6.0V"
+    drop = s.params["dropout_v"]
+    assert (drop.value, drop.unit, drop.value_type, drop.max_value) == (.260, "V", SpecValueType.TYPICAL, None)
+    assert drop.evidence.page == 8 and "VDIF2 IOUT =200mA 260 mV" in drop.evidence.quote
+    assert s.params["ven_ih_min"].evidence.page == 8 and s.params["ven_il_max"].evidence.page == 9
+    assert s.params["iout_max"].value_type == SpecValueType.TYPICAL
+    r = evaluate(s, iout_max_ma=200)
+    assert r.status == check(r, "dropout").status == REVIEW
+    assert "candidate.dropout_v.guaranteed_max" in check(r, "dropout").missing_evidence
+    assert check(r, "pinout_package").status == check(r, "vin_rec_max").status == PASS
+    assert "rtheta_ja" not in s.params and "tj_max" not in s.params
+    hot = check(evaluate(s, ambient_temp_max_c=60), "thermal_tj")
+    assert hot.status == REVIEW and set(hot.missing_evidence) == {"candidate.rtheta_ja", "candidate.tj_max"}
+
+
+@pytest.mark.parametrize("part,theta,page,basis", [
+    (TPS, 187.1, 6, "DBV"), (TPS02, 181.9, 5, "DBV"), (TLV, 231.1, 5, "DBV"),
+    ("TLV75533PDYDR", 92.5, 5, "DYD"), (AP, 184, 3, "SOT25"), (RT, 250, 3, "SOT-23-5"),
+])
+def test_theta_ja_uses_selected_package_and_standard_board_column(part, theta, page, basis):
+    p = read(part).params["rtheta_ja"]
+    assert (p.value, p.unit, p.evidence.page) == (theta, "°C/W", page)
+    assert basis in p.condition and f"{theta:g}" in p.evidence.quote
+    if part.startswith("TLV"):
+        assert "JEDEC" in p.condition
+    assert "rtheta_ja" not in REQUIRED_PARAMS
+
+
+def test_thermal_reject_even_when_all_nine_electrical_checks_pass():
+    r = evaluate(vin_max_v=5.5, iout_max_ma=200, ambient_temp_max_c=85)
+    assert len(r.checks) == 10 and all(c.status == PASS for c in r.checks[:-1])
+    tj = check(r, "thermal_tj")
+    assert r.status == tj.status == REJECT
+    assert (tj.title, tj.margin, tj.unit) == ("稳态功耗与结温热裕量 (Tj)", -61.684, "°C")
+    assert all(s in tj.formula for s in ("Pd =", "0.44 W", "Tj_est =", "186.684 °C", "tj_max - Tj_est", "-61.684 °C"))
+    assert {ev.page for ev in tj.evidence} == {4, 5}
+
+
+@pytest.mark.parametrize("changes,status,margin", [
+    ({"ambient_temp_max_c": 23.316}, PASS, 0),
+    ({"ambient_temp_max_c": 23.3160001}, REJECT, -.0000001),
+    ({"vin_max_v": 3.0, "ambient_temp_max_c": 40}, PASS, 85),
+    ({"iout_max_ma": 0, "ambient_temp_max_c": 125}, PASS, 0),
+])
+def test_thermal_exact_boundary_and_zero_dissipation(changes, status, margin):
+    conditions = {"vin_max_v": 5.5, "iout_max_ma": 200, **changes}
+    tj = check(evaluate(**conditions), "thermal_tj")
+    assert (tj.status, tj.margin) == (status, margin)
+
+
+def test_thermal_reports_each_missing_input_and_skips_when_ambient_is_absent():
+    s = read(TLV).model_copy(deep=True)
+    del s.params["rtheta_ja"]
+    no_ambient = evaluate(s)
+    assert len(no_ambient.checks) == 9 and no_ambient.status == PASS
+    del s.params["tj_max"]
+    tj = check(evaluate(s, vin_max_v=None, vout_expected_v=None, iout_max_ma=None,
+                        ambient_temp_max_c=float("nan")), "thermal_tj")
+    assert tj.status == REVIEW and tj.margin is None
+    assert set(tj.missing_evidence) == {"condition.vin_max_v", "condition.vout_expected_v", "condition.iout_max_ma",
+                                        "condition.ambient_temp_max_c", "candidate.rtheta_ja", "candidate.tj_max"}
+
+
+def test_thermal_rejects_wrong_units_and_absolute_junction_limit_as_evidence():
+    s = read(TLV).model_copy(deep=True)
+    s.params["rtheta_ja"].unit = "°C"
+    s.params["tj_max"].evidence.section = "Absolute Maximum Ratings"
+    tj = check(evaluate(s, ambient_temp_max_c=25), "thermal_tj")
+    assert tj.status == REVIEW and set(tj.missing_evidence) == {"candidate.rtheta_ja", "candidate.tj_max"}
+
+
+@pytest.mark.parametrize("file,part", [
+    ("ap2112.pdf", "AP2112K-3.3TRG9"), ("rt9193.pdf", "RT9193-33XB"),
+    ("rt9193.pdf", "RT9193-55GB"), ("me6211.pdf", "ME6211C33M5G-BAD"),
+])
+def test_catalog_requires_supported_full_order_code(file, part):
+    s = extract_datasheet(PDFS / file, part)
+    assert "part_number" in s.missing_fields and not s.params and not s.pinout
+
+
+def test_redacted_diodes_cells_do_not_inherit_another_package_or_the_stress_rating(tmp_path):
+    path = tmp_path / "regulator.pdf"
+    with fitz.open(PDFS / "ap2112.pdf") as pdf:
+        p = pdf[2]
+        for value in ("184", "6.0"):
+            hit, = p.search_for(value)
+            p.add_redact_annot(hit)
+        p.apply_redactions(images=0, graphics=0)
+        pdf.save(path)
+    s = extract_datasheet(path, AP)
+    assert s.params["vin_abs_max"].value == 6.5 and s.params["vin_rec_min"].value == 2.5
+    assert "vin_rec_max" not in s.params and "rtheta_ja" not in s.params
+
+
+def test_redacted_richtek_bypass_label_never_becomes_nc(tmp_path):
+    path = tmp_path / "pin-review.pdf"
+    with fitz.open(PDFS / "rt9193.pdf") as pdf:
+        p = pdf[1]
+        label = min((w for w in p.get_text("words") if w[4] == "BP"), key=lambda w: w[1])
+        p.add_redact_annot(fitz.Rect(label[:4]))
+        p.apply_redactions(images=0, graphics=0)
+        pdf.save(path)
+    s = extract_datasheet(path, RT)
+    assert not s.pinout and "pinout" in s.missing_fields
+
+
+def test_redacted_microne_200ma_row_uses_only_the_remaining_3v3_typical(tmp_path):
+    path = tmp_path / "grade-review.pdf"
+    with fitz.open(PDFS / "me6211.pdf") as pdf:
+        p = pdf[7]
+        cell, = p.search_for("260")
+        p.add_redact_annot(cell)
+        p.apply_redactions(images=0, graphics=0)
+        pdf.save(path)
+    drop = extract_datasheet(path, ME).params["dropout_v"]
+    assert (drop.value, drop.value_type, drop.evidence.page) == (.120, SpecValueType.TYPICAL, 8)
+    assert "100mA" in drop.condition and "120 mV" in drop.evidence.quote
+
+
+def test_missing_jedec_dbv_cell_does_not_fall_back_to_evm_or_dyd(tmp_path):
+    path = tmp_path / "thermal-review.pdf"
+    with fitz.open(PDFS / "tlv755p.pdf") as pdf:
+        p = pdf[4]
+        cell, = p.search_for("231.1")
+        p.add_redact_annot(cell)
+        p.apply_redactions(images=0, graphics=0)
+        pdf.save(path)
+    s = extract_datasheet(path, TLV)
+    assert "rtheta_ja" not in s.params and evaluate(s).status == PASS
+    tj = check(evaluate(s, ambient_temp_max_c=25), "thermal_tj")
+    assert tj.status == REVIEW and tj.missing_evidence == ["candidate.rtheta_ja"]
+
+
+def test_tps7a02_requires_actual_footnote_current_to_use_its_dropout_limit(tmp_path):
+    path = tmp_path / "load-review.pdf"
+    with fitz.open(PDFS / "tps7a02.pdf") as pdf:
+        p = pdf[6]
+        load, = [w for w in p.get_text("words") if w[4] == "200"]
+        p.add_redact_annot(fitz.Rect(load[:4]))
+        p.apply_redactions(images=0, graphics=0)
+        pdf.save(path)
+    s = extract_datasheet(path, TPS02)
+    assert s.params["dropout_v"].value == .310
+    c = check(evaluate(s, iout_max_ma=200), "dropout")
+    assert c.status == REVIEW and c.missing_evidence == ["candidate.dropout_v.test_current"]
 

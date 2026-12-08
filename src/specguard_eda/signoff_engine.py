@@ -4,11 +4,11 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Optional
 
 from .datasheet_evidence import (
-    dropout_current_ma, dropout_temperature, dropout_voltage_applies, quantity_in,
+    dropout_current_ma, dropout_temperature, dropout_voltage_applies, quantity_in, rated_load_current,
 )
 from .models import (
     CheckItemResult, DeviceSpecSheet, EvidenceRef, OperatingCondition, RefdesContext,
@@ -21,6 +21,7 @@ _NOM = SpecValueType.NOMINAL
 _TYP = SpecValueType.TYPICAL
 _RANGE = SpecValueType.RANGE
 _REC = re.compile(r"recommended operating|operating (?:conditions|ratings|range)|推荐工作|建议工作", re.I)
+_VIN_REC = re.compile(_REC.pattern + r"|\boperating voltage range\b", re.I)
 _ABS = re.compile(r"absolute max|绝对最大", re.I)
 
 
@@ -70,7 +71,7 @@ class _Check:
             self.gaps[gap] = f"{key} 缺少匹配该料号及版本的原句、页码或章节"
             return None
         location = ev.section + " " + (ev.table_or_clause or "")
-        if (section and not section.search(location)) or (key != "vin_abs_max" and _ABS.search(location)):
+        if (section and not section.search(location)) or (key not in ("vin_abs_max", "rtheta_ja") and _ABS.search(location)):
             self.gaps[gap] = f"{key} 的引文未来自对应额定值表（{ev.section}）"
             return None
         if p.value_type == _TYP and allow_typ:
@@ -90,7 +91,8 @@ class _Check:
             self.gaps[gap] = f"{key} 需要 {kind.value} 边界，实际为 {p.value_type.value}"
             return None
         converted = quantity_in(value, p.unit, unit)
-        if converted is None or (unit in ("mA", "uF") or key == "dropout_v") and converted < 0:
+        if (converted is None or (unit in ("mA", "uF") or key == "dropout_v") and converted < 0
+                or key == "rtheta_ja" and converted <= 0):
             self.gaps[gap] = f"{key} 缺少可换算至 {unit} 的有限数值"
             return None
         return converted
@@ -179,7 +181,17 @@ def _vout(original, candidate, condition):
 
 def _operating_limit(candidate, condition, key, board_key, title, unit, upper):
     c = _Check(key, title, unit)
-    rating = c.spec(candidate, "candidate", key, _MAX if upper else _MIN, unit, section=_REC)
+    section = _VIN_REC if key in ("vin_rec_min", "vin_rec_max") else _REC
+    kind = _MAX if upper else _MIN
+    p = candidate.params.get(key)
+    if key == "iout_max" and p and p.value_type in (_MIN, _NOM):
+        # A minimum guaranteed continuous capability bounds the allowed board load.
+        # A current explicitly printed as the regulator rating has the same use.
+        printed = rated_load_current(p.evidence.quote)
+        current = quantity_in(p.value if p.value is not None else p.min_value, p.unit, unit)
+        if printed and (current, p.value_type) == printed[:2]:
+            kind, section = p.value_type, None
+    rating = c.spec(candidate, "candidate", key, kind, unit, section=section)
     board = c.board(condition, board_key, nonnegative=unit == "mA")
     if upper:
         c.compare(rating, board, key + " - " + board_key, f"{board_key} 超出推荐工作上限")
@@ -288,6 +300,37 @@ def _sources(original, candidate, condition, context):
     return c.result("完整料号、手册版本、额定值来源及位号工况已核对")
 
 
+def _thermal_tj(candidate, condition):
+    c = _Check("thermal_tj", "稳态功耗与结温热裕量 (Tj)", "°C")
+    vin = c.board(condition, "vin_max_v")
+    vout = c.board(condition, "vout_expected_v")
+    load = c.board(condition, "iout_max_ma", nonnegative=True)
+    ambient = c.board(condition, "ambient_temp_max_c")
+    metric = candidate.params.get("rtheta_ja")
+    kind = _NOM if metric and metric.value_type == _NOM else _MAX
+    theta = c.spec(candidate, "candidate", "rtheta_ja", kind, "°C/W", allow_typ=True)
+    ceiling = c.spec(candidate, "candidate", "tj_max", _MAX, "°C", section=_REC)
+    if c.gaps:
+        return c.result("")
+
+    with localcontext() as ctx:
+        ctx.prec = 64  # retain products of three decimal-valued measurements before comparison
+        vin, vout, load, ambient, theta, ceiling = (Decimal(str(v)) for v in
+                                                   (vin, vout, load, ambient, theta, ceiling))
+        power = max(Decimal(0), vin - vout) * (load / 1000)
+        junction = ambient + power * theta
+        margin = ceiling - junction
+        c.formulas.extend((
+            f"Pd = max(0, {vin:g} - {vout:g}) × ({load:g} / 1000) = {power.normalize():f} W",
+            f"Tj_est = {ambient:g} °C + {power.normalize():f} W × {theta:g} °C/W = {junction.normalize():f} °C",
+            f"tj_max - Tj_est = {ceiling:g} - {junction.normalize():f} = {_signed(margin)} °C",
+        ))
+        c.margins.append(float(margin))
+        if margin < 0:
+            c.failures.append("稳态估算结温超过手册推荐工作结温上限")
+    return c.result("稳态估算结温满足手册推荐工作结温上限")
+
+
 def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSheet,
                               condition: OperatingCondition, context: Optional[RefdesContext] = None
                               ) -> RefdesSignOffResult:
@@ -300,6 +343,8 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
         _dropout(candidate, condition), _enable(candidate, condition), _capacitor(candidate, condition),
         _sources(original, candidate, condition, context),
     ]
+    if condition.ambient_temp_max_c is not None:
+        checks.append(_thermal_tj(candidate, condition))
     rejected = [c.check_id for c in checks if c.status == SignOffStatus.REJECT]
     review = [c.check_id for c in checks if c.status == SignOffStatus.MANUAL_REVIEW]
     status = SignOffStatus.REJECT if rejected else SignOffStatus.MANUAL_REVIEW if review else SignOffStatus.PASS

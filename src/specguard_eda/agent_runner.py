@@ -140,6 +140,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                                 "en_low_max_v": {"type": ["number", "null"]},
                                 "cout_nominal_uf": {"type": ["number", "null"]},
                                 "cout_effective_uf": {"type": ["number", "null"]},
+                                "ambient_temp_max_c": {"type": ["number", "null"], "description": "可选，最高环境温度（°C）；提供时自动启用结温热裕量核验 thermal_tj"},
                                 "source_note": {"type": "string"},
                             },
                             "required": ["refdes"],
