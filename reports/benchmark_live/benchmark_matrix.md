@@ -1,6 +1,6 @@
 # SpecGuard-EDA 跨厂商多模型同版同例实测横评报告（G5）
 
-> `#嘉立创EDA AI生态热身赛` ｜ 生成时间：`2026-12-09T01:27:09` ｜ 评测版本：Commit `bbaa115` ｜ 覆盖 **7 家全球厂商 · 10 款真实模型**
+> `#嘉立创EDA AI生态热身赛` ｜ 生成时间：`2026-12-09T01:28:15` ｜ 评测版本：Commit `bbaa115` ｜ 覆盖 **8 家全球厂商 · 11 款真实模型**
 
 ## 一、跨厂商多模型综合通过率与工具遵从度矩阵
 
@@ -15,6 +15,7 @@
 | **Google** | `gemini-4-neon` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 162.0 | [`Google__gemini-4-neon.json`](raw/Google__gemini-4-neon.json) |
 | **OpenAI** | `gpt-6.2-astra` | Codex · orange | 6/6 | **100.0%** | 6/6 | 6/6 | 163.9 | [`OpenAI__gpt-6.2-astra.json`](raw/OpenAI__gpt-6.2-astra.json) |
 | **OpenAI** | `gpt-6.2-sol` | Codex · orange | 6/6 | **100.0%** | 6/6 | 6/6 | 207.7 | [`OpenAI__gpt-6.2-sol.json`](raw/OpenAI__gpt-6.2-sol.json) |
+| **Moonshot** | `kimi-k3.1-pro` | WorkBuddy ACP (local) | 6/6 | **100.0%** | 6/6 | 6/6 | 227.0 | [`Moonshot__kimi-k3.1-pro.json`](raw/Moonshot__kimi-k3.1-pro.json) |
 | **Google** | `gemini-4-carbon` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 265.0 | [`Google__gemini-4-carbon.json`](raw/Google__gemini-4-carbon.json) |
 
 ## 二、6 道标准用例逐题对照矩阵
@@ -30,6 +31,7 @@
 | Google · `gemini-4-neon` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | OpenAI · `gpt-6.2-astra` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | OpenAI · `gpt-6.2-sol` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
+| Moonshot · `kimi-k3.1-pro` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Google · `gemini-4-carbon` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 
 ## 三、评测方法学与诚实披露

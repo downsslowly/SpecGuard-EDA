@@ -101,6 +101,7 @@ flowchart LR
 | **Google** | `gemini-4-neon` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `162.0 s` | [`JSON`](reports/benchmark_live/raw/Google__gemini-4-neon.json) |
 | **OpenAI** | `gpt-6.2-astra` | Codex · orange | **6/6 (100%)** | 6/6 · 6/6 | `163.9 s` | [`JSON`](reports/benchmark_live/raw/OpenAI__gpt-6.2-astra.json) |
 | **OpenAI** | `gpt-6.2-sol` | Codex · orange | **6/6 (100%)** | 6/6 · 6/6 | `207.7 s` | [`JSON`](reports/benchmark_live/raw/OpenAI__gpt-6.2-sol.json) |
+| **Moonshot（月之暗面 Kimi）** | `kimi-k3.1-pro` | WorkBuddy ACP (local) | **6/6 (100%)** | 6/6 · 6/6 | `227.0 s` | [`JSON`](reports/benchmark_live/raw/Moonshot__kimi-k3.1-pro.json) |
 | **Google** | `gemini-4-carbon` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `265.0 s` | [`JSON`](reports/benchmark_live/raw/Google__gemini-4-carbon.json) |
 
 ---
