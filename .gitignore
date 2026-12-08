@@ -14,5 +14,6 @@ providers.json
 .DS_Store
 Thumbs.db
 reports/tmp/
+reports/benchmark_selftest/
 sandboxes/
 *.log
