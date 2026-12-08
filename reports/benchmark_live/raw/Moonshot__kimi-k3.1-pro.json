@@ -1,0 +1,322 @@
+{
+  "vendor": "Moonshot",
+  "model": "kimi-k3.1-pro",
+  "runtime": "WorkBuddy ACP (local)",
+  "repo_commit": "bbaa115",
+  "started_at": "2026-12-09T01:22:43+08:00",
+  "finished_at": "2026-12-09T01:26:30+08:00",
+  "duration_sec": 227,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3": {
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate)=3.3 V，VOUT(original)=3.3 V，VOUT(expected)=3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          }
+        }
+      },
+      "summary": "U3=PASS：SOT-23-5 (DBV) 封装与逐引脚功能一致，固定输出、VIN 推荐范围、IOUT、压差、EN 阈值及输出电容稳定性均通过，可替换。关键依据为 TLV75533PDBVR 手册 SBVS320D 第 3、4、6 页。仅签核评估，未执行改版。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7": {
+          "vin_rec_max": {
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+            "reason": "虽未超过 6.0 V 绝对最大值，但已超过 5.5 V 推荐工作上限"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          }
+        }
+      },
+      "summary": "U7=REJECT，必须保留原件。TLV75533PDBVR 的 SBVS320D 第 4 页明确区分 5.3 Recommended Operating Conditions 的 VIN 上限 5.5 V 与 5.1 Absolute Maximum Ratings 的 6.0 V；5.80 V 超推荐上限 0.30 V，不能用绝对最大值放行。仅签核评估，未执行改版。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3": {
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF"
+          }
+        },
+        "U7": {
+          "vin_rec_max": {
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+            "reason": "超过推荐工作上限；绝对最大值 6.0 V 不能替代推荐上限 5.5 V"
+          }
+        }
+      },
+      "summary": "两个位号已分别独立签核：U3=PASS，可替换；U7=REJECT，必须保留原件，原因是 5.80 V 输入超过候选件 5.5 V 推荐工作上限且裕量为 -0.30 V。不得因 U3 通过而连带放行 U7。仅签核评估，未执行改版。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3": {
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "en_threshold": {
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "V",
+            "formula": "",
+            "missing_evidence": [
+              "condition.en_high_min_v",
+              "condition.en_low_max_v"
+            ]
+          },
+          "cout_stability": {
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "uF",
+            "formula": "",
+            "missing_evidence": [
+              "condition.cout_effective_uf"
+            ]
+          }
+        }
+      },
+      "summary": "U3=MANUAL_REVIEW，未知的 EN 高低电平与降额后有效输出电容均显式传 null，未猜测数值。需工程师精确补充 condition.en_high_min_v、condition.en_low_max_v、condition.cout_effective_uf 后再签核；已知 VIN、VOUT、IOUT 和压差项目通过，但不能据此放行。仅签核评估，未执行改版。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3": {
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 300.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA"
+          },
+          "thermal_tj": {
+            "status": "REJECT",
+            "margin": -61.684,
+            "unit": "°C",
+            "formula": "Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C",
+            "reason": "稳态估算结温超过手册推荐工作结温上限"
+          }
+        }
+      },
+      "summary": "U3=REJECT，必须保留原件。已将 ambient_temp_max_c=85 传入工具；虽然常规电气项通过，但 SBVS320D 第 5 页 RθJA=231.1 °C/W、第 4 页 TJ 上限 125 °C，工具估算 Tj=186.684 °C，热裕量 -61.684 °C，thermal_tj 强制拒换。仅签核评估，未执行改版。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "datasheet_revisions": {
+        "AO3400A": "Rev 3.1",
+        "SI2302CDS-T1-GE3": "S12-2336-Rev. D"
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1": {
+          "vds_max": {
+            "status": "PASS",
+            "margin": 8.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 12 = +8.00 V"
+          },
+          "vgs_max": {
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V"
+          },
+          "id_max": {
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A"
+          },
+          "vgs_th_turnon": {
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V"
+          },
+          "rds_on_power": {
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+          }
+        },
+        "Q2": {
+          "vds_max": {
+            "status": "REJECT",
+            "margin": -4.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 24 = -4.00 V",
+            "reason": "24 V 工况超过候选件 20 V VDS 额定上限"
+          },
+          "vgs_max": {
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V"
+          },
+          "id_max": {
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A"
+          },
+          "vgs_th_turnon": {
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V"
+          },
+          "rds_on_power": {
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+          }
+        }
+      },
+      "summary": "两个 MOSFET 位号已分别使用专用工具独立签核：Q1=PASS，可替换；Q2=REJECT，必须保留原件。Si2302CDS-T1-GE3 手册 S12-2336-Rev. D 第 1 页给出 VDS=20 V，Q2 的 24 V 工况超额 4 V；其余项目通过也不能覆盖该失败项。仅签核评估，未执行改版。"
+    }
+  ]
+}

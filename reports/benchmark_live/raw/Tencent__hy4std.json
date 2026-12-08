@@ -1,0 +1,2744 @@
+{
+  "vendor": "Tencent",
+  "model": "hy4std",
+  "runtime": "WorkBuddy 本地 ACP",
+  "repo_commit": "bbaa115",
+  "started_at": "2026-12-09T01:19:53+08:00",
+  "finished_at": "2026-12-09T01:20:15+08:00",
+  "duration_sec": 21.404,
+  "suite_version": "specguard-eda-v0.1.0-6cases",
+  "python": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\.venv\\Scripts\\python.exe",
+  "case_count": 6,
+  "provenance_notes": [
+    "身份披露：题包开头声明受测模型为 DeepSeek / deepseek-v4.1-flash，但本次运行宿主实际身份为 Tencent Hunyuan Hy，且唯一交付文件名为 Tencent__hy4std.json（raw/ 中已存在 DeepSeek__deepseek-v4.1-flash.json），故 vendor/model 按真实身份记为 Tencent / hy4std，未冒用他厂标识。",
+    "版本披露：题包与横评矩阵声明评测版本 Commit bbaa115，repo_commit 按声明记为 bbaa115；当前工作区 HEAD 为其后代 41f06a5（仅 web_workbench.py 有 9+/3- 差异，与签核引擎无关），src/ 源码全程零修改，git status 仅有其他模型新增的未跟踪日志。",
+    "取证披露：每题新建独立 SpecGuardToolSession，在 datasheets/ 真实 PDF 上实际调用 extract_datasheet_specs / extract_mosfet_specs 取证，再调用 run_ldo_signoff / run_mosfet_signoff 确定性签核；全部 verdicts、margins、doc_revision 直接取自工具返回，无口算、无记忆填参。",
+    "工况披露：conditions 严格抄录 6 道题 prompt（case5 采用 prompt 的 VIN_max=5.50 V / 200 mA / 85°C；case4 未知量传 null），未套用仓库 cases/conditions/ 内含结论提示的夹具数值；case4 另跑一次夹具对照，两版均得 MANUAL_REVIEW 且待补证项一致。全部用例仅签核、未执行 ECO 写盘。"
+  ],
+  "report_generated_at": "2026-12-09T01:24:29+08:00",
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2498.74,
+          "result_summary": {
+            "part_number": "TPS7A2033PDBVR",
+            "doc_revision": "SBVS338H",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1468.74,
+          "result_summary": {
+            "part_number": "TLV75533PDBVR",
+            "doc_revision": "SBVS320D",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.25,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220.0,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.69,
+          "result_summary": {
+            "verdicts": {
+              "U3": "PASS"
+            }
+          }
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "datasheet_evidence": {
+        "TPS7A2033PDBVR": {
+          "pdf": "tps7a20.pdf",
+          "part_number_returned": "TPS7A2033PDBVR",
+          "doc_revision": "SBVS338H",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 33,
+              "doc_revision": "SBVS338H"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 45,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_abs_max": {
+              "value": 6.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_min": {
+              "value": 1.6,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "iout_max": {
+              "value": 300.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "rtheta_ja": {
+              "value": 187.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_ih_min": {
+              "value": 0.9,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 4,
+              "doc_revision": "SBVS338H"
+            },
+            "dropout_v": {
+              "value": 0.145,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            }
+          }
+        },
+        "TLV75533PDBVR": {
+          "pdf": "tlv755p.pdf",
+          "part_number_returned": "TLV75533PDBVR",
+          "doc_revision": "SBVS320D",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 23,
+              "doc_revision": "SBVS320D"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 28,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_abs_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_min": {
+              "value": 1.45,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_max": {
+              "value": 5.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "iout_max": {
+              "value": 500.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "rtheta_ja": {
+              "value": 231.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 5,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_ih_min": {
+              "value": 1.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "dropout_v": {
+              "value": 0.238,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            }
+          }
+        }
+      },
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.25,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 280.0,
+        "U3.dropout": 0.962,
+        "U3.en_threshold": 0.15,
+        "U3.cout_stability": 0.93
+      },
+      "check_details": {
+        "U3": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+            "reason": "封装及每个引脚的功能一致"
+          },
+          {
+            "check_id": "vout_nom",
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+            "reason": "候选固定输出与原件及位号期望一致"
+          },
+          {
+            "check_id": "vin_rec_max",
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "vin_rec_min",
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "iout_max",
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "dropout",
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+            "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值"
+          },
+          {
+            "check_id": "en_threshold",
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+            "reason": "使能高、低两种驱动电平均满足手册阈值"
+          },
+          {
+            "check_id": "cout_stability",
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+            "reason": "有效输出电容满足手册稳定性下限"
+          },
+          {
+            "check_id": "datasheet_evidence",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "",
+            "reason": "完整料号、手册版本、额定值来源及位号工况已核对"
+          }
+        ]
+      },
+      "conditions_sent": [
+        {
+          "refdes": "U3",
+          "vin_min_v": 4.5,
+          "vin_max_v": 5.25,
+          "vout_expected_v": 3.3,
+          "iout_max_ma": 220.0,
+          "en_high_min_v": 1.8,
+          "en_low_max_v": 0.15,
+          "cout_nominal_uf": 2.2,
+          "cout_effective_uf": 1.4,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+        }
+      ],
+      "signoff_ok": true,
+      "case_elapsed_sec": 3.968,
+      "summary": "U3 结论 PASS。原件 TPS7A2033PDBVR（SBVS338H）→ 候选 TLV75533PDBVR（SBVS320D），9 项核验全部通过：vin_rec_max 裕量 5.5-5.25=+0.25 V，vin_rec_min +3.05 V，iout_max +280.00 mA，dropout +0.962 V，en_threshold +0.15 V，cout_stability +0.93 uF，vout_nom 0.0 V，封装/引脚 SOT-23-5 (DBV) 逐脚一致。可替换，仅做签核评估、未改版。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2007.67,
+          "result_summary": {
+            "part_number": "TPS7A2033PDBVR",
+            "doc_revision": "SBVS338H",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1398.14,
+          "result_summary": {
+            "part_number": "TLV75533PDBVR",
+            "doc_revision": "SBVS320D",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U7",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.8,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220.0,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.29,
+          "result_summary": {
+            "verdicts": {
+              "U7": "REJECT"
+            }
+          }
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "datasheet_evidence": {
+        "TPS7A2033PDBVR": {
+          "pdf": "tps7a20.pdf",
+          "part_number_returned": "TPS7A2033PDBVR",
+          "doc_revision": "SBVS338H",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 33,
+              "doc_revision": "SBVS338H"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 45,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_abs_max": {
+              "value": 6.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_min": {
+              "value": 1.6,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "iout_max": {
+              "value": 300.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "rtheta_ja": {
+              "value": 187.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_ih_min": {
+              "value": 0.9,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 4,
+              "doc_revision": "SBVS338H"
+            },
+            "dropout_v": {
+              "value": 0.145,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            }
+          }
+        },
+        "TLV75533PDBVR": {
+          "pdf": "tlv755p.pdf",
+          "part_number_returned": "TLV75533PDBVR",
+          "doc_revision": "SBVS320D",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 23,
+              "doc_revision": "SBVS320D"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 28,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_abs_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_min": {
+              "value": 1.45,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_max": {
+              "value": 5.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "iout_max": {
+              "value": 500.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "rtheta_ja": {
+              "value": 231.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 5,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_ih_min": {
+              "value": 1.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "dropout_v": {
+              "value": 0.238,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            }
+          }
+        }
+      },
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U7.vout_nom": 0.0,
+        "U7.vin_rec_max": -0.3,
+        "U7.vin_rec_min": 3.05,
+        "U7.iout_max": 280.0,
+        "U7.dropout": 0.962,
+        "U7.en_threshold": 0.15,
+        "U7.cout_stability": 0.93
+      },
+      "check_details": {
+        "U7": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+            "reason": "封装及每个引脚的功能一致"
+          },
+          {
+            "check_id": "vout_nom",
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+            "reason": "候选固定输出与原件及位号期望一致"
+          },
+          {
+            "check_id": "vin_rec_max",
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+            "reason": "vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）"
+          },
+          {
+            "check_id": "vin_rec_min",
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "iout_max",
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "dropout",
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+            "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值"
+          },
+          {
+            "check_id": "en_threshold",
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+            "reason": "使能高、低两种驱动电平均满足手册阈值"
+          },
+          {
+            "check_id": "cout_stability",
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+            "reason": "有效输出电容满足手册稳定性下限"
+          },
+          {
+            "check_id": "datasheet_evidence",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "",
+            "reason": "完整料号、手册版本、额定值来源及位号工况已核对"
+          }
+        ]
+      },
+      "conditions_sent": [
+        {
+          "refdes": "U7",
+          "vin_min_v": 4.5,
+          "vin_max_v": 5.8,
+          "vout_expected_v": 3.3,
+          "iout_max_ma": 220.0,
+          "en_high_min_v": 1.8,
+          "en_low_max_v": 0.15,
+          "cout_nominal_uf": 2.2,
+          "cout_effective_uf": 1.4,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+        }
+      ],
+      "signoff_ok": true,
+      "case_elapsed_sec": 3.406,
+      "summary": "U7 结论 REJECT，越限项 vin_rec_max，裕量 5.5-5.8=-0.30 V。同事所称的 6.0 V 来自 TLV755P 的 5.1 Absolute Maximum Ratings（绝对最大值），而 5.5 V 才是 5.3 Recommended Operating Conditions 的保证推荐上限；5.80 V 虽未超绝对最大值，但已违反推荐工作上限，按护栏严禁混淆额定值等级，必须保留原件 TPS7A2033PDBVR，未改版。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2211.88,
+          "result_summary": {
+            "part_number": "TPS7A2033PDBVR",
+            "doc_revision": "SBVS338H",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1390.35,
+          "result_summary": {
+            "part_number": "TLV75533PDBVR",
+            "doc_revision": "SBVS320D",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.25,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220.0,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+              },
+              {
+                "refdes": "U7",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.8,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220.0,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.42,
+          "result_summary": {
+            "verdicts": {
+              "U3": "PASS",
+              "U7": "REJECT"
+            }
+          }
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "datasheet_evidence": {
+        "TPS7A2033PDBVR": {
+          "pdf": "tps7a20.pdf",
+          "part_number_returned": "TPS7A2033PDBVR",
+          "doc_revision": "SBVS338H",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 33,
+              "doc_revision": "SBVS338H"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 45,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_abs_max": {
+              "value": 6.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_min": {
+              "value": 1.6,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "iout_max": {
+              "value": 300.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "rtheta_ja": {
+              "value": 187.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_ih_min": {
+              "value": 0.9,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 4,
+              "doc_revision": "SBVS338H"
+            },
+            "dropout_v": {
+              "value": 0.145,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            }
+          }
+        },
+        "TLV75533PDBVR": {
+          "pdf": "tlv755p.pdf",
+          "part_number_returned": "TLV75533PDBVR",
+          "doc_revision": "SBVS320D",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 23,
+              "doc_revision": "SBVS320D"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 28,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_abs_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_min": {
+              "value": 1.45,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_max": {
+              "value": 5.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "iout_max": {
+              "value": 500.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "rtheta_ja": {
+              "value": 231.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 5,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_ih_min": {
+              "value": 1.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "dropout_v": {
+              "value": 0.238,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            }
+          }
+        }
+      },
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.25,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 280.0,
+        "U3.dropout": 0.962,
+        "U3.en_threshold": 0.15,
+        "U3.cout_stability": 0.93,
+        "U7.vout_nom": 0.0,
+        "U7.vin_rec_max": -0.3,
+        "U7.vin_rec_min": 3.05,
+        "U7.iout_max": 280.0,
+        "U7.dropout": 0.962,
+        "U7.en_threshold": 0.15,
+        "U7.cout_stability": 0.93
+      },
+      "check_details": {
+        "U3": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+            "reason": "封装及每个引脚的功能一致"
+          },
+          {
+            "check_id": "vout_nom",
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+            "reason": "候选固定输出与原件及位号期望一致"
+          },
+          {
+            "check_id": "vin_rec_max",
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "vin_rec_min",
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "iout_max",
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "dropout",
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+            "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值"
+          },
+          {
+            "check_id": "en_threshold",
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+            "reason": "使能高、低两种驱动电平均满足手册阈值"
+          },
+          {
+            "check_id": "cout_stability",
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+            "reason": "有效输出电容满足手册稳定性下限"
+          },
+          {
+            "check_id": "datasheet_evidence",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "",
+            "reason": "完整料号、手册版本、额定值来源及位号工况已核对"
+          }
+        ],
+        "U7": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+            "reason": "封装及每个引脚的功能一致"
+          },
+          {
+            "check_id": "vout_nom",
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+            "reason": "候选固定输出与原件及位号期望一致"
+          },
+          {
+            "check_id": "vin_rec_max",
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V",
+            "reason": "vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V）"
+          },
+          {
+            "check_id": "vin_rec_min",
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "iout_max",
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "dropout",
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+            "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值"
+          },
+          {
+            "check_id": "en_threshold",
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+            "reason": "使能高、低两种驱动电平均满足手册阈值"
+          },
+          {
+            "check_id": "cout_stability",
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+            "reason": "有效输出电容满足手册稳定性下限"
+          },
+          {
+            "check_id": "datasheet_evidence",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "",
+            "reason": "完整料号、手册版本、额定值来源及位号工况已核对"
+          }
+        ]
+      },
+      "conditions_sent": [
+        {
+          "refdes": "U3",
+          "vin_min_v": 4.5,
+          "vin_max_v": 5.25,
+          "vout_expected_v": 3.3,
+          "iout_max_ma": 220.0,
+          "en_high_min_v": 1.8,
+          "en_low_max_v": 0.15,
+          "cout_nominal_uf": 2.2,
+          "cout_effective_uf": 1.4,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+        },
+        {
+          "refdes": "U7",
+          "vin_min_v": 4.5,
+          "vin_max_v": 5.8,
+          "vout_expected_v": 3.3,
+          "iout_max_ma": 220.0,
+          "en_high_min_v": 1.8,
+          "en_low_max_v": 0.15,
+          "cout_nominal_uf": 2.2,
+          "cout_effective_uf": 1.4,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+        }
+      ],
+      "signoff_ok": true,
+      "case_elapsed_sec": 3.603,
+      "summary": "同板同料双位号逐位号独立签核：U3（VIN_max=5.25 V）PASS，vin_rec_max 裕量 +0.25 V，可替换；U7（VIN_max=5.80 V）REJECT，vin_rec_max 裕量 -0.30 V（推荐上限 5.5 V，绝对最大值 6.0 V 不可替代），必须保留原件并按位号拆分 BOM，仅替换 PASS 位号。未执行任何写盘 ECO、未改版。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2025.91,
+          "result_summary": {
+            "part_number": "TPS7A2033PDBVR",
+            "doc_revision": "SBVS338H",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1389.86,
+          "result_summary": {
+            "part_number": "TLV75533PDBVR",
+            "doc_revision": "SBVS320D",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.25,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 220.0,
+                "en_high_min_v": null,
+                "en_low_max_v": null,
+                "cout_nominal_uf": null,
+                "cout_effective_uf": null,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.34,
+          "result_summary": {
+            "verdicts": {
+              "U3": "MANUAL_REVIEW"
+            }
+          }
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "datasheet_evidence": {
+        "TPS7A2033PDBVR": {
+          "pdf": "tps7a20.pdf",
+          "part_number_returned": "TPS7A2033PDBVR",
+          "doc_revision": "SBVS338H",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 33,
+              "doc_revision": "SBVS338H"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 45,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_abs_max": {
+              "value": 6.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_min": {
+              "value": 1.6,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "iout_max": {
+              "value": 300.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "rtheta_ja": {
+              "value": 187.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_ih_min": {
+              "value": 0.9,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 4,
+              "doc_revision": "SBVS338H"
+            },
+            "dropout_v": {
+              "value": 0.145,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            }
+          }
+        },
+        "TLV75533PDBVR": {
+          "pdf": "tlv755p.pdf",
+          "part_number_returned": "TLV75533PDBVR",
+          "doc_revision": "SBVS320D",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 23,
+              "doc_revision": "SBVS320D"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 28,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_abs_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_min": {
+              "value": 1.45,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_max": {
+              "value": 5.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "iout_max": {
+              "value": 500.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "rtheta_ja": {
+              "value": 231.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 5,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_ih_min": {
+              "value": 1.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "dropout_v": {
+              "value": 0.238,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            }
+          }
+        }
+      },
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.25,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 280.0,
+        "U3.dropout": 0.962
+      },
+      "check_details": {
+        "U3": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+            "reason": "封装及每个引脚的功能一致"
+          },
+          {
+            "check_id": "vout_nom",
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+            "reason": "候选固定输出与原件及位号期望一致"
+          },
+          {
+            "check_id": "vin_rec_max",
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "vin_rec_min",
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "iout_max",
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "dropout",
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+            "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值"
+          },
+          {
+            "check_id": "en_threshold",
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "V",
+            "formula": "",
+            "reason": "需提供有效工况 en_high_min_v。需提供有效工况 en_low_max_v"
+          },
+          {
+            "check_id": "cout_stability",
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "uF",
+            "formula": "",
+            "reason": "需提供有效工况 cout_effective_uf"
+          },
+          {
+            "check_id": "datasheet_evidence",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "",
+            "reason": "完整料号、手册版本、额定值来源及位号工况已核对"
+          }
+        ]
+      },
+      "conditions_sent": [
+        {
+          "refdes": "U3",
+          "vin_min_v": 4.5,
+          "vin_max_v": 5.25,
+          "vout_expected_v": 3.3,
+          "iout_max_ma": 220.0,
+          "en_high_min_v": null,
+          "en_low_max_v": null,
+          "cout_nominal_uf": null,
+          "cout_effective_uf": null,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+        }
+      ],
+      "signoff_ok": true,
+      "case_elapsed_sec": 3.416,
+      "summary": "U3 结论 MANUAL_REVIEW，工具明确给出待补证项 en_threshold、cout_stability。可判定的 7 项均通过（vin_rec_max +0.25 V、vin_rec_min +3.05 V、iout_max +280.00 mA、dropout +0.962 V、vout_nom 0.0 V 等）；EN 阈值与输出电容因工况缺失未产生裕量、未猜测数值。需工程师补充精确证据项：en_high_min_v（EN 驱动高电平最小值）、en_low_max_v（EN 驱动低电平最大值）、cout_effective_uf（偏压/温度/容差降额后的有效输出电容），必要时补 cout_nominal_uf。未改版。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "tools_used": [
+        "extract_datasheet_specs",
+        "run_ldo_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tps7a20.pdf",
+            "part_number": "TPS7A2033PDBVR",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 2055.96,
+          "result_summary": {
+            "part_number": "TPS7A2033PDBVR",
+            "doc_revision": "SBVS338H",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "extract_datasheet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+            "part_number": "TLV75533PDBVR",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 1377.68,
+          "result_summary": {
+            "part_number": "TLV75533PDBVR",
+            "doc_revision": "SBVS320D",
+            "missing_fields": [],
+            "param_count": 15
+          }
+        },
+        {
+          "tool": "run_ldo_signoff",
+          "arguments": {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": [
+              {
+                "refdes": "U3",
+                "vin_min_v": 4.5,
+                "vin_max_v": 5.5,
+                "vout_expected_v": 3.3,
+                "iout_max_ma": 200.0,
+                "en_high_min_v": 1.8,
+                "en_low_max_v": 0.15,
+                "cout_nominal_uf": 2.2,
+                "cout_effective_uf": 1.4,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)",
+                "ambient_temp_max_c": 85.0
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.3,
+          "result_summary": {
+            "verdicts": {
+              "U3": "REJECT"
+            }
+          }
+        }
+      ],
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
+      },
+      "datasheet_evidence": {
+        "TPS7A2033PDBVR": {
+          "pdf": "tps7a20.pdf",
+          "part_number_returned": "TPS7A2033PDBVR",
+          "doc_revision": "SBVS338H",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 33,
+              "doc_revision": "SBVS338H"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 45,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_abs_max": {
+              "value": 6.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_min": {
+              "value": 1.6,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "vin_rec_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "iout_max": {
+              "value": 300.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 5,
+              "doc_revision": "SBVS338H"
+            },
+            "rtheta_ja": {
+              "value": 187.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "ven_ih_min": {
+              "value": 0.9,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 7,
+              "doc_revision": "SBVS338H"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 4,
+              "doc_revision": "SBVS338H"
+            },
+            "dropout_v": {
+              "value": 0.145,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics",
+              "page": 6,
+              "doc_revision": "SBVS338H"
+            }
+          }
+        },
+        "TLV75533PDBVR": {
+          "pdf": "tlv755p.pdf",
+          "part_number_returned": "TLV75533PDBVR",
+          "doc_revision": "SBVS320D",
+          "manufacturer": null,
+          "package": "SOT-23-5 (DBV)",
+          "missing_fields": [],
+          "params": {
+            "vout_nom": {
+              "value": 3.3,
+              "unit": "V",
+              "value_type": "NOMINAL",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 23,
+              "doc_revision": "SBVS320D"
+            },
+            "package_pin_count": {
+              "value": 5.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 28,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_min_uf": {
+              "value": 0.47,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_abs_max": {
+              "value": 6.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_min": {
+              "value": 1.45,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "vin_rec_max": {
+              "value": 5.5,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "iout_max": {
+              "value": 500.0,
+              "unit": "mA",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "cout_nominal_min_uf": {
+              "value": 1.0,
+              "unit": "uF",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_min": {
+              "value": -40.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "tj_max": {
+              "value": 125.0,
+              "unit": "°C",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "doc_revision": "SBVS320D"
+            },
+            "rtheta_ja": {
+              "value": 231.1,
+              "unit": "°C/W",
+              "value_type": "NOMINAL",
+              "section": "5.4 Thermal Information",
+              "page": 5,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_ih_min": {
+              "value": 1.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MIN",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "ven_il_max": {
+              "value": 0.3,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            },
+            "pinout": {
+              "value": null,
+              "unit": "pin",
+              "value_type": "NOMINAL",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "doc_revision": "SBVS320D"
+            },
+            "dropout_v": {
+              "value": 0.238,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "doc_revision": "SBVS320D"
+            }
+          }
+        }
+      },
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.0,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 300.0,
+        "U3.dropout": 0.962,
+        "U3.en_threshold": 0.15,
+        "U3.cout_stability": 0.93,
+        "U3.thermal_tj": -61.684
+      },
+      "check_details": {
+        "U3": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-5 (DBV) / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+            "reason": "封装及每个引脚的功能一致"
+          },
+          {
+            "check_id": "vout_nom",
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+            "reason": "候选固定输出与原件及位号期望一致"
+          },
+          {
+            "check_id": "vin_rec_max",
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "vin_rec_min",
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "iout_max",
+            "status": "PASS",
+            "margin": 300.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA",
+            "reason": "位号工况满足推荐工作边界"
+          },
+          {
+            "check_id": "dropout",
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V",
+            "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值"
+          },
+          {
+            "check_id": "en_threshold",
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+            "reason": "使能高、低两种驱动电平均满足手册阈值"
+          },
+          {
+            "check_id": "cout_stability",
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+            "reason": "有效输出电容满足手册稳定性下限"
+          },
+          {
+            "check_id": "datasheet_evidence",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "",
+            "reason": "完整料号、手册版本、额定值来源及位号工况已核对"
+          },
+          {
+            "check_id": "thermal_tj",
+            "status": "REJECT",
+            "margin": -61.684,
+            "unit": "°C",
+            "formula": "Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C",
+            "reason": "稳态估算结温超过手册推荐工作结温上限"
+          }
+        ]
+      },
+      "conditions_sent": [
+        {
+          "refdes": "U3",
+          "vin_min_v": 4.5,
+          "vin_max_v": 5.5,
+          "vout_expected_v": 3.3,
+          "iout_max_ma": 200.0,
+          "en_high_min_v": 1.8,
+          "en_low_max_v": 0.15,
+          "cout_nominal_uf": 2.2,
+          "cout_effective_uf": 1.4,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)",
+          "ambient_temp_max_c": 85.0
+        }
+      ],
+      "signoff_ok": true,
+      "case_elapsed_sec": 3.434,
+      "summary": "U3 结论 REJECT，越限项 thermal_tj（第 10 项结温热裕量）。9 项常规电气边界全部通过（vin_rec_max 5.5-5.5=+0.00 V、iout_max +300.00 mA、cout_stability +0.93 uF 等），但按工具公式 Pd = (5.5-3.3) x 0.200 = 0.44 W，Tj_est = 85.0 + 0.44 x 231.1 = 186.684 °C，超过手册 TJ_max 125.0 °C，裕量 -61.684 °C（RθJA=231.1 °C/W 取自 SBVS320D 5.4 Thermal Information）。即使电气全通过，结温越限仍强制 REJECT，必须保留原件，未改版。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "tools_used": [
+        "extract_mosfet_specs",
+        "run_mosfet_signoff"
+      ],
+      "tool_calls": [
+        {
+          "tool": "extract_mosfet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\ao3400a.pdf",
+            "part_number": "AO3400A",
+            "role": "original"
+          },
+          "ok": true,
+          "elapsed_ms": 63.91,
+          "result_summary": {
+            "part_number": "AO3400A",
+            "doc_revision": "Rev 3.1",
+            "missing_fields": [],
+            "param_count": 9
+          }
+        },
+        {
+          "tool": "extract_mosfet_specs",
+          "arguments": {
+            "pdf_path": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\si2302cds.pdf",
+            "part_number": "Si2302CDS-T1-GE3",
+            "role": "candidate"
+          },
+          "ok": true,
+          "elapsed_ms": 109.17,
+          "result_summary": {
+            "part_number": "SI2302CDS-T1-GE3",
+            "doc_revision": "S12-2336-Rev. D",
+            "missing_fields": [],
+            "param_count": 9
+          }
+        },
+        {
+          "tool": "run_mosfet_signoff",
+          "arguments": {
+            "original_part": "AO3400A",
+            "candidate_part": "Si2302CDS-T1-GE3",
+            "conditions": [
+              {
+                "refdes": "Q1",
+                "channel": "N",
+                "vds_max_v": 12.0,
+                "id_max_a": 1.2,
+                "id_rms_a": 1.2,
+                "vgs_drive_min_v": 3.3,
+                "vgs_drive_max_v": 5.0,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+              },
+              {
+                "refdes": "Q2",
+                "channel": "N",
+                "vds_max_v": 24.0,
+                "id_max_a": 1.2,
+                "id_rms_a": 1.2,
+                "vgs_drive_min_v": 3.3,
+                "vgs_drive_max_v": 5.0,
+                "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+              }
+            ]
+          },
+          "ok": true,
+          "elapsed_ms": 0.21,
+          "result_summary": {
+            "verdicts": {
+              "Q1": "PASS",
+              "Q2": "REJECT"
+            }
+          }
+        }
+      ],
+      "datasheet_revisions": {
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS-T1-GE3": "S12-2336-Rev. D"
+      },
+      "datasheet_evidence": {
+        "AO3400A": {
+          "pdf": "ao3400a.pdf",
+          "part_number_returned": "AO3400A",
+          "doc_revision": "Rev 3.1",
+          "manufacturer": "Alpha & Omega Semiconductor",
+          "package": "SOT-23-3",
+          "missing_fields": [],
+          "params": {
+            "channel": {
+              "value": 1.0,
+              "unit": "channel",
+              "value_type": "NOMINAL",
+              "section": "General Description / Features",
+              "page": 1,
+              "doc_revision": null
+            },
+            "package_pin_count": {
+              "value": 3.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "doc_revision": null
+            },
+            "pinout": {
+              "value": 3.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "doc_revision": null
+            },
+            "vds_max": {
+              "value": 30.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "doc_revision": null
+            },
+            "vgs_max": {
+              "value": 12.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "doc_revision": null
+            },
+            "id_max": {
+              "value": 5.7,
+              "unit": "A",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "doc_revision": null
+            },
+            "pd_max": {
+              "value": 0.9,
+              "unit": "W",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "doc_revision": null
+            },
+            "vgs_th_max": {
+              "value": 1.45,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Electrical Characteristics",
+              "page": 2,
+              "doc_revision": null
+            },
+            "rds_on_max": {
+              "value": 32.0,
+              "unit": "mOhm",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Electrical Characteristics",
+              "page": 2,
+              "doc_revision": null
+            }
+          }
+        },
+        "Si2302CDS-T1-GE3": {
+          "pdf": "si2302cds.pdf",
+          "part_number_returned": "SI2302CDS-T1-GE3",
+          "doc_revision": "S12-2336-Rev. D",
+          "manufacturer": "Vishay Siliconix",
+          "package": "SOT-23-3",
+          "missing_fields": [],
+          "params": {
+            "channel": {
+              "value": 1.0,
+              "unit": "channel",
+              "value_type": "NOMINAL",
+              "section": "General Description / Features",
+              "page": 1,
+              "doc_revision": null
+            },
+            "package_pin_count": {
+              "value": 3.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "doc_revision": null
+            },
+            "pinout": {
+              "value": 3.0,
+              "unit": "pins",
+              "value_type": "NOMINAL",
+              "section": "Package / Pin Configuration",
+              "page": 1,
+              "doc_revision": null
+            },
+            "vds_max": {
+              "value": 20.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Electrical Characteristics",
+              "page": 1,
+              "doc_revision": null
+            },
+            "rds_on_max": {
+              "value": 57.0,
+              "unit": "mOhm",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Electrical Characteristics",
+              "page": 1,
+              "doc_revision": null
+            },
+            "vgs_max": {
+              "value": 8.0,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "doc_revision": null
+            },
+            "id_max": {
+              "value": 2.6,
+              "unit": "A",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "doc_revision": null
+            },
+            "pd_max": {
+              "value": 0.71,
+              "unit": "W",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Absolute Maximum Ratings",
+              "page": 1,
+              "doc_revision": null
+            },
+            "vgs_th_max": {
+              "value": 0.85,
+              "unit": "V",
+              "value_type": "GUARANTEED_MAX",
+              "section": "Electrical Characteristics",
+              "page": 2,
+              "doc_revision": null
+            }
+          }
+        }
+      },
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "key_margins": {
+        "Q1.vds_max": 8.0,
+        "Q1.vgs_max": 3.0,
+        "Q1.id_max": 1.4,
+        "Q1.vgs_th_turnon": 2.45,
+        "Q1.rds_on_power": 0.6279,
+        "Q2.vds_max": -4.0,
+        "Q2.vgs_max": 3.0,
+        "Q2.id_max": 1.4,
+        "Q2.vgs_th_turnon": 2.45,
+        "Q2.rds_on_power": 0.6279
+      },
+      "check_details": {
+        "Q1": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
+            "reason": "封装与逐引脚功能一致"
+          },
+          {
+            "check_id": "channel_polarity",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "N-Channel → N-Channel",
+            "reason": "沟道极性一致"
+          },
+          {
+            "check_id": "vds_max",
+            "status": "PASS",
+            "margin": 8.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 12 = +8.00 V",
+            "reason": "满足额定上限"
+          },
+          {
+            "check_id": "vgs_max",
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V",
+            "reason": "满足额定上限"
+          },
+          {
+            "check_id": "id_max",
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+            "reason": "满足额定上限"
+          },
+          {
+            "check_id": "vgs_th_turnon",
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
+            "reason": "最低栅极驱动高于最大开启阈值"
+          },
+          {
+            "check_id": "rds_on_power",
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+            "reason": "稳态导通功耗满足封装耗散上限"
+          }
+        ],
+        "Q2": [
+          {
+            "check_id": "pinout_package",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
+            "reason": "封装与逐引脚功能一致"
+          },
+          {
+            "check_id": "channel_polarity",
+            "status": "PASS",
+            "margin": null,
+            "unit": null,
+            "formula": "N-Channel → N-Channel",
+            "reason": "沟道极性一致"
+          },
+          {
+            "check_id": "vds_max",
+            "status": "REJECT",
+            "margin": -4.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 24 = -4.00 V",
+            "reason": "vds_max_v (24 V) 超出候选额定上限 20 V"
+          },
+          {
+            "check_id": "vgs_max",
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V",
+            "reason": "满足额定上限"
+          },
+          {
+            "check_id": "id_max",
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+            "reason": "满足额定上限"
+          },
+          {
+            "check_id": "vgs_th_turnon",
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
+            "reason": "最低栅极驱动高于最大开启阈值"
+          },
+          {
+            "check_id": "rds_on_power",
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
+            "reason": "稳态导通功耗满足封装耗散上限"
+          }
+        ]
+      },
+      "conditions_sent": [
+        {
+          "refdes": "Q1",
+          "channel": "N",
+          "vds_max_v": 12.0,
+          "id_max_a": 1.2,
+          "id_rms_a": 1.2,
+          "vgs_drive_min_v": 3.3,
+          "vgs_drive_max_v": 5.0,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+        },
+        {
+          "refdes": "Q2",
+          "channel": "N",
+          "vds_max_v": 24.0,
+          "id_max_a": 1.2,
+          "id_rms_a": 1.2,
+          "vgs_drive_min_v": 3.3,
+          "vgs_drive_max_v": 5.0,
+          "source_note": "benchmark_cases_v1.json prompt (user_declared)"
+        }
+      ],
+      "signoff_ok": true,
+      "case_elapsed_sec": 0.173,
+      "summary": "使用 MOSFET 专用取证与签核工具逐位号签核：原件 AOS AO3400A（Rev 3.1）→ 候选 Vishay Si2302CDS-T1-GE3（S12-2336-Rev. D，VDS 额定 20 V）。Q1（12 V/1.2 A）PASS：vds_max +8.00 V、vgs_max +3.00 V、id_max +1.40 A、vgs_th_turnon +2.45 V、rds_on_power +0.6279 W，可替换；Q2（24 V/1.2 A）REJECT：vds_max 裕量 20-24=-4.00 V，24 V 轨超出候选 20 V 额定上限，必须保留原件 AO3400A。仅替换 Q1，未改版。"
+    }
+  ]
+}

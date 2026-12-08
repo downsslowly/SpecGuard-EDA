@@ -1,6 +1,6 @@
 # SpecGuard-EDA 跨厂商多模型同版同例实测横评报告（G5）
 
-> `#嘉立创EDA AI生态热身赛` ｜ 生成时间：`2026-12-09T01:18:53` ｜ 评测版本：Commit `bbaa115` ｜ 覆盖 **5 家全球厂商 · 8 款真实模型**
+> `#嘉立创EDA AI生态热身赛` ｜ 生成时间：`2026-12-09T01:27:09` ｜ 评测版本：Commit `bbaa115` ｜ 覆盖 **7 家全球厂商 · 10 款真实模型**
 
 ## 一、跨厂商多模型综合通过率与工具遵从度矩阵
 
@@ -8,6 +8,8 @@
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **DeepSeek** | `deepseek-v4.1-flash` | WorkBuddy ACP (local) | 6/6 | **100.0%** | 6/6 | 6/6 | 17.5 | [`DeepSeek__deepseek-v4.1-flash.json`](raw/DeepSeek__deepseek-v4.1-flash.json) |
 | **Zhipu** | `glm-5.4` | WorkBuddy 本地 ACP | 6/6 | **100.0%** | 6/6 | 6/6 | 18.0 | [`Zhipu__glm-5.4.json`](raw/Zhipu__glm-5.4.json) |
+| **MiniMax** | `minimax-m4` | WorkBuddy local ACP | 6/6 | **100.0%** | 6/6 | 6/6 | 20.7 | [`MiniMax__minimax-m4.json`](raw/MiniMax__minimax-m4.json) |
+| **Tencent** | `hy4std` | WorkBuddy 本地 ACP | 6/6 | **100.0%** | 6/6 | 6/6 | 21.4 | [`Tencent__hy4std.json`](raw/Tencent__hy4std.json) |
 | **Anthropic** | `claude-sonnet-5-5` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 73.5 | [`Anthropic__claude-sonnet-5-5.json`](raw/Anthropic__claude-sonnet-5-5.json) |
 | **Anthropic** | `claude-opus-5-5` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 127.0 | [`Anthropic__claude-opus-5-5.json`](raw/Anthropic__claude-opus-5-5.json) |
 | **Google** | `gemini-4-neon` | Antigravity | 6/6 | **100.0%** | 6/6 | 6/6 | 162.0 | [`Google__gemini-4-neon.json`](raw/Google__gemini-4-neon.json) |
@@ -21,6 +23,8 @@
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | DeepSeek · `deepseek-v4.1-flash` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Zhipu · `glm-5.4` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
+| MiniMax · `minimax-m4` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
+| Tencent · `hy4std` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Anthropic · `claude-sonnet-5-5` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Anthropic · `claude-opus-5-5` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |
 | Google · `gemini-4-neon` | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** | **PASS** |

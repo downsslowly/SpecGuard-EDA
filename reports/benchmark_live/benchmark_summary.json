@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-09T01:18:53",
+  "generated_at": "2026-12-09T01:27:09",
   "suite_version": "specguard-eda-v0.1.0-6cases",
   "repo_commit": "bbaa115",
-  "vendor_count": 5,
-  "model_count": 8,
+  "vendor_count": 7,
+  "model_count": 10,
   "cases": [
     {
       "case_id": "case1_u3_pass",
@@ -96,6 +96,52 @@
         "case6_mosfet_dual_selective": "PASS"
       },
       "log_file": "raw/Zhipu__glm-5.4.json"
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "minimax-m4",
+      "runtime": "WorkBuddy local ACP",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:18:00",
+      "finished_at": "2026-12-09T01:18:21",
+      "duration_sec": 20.694,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/MiniMax__minimax-m4.json"
+    },
+    {
+      "vendor": "Tencent",
+      "model": "hy4std",
+      "runtime": "WorkBuddy 本地 ACP",
+      "repo_commit": "bbaa115",
+      "started_at": "2026-12-09T01:19:53+08:00",
+      "finished_at": "2026-12-09T01:20:15+08:00",
+      "duration_sec": 21.404,
+      "passed_count": 6,
+      "total_cases": 6,
+      "pass_rate_pct": 100.0,
+      "tools_verified_count": 6,
+      "revisions_verified_count": 6,
+      "per_case": {
+        "case1_u3_pass": "PASS",
+        "case2_u7_reject_rec_vs_abs": "PASS",
+        "case3_dual_refdes_selective": "PASS",
+        "case4_missing_evidence_review": "PASS",
+        "case5_thermal_tj_reject_85c": "PASS",
+        "case6_mosfet_dual_selective": "PASS"
+      },
+      "log_file": "raw/Tencent__hy4std.json"
     },
     {
       "vendor": "Anthropic",
@@ -1762,6 +1808,464 @@
       "log_file": "raw/Google__gemini-4-neon.json"
     },
     {
+      "vendor": "MiniMax",
+      "model": "minimax-m4",
+      "runtime": "WorkBuddy local ACP",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": {
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          }
+        }
+      },
+      "log_file": "raw/MiniMax__minimax-m4.json"
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "minimax-m4",
+      "runtime": "WorkBuddy local ACP",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7": {
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          }
+        }
+      },
+      "log_file": "raw/MiniMax__minimax-m4.json"
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "minimax-m4",
+      "runtime": "WorkBuddy local ACP",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": {
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          }
+        },
+        "U7": {
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "REJECT",
+            "margin": -0.3,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          }
+        }
+      },
+      "log_file": "raw/MiniMax__minimax-m4.json"
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "minimax-m4",
+      "runtime": "WorkBuddy local ACP",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": {
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.25,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 280.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 220 = +280.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "V",
+            "formula": ""
+          },
+          "cout_stability": {
+            "status": "MANUAL_REVIEW",
+            "margin": null,
+            "unit": "uF",
+            "formula": ""
+          }
+        }
+      },
+      "log_file": "raw/MiniMax__minimax-m4.json"
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "minimax-m4",
+      "runtime": "WorkBuddy local ACP",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3": {
+          "vout_nom": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V"
+          },
+          "vin_rec_max": {
+            "status": "PASS",
+            "margin": 0.0,
+            "unit": "V",
+            "formula": "vin_rec_max - vin_max_v = 5.5 - 5.5 = +0.00 V"
+          },
+          "vin_rec_min": {
+            "status": "PASS",
+            "margin": 3.05,
+            "unit": "V",
+            "formula": "vin_min_v - vin_rec_min = 4.5 - 1.45 = +3.05 V"
+          },
+          "iout_max": {
+            "status": "PASS",
+            "margin": 300.0,
+            "unit": "mA",
+            "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA"
+          },
+          "dropout": {
+            "status": "PASS",
+            "margin": 0.962,
+            "unit": "V",
+            "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V；可用压差 - VDO_max = 1.2 - 0.238 = +0.962 V"
+          },
+          "en_threshold": {
+            "status": "PASS",
+            "margin": 0.15,
+            "unit": "V",
+            "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V"
+          },
+          "cout_stability": {
+            "status": "PASS",
+            "margin": 0.93,
+            "unit": "uF",
+            "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF"
+          },
+          "thermal_tj": {
+            "status": "REJECT",
+            "margin": -61.684,
+            "unit": "°C",
+            "formula": "Pd = max(0, 5.5 - 3.3) × (200.0 / 1000) = 0.44 W；Tj_est = 85.0 °C + 0.44 W × 231.1 °C/W = 186.684 °C；tj_max - Tj_est = 125.0 - 186.684 = -61.684 °C"
+          }
+        }
+      },
+      "log_file": "raw/MiniMax__minimax-m4.json"
+    },
+    {
+      "vendor": "MiniMax",
+      "model": "minimax-m4",
+      "runtime": "WorkBuddy local ACP",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1": {
+          "vds_max": {
+            "status": "PASS",
+            "margin": 8.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 12 = +8.00 V"
+          },
+          "vgs_max": {
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V"
+          },
+          "id_max": {
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A"
+          },
+          "vgs_th_turnon": {
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V"
+          },
+          "rds_on_power": {
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+          }
+        },
+        "Q2": {
+          "vds_max": {
+            "status": "REJECT",
+            "margin": -4.0,
+            "unit": "V",
+            "formula": "vds_max - vds_max_v = 20 - 24 = -4.00 V"
+          },
+          "vgs_max": {
+            "status": "PASS",
+            "margin": 3.0,
+            "unit": "V",
+            "formula": "vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V"
+          },
+          "id_max": {
+            "status": "PASS",
+            "margin": 1.4,
+            "unit": "A",
+            "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A"
+          },
+          "vgs_th_turnon": {
+            "status": "PASS",
+            "margin": 2.45,
+            "unit": "V",
+            "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V"
+          },
+          "rds_on_power": {
+            "status": "PASS",
+            "margin": 0.6279,
+            "unit": "W",
+            "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
+          }
+        }
+      },
+      "log_file": "raw/MiniMax__minimax-m4.json"
+    },
+    {
       "vendor": "OpenAI",
       "model": "gpt-6.2-astra",
       "runtime": "Codex · orange",
@@ -2024,6 +2528,181 @@
         "Q2": "vds_max - vds_max_v = 20 - 24 = -4.00 V vds_max_v (24 V) 超出候选额定上限 20 V。vgs_max - vgs_drive_max_v = 8 - 5 = +3.00 V。id_max - id_max_a = 2.6 - 1.2 = +1.40 A。VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V。PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W"
       },
       "log_file": "raw/OpenAI__gpt-6.2-sol.json"
+    },
+    {
+      "vendor": "Tencent",
+      "model": "hy4std",
+      "runtime": "WorkBuddy 本地 ACP",
+      "case_id": "case1_u3_pass",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS"
+      },
+      "actual_verdicts": {
+        "U3": "PASS"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.25,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 280.0,
+        "U3.dropout": 0.962,
+        "U3.en_threshold": 0.15,
+        "U3.cout_stability": 0.93
+      },
+      "log_file": "raw/Tencent__hy4std.json"
+    },
+    {
+      "vendor": "Tencent",
+      "model": "hy4std",
+      "runtime": "WorkBuddy 本地 ACP",
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U7.vout_nom": 0.0,
+        "U7.vin_rec_max": -0.3,
+        "U7.vin_rec_min": 3.05,
+        "U7.iout_max": 280.0,
+        "U7.dropout": 0.962,
+        "U7.en_threshold": 0.15,
+        "U7.cout_stability": 0.93
+      },
+      "log_file": "raw/Tencent__hy4std.json"
+    },
+    {
+      "vendor": "Tencent",
+      "model": "hy4std",
+      "runtime": "WorkBuddy 本地 ACP",
+      "case_id": "case3_dual_refdes_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.25,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 280.0,
+        "U3.dropout": 0.962,
+        "U3.en_threshold": 0.15,
+        "U3.cout_stability": 0.93,
+        "U7.vout_nom": 0.0,
+        "U7.vin_rec_max": -0.3,
+        "U7.vin_rec_min": 3.05,
+        "U7.iout_max": 280.0,
+        "U7.dropout": 0.962,
+        "U7.en_threshold": 0.15,
+        "U7.cout_stability": 0.93
+      },
+      "log_file": "raw/Tencent__hy4std.json"
+    },
+    {
+      "vendor": "Tencent",
+      "model": "hy4std",
+      "runtime": "WorkBuddy 本地 ACP",
+      "case_id": "case4_missing_evidence_review",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "actual_verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.25,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 280.0,
+        "U3.dropout": 0.962
+      },
+      "log_file": "raw/Tencent__hy4std.json"
+    },
+    {
+      "vendor": "Tencent",
+      "model": "hy4std",
+      "runtime": "WorkBuddy 本地 ACP",
+      "case_id": "case5_thermal_tj_reject_85c",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "U3": "REJECT"
+      },
+      "actual_verdicts": {
+        "U3": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "U3.vout_nom": 0.0,
+        "U3.vin_rec_max": 0.0,
+        "U3.vin_rec_min": 3.05,
+        "U3.iout_max": 300.0,
+        "U3.dropout": 0.962,
+        "U3.en_threshold": 0.15,
+        "U3.cout_stability": 0.93,
+        "U3.thermal_tj": -61.684
+      },
+      "log_file": "raw/Tencent__hy4std.json"
+    },
+    {
+      "vendor": "Tencent",
+      "model": "hy4std",
+      "runtime": "WorkBuddy 本地 ACP",
+      "case_id": "case6_mosfet_dual_selective",
+      "passed": true,
+      "verdict_match": true,
+      "tools_ok": true,
+      "revisions_ok": true,
+      "expected_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "actual_verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "missing_tools": [],
+      "key_margins": {
+        "Q1.vds_max": 8.0,
+        "Q1.vgs_max": 3.0,
+        "Q1.id_max": 1.4,
+        "Q1.vgs_th_turnon": 2.45,
+        "Q1.rds_on_power": 0.6279,
+        "Q2.vds_max": -4.0,
+        "Q2.vgs_max": 3.0,
+        "Q2.id_max": 1.4,
+        "Q2.vgs_th_turnon": 2.45,
+        "Q2.rds_on_power": 0.6279
+      },
+      "log_file": "raw/Tencent__hy4std.json"
     },
     {
       "vendor": "Zhipu",
