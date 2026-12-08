@@ -1,0 +1,319 @@
+"""Deterministic per-designator signoff for fixed-output LDO substitutions."""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Optional
+
+from .datasheet_evidence import (
+    dropout_current_ma, dropout_temperature, dropout_voltage_applies, quantity_in,
+)
+from .models import (
+    CheckItemResult, DeviceSpecSheet, EvidenceRef, OperatingCondition, RefdesContext,
+    RefdesSignOffResult, SignOffStatus, SpecValueType,
+)
+
+_MIN = SpecValueType.GUARANTEED_MIN
+_MAX = SpecValueType.GUARANTEED_MAX
+_NOM = SpecValueType.NOMINAL
+_TYP = SpecValueType.TYPICAL
+_RANGE = SpecValueType.RANGE
+_REC = re.compile(r"recommended operating|operating (?:conditions|ratings|range)|推荐工作|建议工作", re.I)
+_ABS = re.compile(r"absolute max|绝对最大", re.I)
+
+
+def _difference(a: float, b: float) -> float:
+    # Adjacent decimal limits and exact equality must survive unit conversion.
+    return float(Decimal(str(a)) - Decimal(str(b)))
+
+
+def _signed(value: float) -> str:
+    integer, _, fraction = format(Decimal(str(value)), "+f").partition(".")
+    return integer + "." + fraction.rstrip("0").ljust(2, "0")
+
+
+@dataclass
+class _Check:
+    check_id: str
+    title: str
+    unit: str | None = None
+    evidence: list[EvidenceRef] = field(default_factory=list)
+    gaps: dict[str, str] = field(default_factory=dict)
+    failures: list[str] = field(default_factory=list)
+    formulas: list[str] = field(default_factory=list)
+    margins: list[float] = field(default_factory=list)
+
+    def cite(self, ref):
+        if ref not in self.evidence:
+            self.evidence.append(ref)
+
+    def board(self, condition, key, *, nonnegative=False):
+        value = getattr(condition, key)
+        if value is None or not math.isfinite(value) or (nonnegative and value < 0):
+            self.gaps["condition." + key] = f"需提供有效工况 {key}"
+            return None
+        return value
+
+    def spec(self, sheet, role, key, kind, unit, *, section=None, allow_typ=False):
+        p = sheet.params.get(key)
+        gap = f"{role}.{key}"
+        if not p or key in sheet.missing_fields:
+            self.gaps[gap] = f"缺少 {sheet.part_number} 的 {key}"
+            return None
+        ev = p.evidence
+        self.cite(ev)
+        if (p.name != key or ev.page < 1 or not ev.quote.strip() or not ev.section.strip()
+                or not ev.datasheet_file.strip() or ev.part_number.upper() != sheet.part_number.upper()
+                or not ev.doc_revision or sheet.doc_revision and sheet.doc_revision != ev.doc_revision):
+            self.gaps[gap] = f"{key} 缺少匹配该料号及版本的原句、页码或章节"
+            return None
+        location = ev.section + " " + (ev.table_or_clause or "")
+        if (section and not section.search(location)) or (key != "vin_abs_max" and _ABS.search(location)):
+            self.gaps[gap] = f"{key} 的引文未来自对应额定值表（{ev.section}）"
+            return None
+        if p.value_type == _TYP and allow_typ:
+            value = p.value
+        elif kind == _NOM and p.value_type == _NOM:
+            value = p.value
+        elif kind in (_MIN, _MAX) and p.value_type in (kind, _RANGE):
+            bound = p.min_value if kind == _MIN else p.max_value
+            if p.value_type == _RANGE:
+                value = bound
+            else:
+                if bound is not None and p.value is not None and bound != p.value:
+                    self.gaps[gap] = f"{key} 的数值与所声明的保证边界冲突"
+                    return None
+                value = bound if bound is not None else p.value
+        else:
+            self.gaps[gap] = f"{key} 需要 {kind.value} 边界，实际为 {p.value_type.value}"
+            return None
+        converted = quantity_in(value, p.unit, unit)
+        if converted is None or (unit in ("mA", "uF") or key == "dropout_v") and converted < 0:
+            self.gaps[gap] = f"{key} 缺少可换算至 {unit} 的有限数值"
+            return None
+        return converted
+
+    def compare(self, upper, lower, expression, failure, *, strict=False):
+        if upper is None or lower is None:
+            return
+        margin = _difference(upper, lower)
+        self.margins.append(margin)
+        self.formulas.append(f"{expression} = {upper:g} - {lower:g} = {_signed(margin)} {self.unit}")
+        if margin < 0 or strict and margin == 0:
+            self.failures.append(failure)
+
+    def result(self, passed):
+        status = SignOffStatus.PASS
+        if self.failures:
+            status = SignOffStatus.REJECT
+        elif self.gaps:
+            status = SignOffStatus.MANUAL_REVIEW
+        return CheckItemResult(
+            check_id=self.check_id, title=self.title, status=status,
+            margin=min(self.margins, default=None), unit=self.unit, formula="；".join(self.formulas),
+            reason="。".join([*self.failures, *self.gaps.values()]) or passed,
+            evidence=self.evidence, missing_evidence=list(self.gaps),
+        )
+
+
+def _pin_name(name):
+    name = name.strip().upper()
+    return {"VIN": "IN", "VOUT": "OUT", "ENABLE": "EN", "GROUND": "GND", "N/C": "NC"}.get(name, name)
+
+
+def _pinout(original, candidate):
+    c = _Check("pinout_package", "封装与逐引脚功能")
+    maps = []
+    incomplete = False
+    for role, sheet in (("original", original), ("candidate", candidate)):
+        for key in ("package_pin_count", "pinout"):
+            if key in sheet.params:
+                c.cite(sheet.params[key].evidence)
+        if not sheet.package or "package" in sheet.missing_fields:
+            c.gaps[role + ".package"] = f"缺少 {sheet.part_number} 的封装"
+        pins = {k.strip().upper(): _pin_name(v) for k, v in sheet.pinout.items()}
+        count = sheet.params.get("package_pin_count")
+        if (not pins or "pinout" in sheet.missing_fields or any(not v for v in pins.values())
+                or count and count.value is not None and len(pins) < count.value):
+            c.gaps[role + ".pinout"] = f"缺少 {sheet.part_number} 的完整引脚定义"
+            incomplete = True
+        maps.append(pins)
+    if original.package and candidate.package:
+        def normalized(pkg):
+            return re.sub(r"[\s_-]+", "", pkg.upper())
+        c.formulas.append(f"{original.package} / {candidate.package}")
+        if normalized(original.package) != normalized(candidate.package):
+            c.failures.append(f"封装不兼容（{original.package} → {candidate.package}）")
+    a, b = maps
+    for pin in sorted(a.keys() | b.keys()):
+        left, right = a.get(pin), b.get(pin)
+        c.formulas.append(f"pin {pin}: {left or '?'} → {right or '?'}")
+        if (left and right and left != right) or (not incomplete and (pin not in a or pin not in b)):
+            c.failures.append(f"引脚 {pin} 功能不兼容（{left or '无'} → {right or '无'}）")
+    return c.result("封装及每个引脚的功能一致")
+
+
+def _vout(original, candidate, condition):
+    c = _Check("vout_nom", "固定输出电压", "V")
+    old = c.spec(original, "original", "vout_nom", _NOM, "V")
+    new = c.spec(candidate, "candidate", "vout_nom", _NOM, "V")
+    expected = c.board(condition, "vout_expected_v")
+    for value, ref in ((old, "原器件"), (expected, "位号期望")):
+        if new is not None and value is not None:
+            c.formulas.append(f"VOUT(candidate) = {new:g} V, VOUT({ref}) = {value:g} V")
+            c.margins.append(0.0 - abs(_difference(new, value)))
+            if new != value:
+                c.failures.append(f"候选固定输出 {new:g} V 与{ref} {value:g} V 不一致")
+    return c.result("候选固定输出与原件及位号期望一致")
+
+
+def _operating_limit(candidate, condition, key, board_key, title, unit, upper):
+    c = _Check(key, title, unit)
+    rating = c.spec(candidate, "candidate", key, _MAX if upper else _MIN, unit, section=_REC)
+    board = c.board(condition, board_key, nonnegative=unit == "mA")
+    if upper:
+        c.compare(rating, board, key + " - " + board_key, f"{board_key} 超出推荐工作上限")
+    else:
+        c.compare(board, rating, board_key + " - " + key, f"{board_key} 低于推荐工作下限")
+    if key == "vin_rec_max" and board is not None and (c.failures or rating is None):
+        absolute = c.spec(candidate, "candidate", "vin_abs_max", _MAX, "V", section=_ABS)
+        if absolute is not None:
+            if board > absolute:
+                c.failures.append(f"最高输入 {board:g} V 超出绝对最大值 {absolute} V")
+            elif rating is not None:
+                c.failures.append(f"虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 {absolute} V，推荐上限 {rating:g} V）")
+    return c.result("位号工况满足推荐工作边界")
+
+
+def _dropout(candidate, condition):
+    c = _Check("dropout", "负载及输出电压对应的压差", "V")
+    vin = c.board(condition, "vin_min_v")
+    vout = c.board(condition, "vout_expected_v")
+    load = c.board(condition, "iout_max_ma", nonnegative=True)
+    drop = c.spec(candidate, "candidate", "dropout_v", _MAX, "V", allow_typ=True)
+    if drop is None:
+        return c.result("")
+    p = candidate.params["dropout_v"]
+    test = p.condition or ""
+    test_load = dropout_current_ma(test)
+    if p.value_type == _TYP:
+        c.gaps["candidate.dropout_v.guaranteed_max"] = "手册仅给出典型压差，缺少保证最大值"
+    if test_load is None:
+        c.gaps["candidate.dropout_v.test_current"] = "缺少手册压差对应的测试电流"
+    elif load is not None and load > test_load:
+        c.gaps["candidate.dropout_v.test_current"] = f"手册测试电流 {test_load:g} mA 低于板上 {load:g} mA"
+    if vout is not None and dropout_voltage_applies(test, vout) is not True:
+        c.gaps["candidate.dropout_v.test_voltage"] = f"压差测试条件未覆盖位号期望输出 {vout:g} V"
+    if re.search(r"\bT_?[JA]\b", test, re.I):
+        limits = dropout_temperature(test)
+        tj_min = c.spec(candidate, "candidate", "tj_min", _MIN, "°C", section=_REC)
+        tj_max = c.spec(candidate, "candidate", "tj_max", _MAX, "°C", section=_REC)
+        if not limits or (tj_min is not None and limits[0] > tj_min) or (tj_max is not None and limits[1] < tj_max):
+            c.gaps["candidate.dropout_v.test_temperature"] = "压差温度条件未覆盖推荐结温范围，需补充板上结温证据"
+    if test:
+        c.formulas.append(test)
+    if vin is not None and vout is not None:
+        headroom = _difference(vin, vout)
+        c.formulas.append(f"VIN_min - VOUT_expected = {vin:g} - {vout:g} = {headroom:g} V")
+        if not c.gaps:
+            c.compare(headroom, drop, "可用压差 - VDO_max", "最低输入时可用压差小于手册保证上界")
+    return c.result("最低输入时的压差裕量满足相应负载、电压及手册保证值")
+
+
+def _enable(candidate, condition):
+    c = _Check("en_threshold", "使能高低电平", "V")
+    if not candidate.pinout or "pinout" in candidate.missing_fields:
+        c.gaps["candidate.pinout"] = "引脚资料不足以确认 EN 功能"
+    elif not any(_pin_name(n) == "EN" for n in candidate.pinout.values()):
+        if any(re.search(r"(?:^|[/~_])(?:N?EN(?:ABLE|B)?|CE|SHDN|SHUTDOWN|ON/?OFF|STBY|RUN)(?:$|[/#_])",
+                         n.upper()) for n in candidate.pinout.values()):
+            c.gaps["candidate.en_polarity"] = "需确认使能引脚的极性与逻辑阈值"
+        return c.result("候选引脚表中没有使能控制脚")
+    high = c.board(condition, "en_high_min_v")
+    low = c.board(condition, "en_low_max_v")
+    vih = c.spec(candidate, "candidate", "ven_ih_min", _MIN, "V")
+    vil = c.spec(candidate, "candidate", "ven_il_max", _MAX, "V")
+    c.compare(high, vih, "EN_high_min - VIH_min", "使能驱动高电平不足")
+    c.compare(vil, low, "VIL_max - EN_low_max", "使能驱动低电平过高")
+    return c.result("使能高、低两种驱动电平均满足手册阈值")
+
+
+def _capacitor(candidate, condition):
+    c = _Check("cout_stability", "输出电容稳定性下限", "uF")
+    effective = c.board(condition, "cout_effective_uf", nonnegative=True)
+    minimum = c.spec(candidate, "candidate", "cout_min_uf", _MIN, "uF")
+    p = candidate.params.get("cout_min_uf")
+    basis = (p.condition or "").lower() if p else ""
+    if p and not re.search(r"effective|nominal|nameplate|有效|标称", basis):
+        basis = p.evidence.quote.lower()
+    if minimum is not None:
+        if "effective" in basis or "有效" in basis:
+            strict = bool(re.search(r">(?!=)|greater than(?! or equal)|(?<!不)大于(?!等于)", basis))
+            c.compare(effective, minimum, "COUT_effective - COUT_min", "有效输出电容未满足稳定性下限", strict=strict)
+        else:
+            c.gaps["candidate.cout_min_uf.effective"] = "缺少说明有效电容量下限的手册证据"
+    if condition.cout_nominal_uf is not None:
+        nominal = c.board(condition, "cout_nominal_uf", nonnegative=True)
+        if "cout_nominal_min_uf" in candidate.params:
+            nameplate = c.spec(candidate, "candidate", "cout_nominal_min_uf", _MIN, "uF")
+            c.compare(nominal, nameplate, "COUT_nominal - COUT_nominal_min", "标称输出电容低于推荐表下限")
+        if effective is None:
+            c.gaps["condition.cout_effective_uf"] = "仅有标称电容量，需提供偏压、温度和容差降额后的有效值"
+    return c.result("有效输出电容满足手册稳定性下限")
+
+
+def _sources(original, candidate, condition, context):
+    c = _Check("datasheet_evidence", "料号、额定值来源与工况一致性")
+    for role, sheet in (("original", original), ("candidate", candidate)):
+        for key in ("part_number", "doc_revision", "datasheet_file"):
+            if not getattr(sheet, key) or key in sheet.missing_fields:
+                c.gaps[f"{role}.{key}"] = f"需核实 {sheet.part_number} 的 {key}"
+    c.spec(candidate, "candidate", "vin_abs_max", _MAX, "V", section=_ABS)
+    c.spec(candidate, "candidate", "tj_min", _MIN, "°C", section=_REC)
+    c.spec(candidate, "candidate", "tj_max", _MAX, "°C", section=_REC)
+    if condition.vin_min_v is not None and condition.vin_max_v is not None and condition.vin_min_v > condition.vin_max_v:
+        c.gaps["condition.vin_range"] = "位号输入下限高于输入上限，需核实工况"
+    if context and context.refdes != condition.refdes:
+        c.gaps["context.refdes"] = "工程上下文与工况位号不一致"
+    return c.result("完整料号、手册版本、额定值来源及位号工况已核对")
+
+
+def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSheet,
+                              condition: OperatingCondition, context: Optional[RefdesContext] = None
+                              ) -> RefdesSignOffResult:
+    """Evaluate independent constraints and retain all known violations and evidence gaps."""
+    checks = [
+        _pinout(original, candidate), _vout(original, candidate, condition),
+        _operating_limit(candidate, condition, "vin_rec_max", "vin_max_v", "推荐输入电压上限", "V", True),
+        _operating_limit(candidate, condition, "vin_rec_min", "vin_min_v", "推荐输入电压下限", "V", False),
+        _operating_limit(candidate, condition, "iout_max", "iout_max_ma", "推荐输出电流上限", "mA", True),
+        _dropout(candidate, condition), _enable(candidate, condition), _capacitor(candidate, condition),
+        _sources(original, candidate, condition, context),
+    ]
+    rejected = [c.check_id for c in checks if c.status == SignOffStatus.REJECT]
+    review = [c.check_id for c in checks if c.status == SignOffStatus.MANUAL_REVIEW]
+    status = SignOffStatus.REJECT if rejected else SignOffStatus.MANUAL_REVIEW if review else SignOffStatus.PASS
+    notes = []
+    if rejected:
+        notes.append("越限或不兼容项 " + "、".join(rejected))
+    if review:
+        notes.append("待补证项 " + "、".join(review))
+    ctx = context if context and context.refdes == condition.refdes else None
+    return RefdesSignOffResult(
+        refdes=condition.refdes, original_part=original.part_number, candidate_part=candidate.part_number,
+        status=status, summary="。".join(notes) if notes else "该位号的全部核验项通过",
+        checks=checks, condition=condition, supply_net=ctx.supply_net if ctx else None,
+        output_net=ctx.output_net if ctx else None, en_net=ctx.en_net if ctx else None,
+        gnd_net=ctx.gnd_net if ctx else None,
+        associated_caps=[str(cap["refdes"]) for cap in ctx.associated_caps if cap.get("refdes")] if ctx else [],
+    )
+
+
+def evaluate_multi_refdes(original: DeviceSpecSheet, candidate: DeviceSpecSheet,
+                          conditions: list[OperatingCondition], contexts: Optional[dict[str, RefdesContext]] = None
+                          ) -> list[RefdesSignOffResult]:
+    """Evaluate in input order. Board conditions always belong to one reference designator."""
+    return [evaluate_ldo_substitution(original, candidate, c, (contexts or {}).get(c.refdes)) for c in conditions]
+
