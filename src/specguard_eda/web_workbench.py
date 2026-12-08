@@ -1,7 +1,8 @@
 """Offline HTTP workbench for board inspection, evidence, sign-off and sandbox ECO.
 
 GET /api/overview lists repository-relative inputs and runnable presets. POST
-/api/extract accepts category, pdf and part_number. Sign-off and ECO accept a
+/api/extract accepts category, pdf and part_number. For LDOs, rtheta_ja_c_per_w
+and tj_max_c summarize the cited params (null when unavailable). Sign-off and ECO accept a
 preset ID or category, project, orig_pdf, orig_part, cand_pdf, cand_part and
 conditions (an array or a cases/ JSON path). Inline fields override a preset.
 ECO defaults to a dry run. A write requires the JSON boolean confirmed=true.
@@ -27,7 +28,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .cli_bridge import LcedaCliBridge, LcedaCliError
-from .datasheet_evidence import extract_datasheet
+from .datasheet_evidence import extract_datasheet, quantity_in
 from .eco_transaction import execute_transactional_eco
 from .eprj3_parser import load_board_snapshot, locate_refdes_context
 from .models import MosfetOperatingCondition, OperatingCondition, SignOffStatus
@@ -51,8 +52,14 @@ _PRESETS = {
               "orig_pdf": "datasheets/ao3400a.pdf", "orig_part": "AO3400A",
               "cand_pdf": "datasheets/si2302cds.pdf", "cand_part": "Si2302CDS-T1-GE3",
               "conditions": "cases/conditions/case5_dual_mosfet_q1_q2.json"},
+    "case3": {**_LDO, "label": "Case 3 · 国产微盟留出",
+              "project": "cases/Case3_HeldOut_Domestic_LDO_Board",
+              "orig_pdf": "datasheets/me6211.pdf", "orig_part": "ME6211C33M5G-N",
+              "conditions": "cases/conditions/case3_heldout_me6211_u1.json"},
     "case4": {**_LDO, "label": "Case 4 · 缺证复核",
               "conditions": "cases/conditions/case4_missing_evidence.json"},
+    "case5_thermal": {**_LDO, "label": "Case 5 · 85°C 热失控拦截",
+                      "conditions": "cases/conditions/case6_thermal_runaway_85c.json"},
 }
 _LIBRARY_IDS = {"TLV75533PDBVR": "C404027", "SI2302CDS-T1-GE3": "C10488"}
 _IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".avif"}
@@ -213,6 +220,21 @@ def _sheet(root, category, pdf, part):
         return _read_pdf(category, path, part.upper(), (info.st_mtime_ns, info.st_size))
 
 
+def _extract(root, body):
+    category = _category(body.get("category", "ldo"))
+    sheet = _sheet(root, category, body.get("pdf", body.get("pdf_path")), body.get("part_number"))
+    data = sheet.model_dump(mode="json")
+    if category == "ldo":
+        for key, field, unit in (("rtheta_ja", "rtheta_ja_c_per_w", "°C/W"), ("tj_max", "tj_max_c", "°C")):
+            param = sheet.params.get(key)
+            value = None
+            if param is not None and key not in sheet.missing_fields:
+                bound = param.max_value if param.max_value is not None else param.value
+                value = quantity_in(bound, param.unit, unit)
+            data[field] = value
+    return data
+
+
 def _arguments(body):
     preset = {}
     if "preset" in body:
@@ -240,7 +262,11 @@ def _signoff(root, args, for_eco=False):
         unknown = row.keys() - model.model_fields.keys()
         if unknown:
             raise _RequestError("未知工况字段 " + ", ".join(sorted(unknown)))
-        item = model.model_validate({**row, "refdes": _string(row.get("refdes"), "位号")})
+        values = {**row, "refdes": _string(row.get("refdes"), "位号")}
+        ambient = values.get("ambient_temp_max_c")
+        if isinstance(ambient, str) and not ambient.strip():
+            values["ambient_temp_max_c"] = None
+        item = model.model_validate(values)
         if any(isinstance(v, float) and not math.isfinite(v) for v in item.model_dump().values()):
             raise _RequestError("工况数值必须有限，缺证字段请留空")
         conditions.append(item)
@@ -415,9 +441,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise _RequestError("请求正文需要 JSON 对象")
         if path == "/api/extract":
-            sheet = _sheet(root, _category(body.get("category", "ldo")),
-                           body.get("pdf", body.get("pdf_path")), body.get("part_number"))
-            self._json(sheet.model_dump(mode="json"))
+            self._json(_extract(root, body))
         elif path == "/api/signoff":
             _, results, conditions = _signoff(root, _arguments(body))
             self._json({"results": [r.model_dump(mode="json") for r in results],
@@ -871,14 +895,18 @@ async function extractSheet(role) {
                 <details><summary>条件与引文</summary>${esc(p.condition || "")}${sourceEvidence(p.evidence)}</details>`];
         });
         const pins=Object.entries(sheet.pinout).map(([n,key])=>`${n}=${key}`).join(" · ");
-        target.innerHTML=`<p class="sub gap">${esc([sheet.manufacturer,sheet.doc_revision,sheet.package,pins].filter(Boolean).join(" · "))}</p>
+        const thermal=[];
+        if (sheet.rtheta_ja_c_per_w!=null) thermal.push(`RθJA ${sheet.rtheta_ja_c_per_w} °C/W`);
+        if (sheet.tj_max_c!=null) thermal.push(`TJ_max ${sheet.tj_max_c} °C`);
+        const thermalLine=thermal.length ? `<p class="sub">${esc(thermal.join(" · "))}</p>` : "";
+        target.innerHTML=`<p class="sub gap">${esc([sheet.manufacturer,sheet.doc_revision,sheet.package,pins].filter(Boolean).join(" · "))}</p>${thermalLine}
             ${table(["手册参数","取值与原厂依据"],rows)}
             ${sheet.missing_fields.length ? `<p class="sub">待补证 ${esc(sheet.missing_fields.join("、"))}</p>` : ""}`;
     } catch (e) { if(current()) target.innerHTML=`<p class="error">${esc(e.message)}</p>`; }
 }
 function renderConditions() {
     const ldo=draft.category==="ldo", main=ldo?"vin_max_v":"vds_max_v", title=ldo?"VIN_max":"VDS_max";
-    const fields=[...parameters[draft.category],["ambient_temp_max_c","环境温度上限 (°C)"],["source_note","工况来源"]];
+    const fields=[...parameters[draft.category],...(ldo?[]:[["ambient_temp_max_c","环境温度上限 (°C)"]]),["source_note","工况来源"]];
     $("conditions").innerHTML=draft.conditions.map((c,i)=>{
         const extra=fields.map(([key,label])=>{
             const text=key==="channel" || key==="source_note";
@@ -886,12 +914,16 @@ function renderConditions() {
                 ${text?"":'step="any"'} placeholder="未声明" value="${esc(c[key])}"></label>`;
         }).join("");
         const max=Math.max(ldo?8:40,Number(c[main]) || 0);
+        const taMax=Math.max(105,Number(c.ambient_temp_max_c) || 0);
+        const taControl=ldo ? `<div class="field gap">Ta 环境温度上限 · °C（留空不启热检查）<div class="slider-line">
+            <input data-range="ambient_temp_max_c" type="range" min="0" max="${taMax}" step="5" value="${esc(c.ambient_temp_max_c ?? 25)}" aria-label="${esc(c.refdes)} 环境温度 Ta 滑块">
+            <input data-field="ambient_temp_max_c" type="number" step="any" placeholder="未启用" value="${esc(c.ambient_temp_max_c)}" aria-label="${esc(c.refdes)} 环境温度 Ta 精确值"></div></div>` : "";
         return `<div class="condition" data-index="${i}"><div class="split">
             <label class="row field" style="display:flex">位号 <input class="ref-input" data-field="refdes" value="${esc(c.refdes)}"></label>
             <button class="button" data-remove="${i}" ${draft.conditions.length===1?"disabled":""}>移除</button></div>
             <div class="field gap">${title} · V<div class="slider-line">
             <input data-range="${main}" type="range" min="0" max="${max}" step="${ldo ? 0.01 : 0.1}" value="${esc(c[main] ?? 0)}" aria-label="${esc(c.refdes)} ${title} 滑块">
-            <input data-field="${main}" type="number" step="any" value="${esc(c[main])}" aria-label="${esc(c.refdes)} ${title} 精确值"></div></div>
+            <input data-field="${main}" type="number" step="any" value="${esc(c[main])}" aria-label="${esc(c.refdes)} ${title} 精确值"></div></div>${taControl}
             <details><summary>编辑其他工况与来源</summary><div class="grid-fields">${extra}</div></details></div>`;
     }).join("");
 }
@@ -924,7 +956,8 @@ function scheduleSignoff() {
 }
 function renderResults() {
     $("verdicts").innerHTML=live.results.map((r,index)=>{
-        const limit=r.checks.find(c=>c.check_id===(draft.category==="ldo"?"vin_rec_max":"vds_max"));
+        const failed=r.checks.find(c=>c.status==="REJECT" && c.margin!=null);
+        const limit=failed || r.checks.find(c=>c.check_id===(draft.category==="ldo"?"vin_rec_max":"vds_max"));
         const margin=limit?.margin;
         const text=margin==null ? "" : `${margin>0?"+":""}${margin} ${limit.unit}`;
         return `<button class="button" data-result="${index}" aria-label="${esc(r.refdes)} 核验详情">
@@ -932,7 +965,7 @@ function renderResults() {
     }).join("");
     $("lab-results").innerHTML=live.results.map((r,index)=>{
         const checks=r.checks.map(c=>{
-            const open=c.status!=="PASS" || ["vin_rec_max","vds_max"].includes(c.check_id);
+            const open=c.status!=="PASS" || ["vin_rec_max","vds_max","thermal_tj"].includes(c.check_id);
             return `<details class="check" ${open?"open":""}><summary>${esc(c.title)} ${badge(c.status)}</summary>
                 ${c.formula?`<code class="formula">${esc(c.formula)}</code>`:""}<p class="sub">${esc(c.reason)}</p>
                 ${c.missing_evidence.length?`<p class="sub">待补证 ${esc(c.missing_evidence.join("、"))}</p>`:""}

@@ -1,0 +1,19 @@
+{
+  "case_id": "case3_heldout_me6211_u1",
+  "description": "国产微盟留出板 U1：ME6211C33M5G-N → TLV75533PDBVR，5.20 V、200 mA、25 °C 工况。",
+  "conditions": [
+    {
+      "refdes": "U1",
+      "vin_min_v": 4.6,
+      "vin_max_v": 5.2,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 200.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "ambient_temp_max_c": 25.0,
+      "source_note": "case3_heldout_me6211_5v20_rail"
+    }
+  ]
+}

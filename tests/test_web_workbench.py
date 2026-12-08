@@ -123,7 +123,7 @@ def test_dynamic_overview_and_explicit_doctor(client, repo, monkeypatch):
     assert data["cli"] is None and calls == []
     assert {x["path"] for x in data["projects"]} == {p.relative_to(repo).as_posix() for p in (repo/"cases").rglob("*.eprj3")}
     assert {x["path"] for x in data["datasheets"]} == {p.relative_to(repo).as_posix() for p in (repo/"datasheets").rglob("*.pdf")}
-    assert {x["id"] for x in data["presets"]} == {"case1", "case2", "case4"}
+    assert {x["id"] for x in data["presets"]} == {"case1", "case2", "case3", "case4", "case5_thermal"}
     assert next(p for p in data["presets"] if p["id"] == "case1")["conditions"] == conditions(repo, LDO_INPUT)
     assert ok(client.get("/api/overview?check_cli=0"))["cli"] is None and calls == []
     assert ok(client.get("/api/overview?check_cli=1"))["cli"]["value"]["connected"] is False
@@ -396,3 +396,45 @@ def test_serve_reports_ephemeral_port_and_closes(repo, monkeypatch):
     web.serve_workbench(repo, port=0, open_browser=True)
     assert opened == [f"http://127.0.0.1:{server.server_port}/"]
     assert server.socket.fileno() == -1
+
+
+def test_case3_domestic_preset_and_thermal_extract_summary(client):
+    sheet = ok(client.post("/api/extract", json={
+        "category": "ldo", "pdf": "datasheets/tlv755p.pdf", "part_number": "TLV75533PDBVR",
+    }))
+    assert sheet["rtheta_ja_c_per_w"] == pytest.approx(231.1, abs=0.1)
+    assert sheet["tj_max_c"] == pytest.approx(125.0, abs=0.1)
+
+    data = ok(client.post("/api/signoff", json={"preset": "case3"}))
+    assert statuses(data) == {"U1": "PASS"}
+    thermal = next(c for c in data["results"][0]["checks"] if c["check_id"] == "thermal_tj")
+    assert thermal["status"] == "PASS"
+
+
+def test_case5_thermal_runaway_preset_and_ambient_slider_flip(client, repo):
+    hot = ok(client.post("/api/signoff", json={"preset": "case5_thermal"}))
+    assert statuses(hot) == {"U3": "REJECT"}
+    checks = {c["check_id"]: c for c in hot["results"][0]["checks"]}
+    assert checks["thermal_tj"]["status"] == "REJECT"
+    assert checks["thermal_tj"]["margin"] == pytest.approx(-50.129, abs=0.05)
+    assert all(c["status"] == "PASS" for cid, c in checks.items() if cid != "thermal_tj")
+
+    cool_rows = conditions(repo, "cases/conditions/case6_thermal_runaway_85c.json")
+    cool_rows[0]["ambient_temp_max_c"] = 25.0
+    cool = ok(client.post("/api/signoff", json={"preset": "case5_thermal", "conditions": cool_rows}))
+    assert statuses(cool) == {"U3": "PASS"}
+    cool_thermal = next(c for c in cool["results"][0]["checks"] if c["check_id"] == "thermal_tj")
+    assert cool_thermal["status"] == "PASS" and cool_thermal["margin"] == pytest.approx(9.871, abs=0.05)
+
+    disabled_rows = conditions(repo, "cases/conditions/case6_thermal_runaway_85c.json")
+    disabled_rows[0]["ambient_temp_max_c"] = ""
+    disabled = ok(client.post("/api/signoff", json={"preset": "case5_thermal", "conditions": disabled_rows}))
+    assert statuses(disabled) == {"U3": "PASS"}
+    assert all(c["check_id"] != "thermal_tj" for c in disabled["results"][0]["checks"])
+
+
+def test_html_includes_ta_slider_and_thermal_summary(client):
+    html_text = client.get("/").text
+    assert 'data-range="ambient_temp_max_c"' in html_text
+    assert "rtheta_ja_c_per_w" in html_text
+    assert "thermal_tj" in html_text

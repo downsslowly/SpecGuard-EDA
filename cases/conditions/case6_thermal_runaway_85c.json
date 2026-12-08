@@ -1,0 +1,19 @@
+{
+  "case_id": "case6_thermal_runaway_85c",
+  "description": "U3 在 5.25 V、200 mA 时耗散 0.39 W。环境温度由 25 °C 升至 85 °C，估算结温由 115.129 °C 升至 175.129 °C，超过 125 °C 推荐上限。",
+  "conditions": [
+    {
+      "refdes": "U3",
+      "vin_min_v": 4.5,
+      "vin_max_v": 5.25,
+      "vout_expected_v": 3.3,
+      "iout_max_ma": 200.0,
+      "en_high_min_v": 1.8,
+      "en_low_max_v": 0.15,
+      "cout_nominal_uf": 2.2,
+      "cout_effective_uf": 1.4,
+      "ambient_temp_max_c": 85.0,
+      "source_note": "case6_thermal_runaway_ta85c"
+    }
+  ]
+}
