@@ -29,26 +29,39 @@ flowchart LR
 ```
 
 1. **`.eprj3` 整目录解析器（`eprj3_parser.py`）**：严格遵循 EasyEDA V3 日志最终一致性语义（按 `ticket` 取最新、处理删除墓碑与 `DELETE_DOC`），**彻底隔离内嵌 `DEVICE`/`SYMBOL`/`FOOTPRINT` 库定义与 `SCH_PAGE`/`PCB` 板上真实实例**，提取完整 BOM、原理图网络与 `.epcb2` 权威 `PAD_NET` 映射及物理布线指纹。
-2. **原厂 PDF 证据抽取器（`datasheet_evidence.py`）**：基于 PyMuPDF 直接解析真实原厂 PDF（无需联网、不依赖模型记忆），绑定完整订货料号、文档修订版（如 `SBVS338H`、`SBVS320D`）、章节与 1-based PDF 页码，严格区分 `Absolute Maximum Ratings`、`Recommended Operating Conditions` 与 `Electrical Characteristics`，并识别特定封装/输出档位压差与典型值/保证值差异。
-3. **确定性三态签核引擎（`signoff_engine.py`）**：使用高精度 `Decimal` 计算全部裕量，固定输出 `PASS` / `REJECT` / `MANUAL_REVIEW` 三态结论。`REJECT` 优先于缺证；缺失手册条款或缺失板卡工况一律进入 `MANUAL_REVIEW` 并精确报告 `missing_evidence`，杜绝大模型静默假设或把绝对最大值当推荐工作上限。
-4. **整目录事务级工作副本 ECO 与四项硬断言（`eco_transaction.py` + `cli_bridge.py`）**：
-   - 永不原地改用户原始 `.eprj3` 目录；
+2. **跨厂商原厂 PDF 证据抽取 + 通用防幻觉原句回查门控（`datasheet_evidence.py` + `pdf_grounding.py`）**：
+   - 不绑定单一厂商或单一芯片，已实测覆盖 **5 家真实原厂 PDF**（TI `TPS7A20`/`TLV755P`/`TPS7A02`、Diodes `AP2112`/`DMG2302U`、Richtek `RT9193`、Alpha & Omega `AO3400A`、Vishay `Si2302CDS`）；
+   - 提供通用中英文 PDF 检索（`search_pdf_evidence`）与**确定性防幻觉原句门控（`verify_grounded_spec_sheet`）**：任何来源提交的规格参数都必须命中真实 PDF 对应页原句与数值，且严禁将 `Absolute Maximum Ratings`/`极限参数` 冒充为 `Recommended Operating Conditions`，未通过核验一律剔除并转人工复核。
+3. **多品类确定性三态签核引擎（`signoff_engine.py` + `multi_category_signoff.py`）**：
+   - 覆盖 **固定输出 LDO（9 项约束）**、**功率 MOSFET（7 项约束：封装/G-S-D、N/P 极性、VDS、VGS、ID、VGS(th) 开启裕量、I²·RDS(on) 功耗）** 与 **通用 IC 推荐边界核验（DC-DC / 运放 / 电平转换 / TVS 等）**；
+   - 使用高精度 `Decimal` 计算全部裕量，固定输出 `PASS` / `REJECT` / `MANUAL_REVIEW`，并为非同焊盘/脚位冲突/越限位号自动生成**人工改版指引**。
+4. **整目录事务级工作副本 ECO、用户确认闸门与四项硬断言（`eco_transaction.py` + `cli_bridge.py`）**：
+   - 永不原地改用户原始 `.eprj3` 目录；写盘前强制要求用户显式确认（CLI 交互确认 / `--yes`，Agent 须 `user_confirmed=true`）；
    - ECO 前预检原理图与 PCB 是否存在未同步“脏差异”，默认拦截以防 `importChanges` 误带无关改动；
-   - 仅对 `PASS` 位号调用 `lceda-pro` CLI 执行选择性替换；
-   - 关闭会话落盘后执行原生 `lceda-pro format validate` 并重新解析快照，验证四项硬断言：**目标 BOM 更新与拆分**、**100% `pad→net` 保持**、**非目标布局布线零旁改**、**DRC 零回归**。
+   - **两级选择性替换策略**：优先执行 `SCH_SourcePrimitiveComponent.replace`（Tier 1），当跨厂商/跨系列器件已通过封装与逐引脚签核、仅因立创库符号引脚绘制偏差 >5% 触发 `REPLACE_REJECTED` 时，自动切入 **Tier 2 几何自适应引脚重连 + PCB 坐标精准复位**；
+   - 关闭会话落盘后执行原生 `lceda-pro format validate` 并重新解析快照，验证四项硬断言：**目标 BOM 更新与拆分**、**100% `pad→net` 保持**、**非目标布局布线零旁改**、**DRC 零回归**，输出完整 **ECO 工程变更单（Markdown + 离线 HTML）**。
 5. **标准 Skill 与多模型兼容横评套件（`agent_runner.py` + `benchmark_models.py` + `skills/specguard-eda/SKILL.md`）**：支持 DeepSeek、通义千问 Qwen、智谱 GLM、Kimi、豆包、OpenAI、Gemini、MiniMax 等所有 OpenAI Tool-Calling 兼容厂商，提供同版本同用例自动化横评并留存完整原始轨迹日志。
 
 ---
 
-## 核心实测案例（真实 TI 原厂手册）
+## 核心实测案例矩阵（跨厂商 · 跨品类 · 真实活体 CLI ECO 验证）
 
-以 **TI `TPS7A2033PDBVR`（SBVS338H，SOT-23-5 DBV）→ `TLV75533PDBVR`（SBVS320D，SOT-23-5 DBV）** 同封装固定 3.3 V LDO 替代为例：
+### 案例 A：固定输出 LDO 同板双位号选择性替代（TI `TPS7A2033PDBVR` → `TLV75533PDBVR` / Diodes `AP2112K-3.3` / Richtek `RT9193-33GB`）
 
-| 位号 | 工况最高输入 `VIN_max` | 候选推荐上限（§5.3 P.4） | 候选绝对最大值（§5.1 P.4） | 定量裕量 | 签核结论 | ECO 动作 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **U3** | `5.25 V` | `5.50 V` | `6.00 V` | `5.50 - 5.25 = +0.25 V` | **PASS** | 仅在沙箱副本中替换 `U3` 并拆分 BOM |
-| **U7** | `5.80 V` | `5.50 V` | `6.00 V` | `5.50 - 5.80 = -0.30 V` | **REJECT** | 拦截！虽 `< 6.0 V` 绝对最大值但违反推荐上限，保留原件 |
-| **U3（缺 EN/有效电容）** | `5.25 V` | `5.50 V` | `6.00 V` | 待补证 | **MANUAL_REVIEW** | 拒绝盲猜与盲改，列出缺证项并反问工程师 |
+| 位号 / 场景 | 候选器件（厂商） | 核心判定依据与量化裕量 | 签核结论 | 活体 ECO 结果 |
+| :--- | :--- | :--- | :---: | :--- |
+| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐上限 `5.50 - 5.25 = +0.25 V`，压差/EN/有效电容全过 | **PASS** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `74d9d9558a8e` 零旁改，7/7 断言 PASS |
+| **U7 (`VIN≤5.80V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 虽 `< 6.0V` 绝对最大值，但违反推荐上限 `5.50 - 5.80 = -0.30 V` | **REJECT** | 拦截并保留 `U7` 原件 `TPS7A2033PDBVR`，原工程字节零改动 |
+| **U7 (`VIN≤5.80V`)** | `AP2112K-3.3TRG1` (Diodes, `DS39724`) | 经 PDF 原句门控核验推荐上限 `6.00 - 5.80 = +0.20 V`，SOT-23-5 脚位一致 | **PASS** | 证明同板越限位号可跨厂商择优替代 |
+| **U7 (`VIN≤5.80V`)** | `RT9193-33GB` (Richtek, `DS9193-18`) | Pin 4 为 `BP`（噪声旁路）非 `NC` + 推荐上限 `5.50V` 越限 | **REJECT** | 双重拦截，自动输出 Pin 4 外围改版人工指引 |
+| **U3（缺 EN/有效电容）** | `TLV75533PDBVR` (TI) | 拒绝静默猜测，显式报告 `condition.en_high_min_v`、`cout_effective_uf` 缺证 | **MANUAL_REVIEW** | 禁止改版，反问工程师补证 |
+
+### 案例 B：留出跨品类泛化验证——功率 N-MOSFET 同板双位号选择性替代（AOS `AO3400A` → Vishay `Si2302CDS-T1-GE3`）
+
+| 位号 | 板卡工况 | 候选器件（Vishay `S12-2336-Rev. D`） | 定量裕量 | 签核结论 | 活体 ECO 结果 |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **Q1** | `12V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `+8.00V`，ID `+1.40A`，Vth `+2.45V`，PD `+0.6279W` | **PASS** | 沙箱副本精准替换 `Q1`，BOM 拆分为 `1+1`，布线指纹 `377774ddd305` 零旁改，7/7 断言 PASS |
+| **Q2** | `24V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `20 - 24 = -4.00 V` | **REJECT** | 拦截并保留 `Q2` 原件 `AO3400A` |
 
 ---
 

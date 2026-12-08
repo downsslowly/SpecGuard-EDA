@@ -31,8 +31,15 @@ from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import execute_transactional_eco, render_eco_markdown
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
-from specguard_eda.models import OperatingCondition, RefdesContext, SignOffStatus
-from specguard_eda.reporting import render_audit_html, render_signoff_markdown
+from specguard_eda.models import MosfetOperatingCondition, OperatingCondition, RefdesContext, SignOffStatus
+from specguard_eda.multi_category_signoff import evaluate_multi_mosfet
+from specguard_eda.pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence
+from specguard_eda.reporting import (
+    build_manual_rework_guidance,
+    render_audit_html,
+    render_eco_order_markdown,
+    render_signoff_markdown,
+)
 from specguard_eda.signoff_engine import evaluate_multi_refdes
 
 console = Console()
@@ -204,9 +211,30 @@ def cmd_signoff(args: argparse.Namespace) -> int:
     return 0 if all(r.status == SignOffStatus.PASS for r in results) else 2
 
 
+def _confirm_eco_or_abort(results, args: argparse.Namespace) -> bool:
+    pass_refs = [r.refdes for r in results if r.status == SignOffStatus.PASS]
+    keep_refs = [r.refdes for r in results if r.status != SignOffStatus.PASS]
+    if args.dry_run or not pass_refs or getattr(args, "yes", False):
+        return True
+    console.print(
+        f"\n[bold yellow]待确认 ECO 计划[/bold yellow]：将在隔离副本（{args.sandbox_root}）"
+        f"仅替换 [green]{pass_refs}[/green]，保留原件 [red]{keep_refs or '无'}[/red]（原工程绝不改动）。"
+    )
+    if not sys.stdin.isatty():
+        console.print("[red]非交互终端下需显式传入 --yes 确认写盘 ECO，已安全中止。[/red]")
+        return False
+    ans = input("确认执行上述选择性工作副本 ECO？[y/N]: ").strip().lower()
+    if ans not in ("y", "yes"):
+        console.print("[yellow]用户取消改版，原工程零改动。[/yellow]")
+        return False
+    return True
+
+
 def cmd_eco(args: argparse.Namespace) -> int:
     results = _run_signoff_core(args)
     _print_signoff_summary(results)
+    if not _confirm_eco_or_abort(results, args):
+        return 3
 
     report = execute_transactional_eco(
         original_project_dir=args.project,
@@ -232,10 +260,98 @@ def cmd_eco(args: argparse.Namespace) -> int:
         od = Path(args.out_dir)
         od.mkdir(parents=True, exist_ok=True)
         (od / "eco_audit_report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
-        (od / "eco_audit_report.md").write_text(render_eco_markdown(report), encoding="utf-8")
+        (od / "eco_audit_report.md").write_text(render_eco_order_markdown(report), encoding="utf-8")
         (od / "eco_audit_report.html").write_text(render_audit_html(results, eco_report=report), encoding="utf-8")
-        console.print(f"[green]审计报告已写入[/green]: {od}")
+        console.print(f"[green]ECO 变更单与审计报告已写入[/green]: {od}")
 
+    return 0 if report.success or (args.dry_run and not report.errors) else 1
+
+
+def _load_mosfet_conditions(path: str | Path) -> list[MosfetOperatingCondition]:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    items = raw.get("conditions") if isinstance(raw, dict) else raw
+    return [MosfetOperatingCondition(**item) for item in items]
+
+
+def cmd_pdf_search(args: argparse.Namespace) -> int:
+    res = search_pdf_evidence(args.pdf_path, query_terms=args.keywords or None, max_pages=args.max_pages)
+    if not res.get("ok"):
+        console.print(f"[red]错误[/red]: {res.get('error')}")
+        return 1
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    console.print(
+        f"[bold cyan]PDF[/bold cyan]: {res['pdf_path']} ({res['page_count']} 页) | "
+        f"命中高相关页码: {res['returned_pages']}"
+    )
+    for pg in res["pages"]:
+        console.print(f"\n[bold]--- 第 {pg['page']} 页 (关键词: {', '.join(pg['matched_keywords'][:6])}) ---[/bold]")
+        console.print(pg["text"][:900])
+    return 0
+
+
+def _run_mosfet_signoff_core(args: argparse.Namespace):
+    orig = extract_mosfet_datasheet(args.orig_pdf, args.orig_part)
+    cand = extract_mosfet_datasheet(args.cand_pdf, args.cand_part)
+    conditions = _load_mosfet_conditions(args.conditions)
+    contexts: dict[str, RefdesContext] = {}
+    if getattr(args, "project", None):
+        snap = load_board_snapshot(args.project, board_name=args.board)
+        for cond in conditions:
+            if cond.refdes in snap.components:
+                contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+    return evaluate_multi_mosfet(orig, cand, conditions, contexts=contexts or None)
+
+
+def cmd_mosfet_signoff(args: argparse.Namespace) -> int:
+    results = _run_mosfet_signoff_core(args)
+    _print_signoff_summary(results)
+    if args.out_json:
+        Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_json).write_text(
+            json.dumps([r.model_dump(mode="json") for r in results], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    if args.out_md:
+        Path(args.out_md).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_md).write_text(render_signoff_markdown(results, project_dir=args.project), encoding="utf-8")
+    if args.out_html:
+        Path(args.out_html).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_html).write_text(render_audit_html(results), encoding="utf-8")
+    return 0 if all(r.status == SignOffStatus.PASS for r in results) else 2
+
+
+def cmd_mosfet_eco(args: argparse.Namespace) -> int:
+    results = _run_mosfet_signoff_core(args)
+    _print_signoff_summary(results)
+    if not _confirm_eco_or_abort(results, args):
+        return 3
+    report = execute_transactional_eco(
+        original_project_dir=args.project,
+        signoff_results=results,
+        candidate_lcsc_or_name=args.candidate_lcsc,
+        sandbox_root=args.sandbox_root,
+        board_name=args.board,
+        allow_dirty_pcb=args.allow_dirty_pcb,
+        dry_run=args.dry_run,
+    )
+    status_tag = "[green]SUCCESS[/green]" if report.success else "[yellow]ROLLED BACK / PRESERVED[/yellow]"
+    console.print(f"\n事务 ECO 结论: {status_tag}")
+    console.print(f"替换位号: {report.target_refdes_replaced or '无'} | 保留位号: {report.target_refdes_preserved or '无'}")
+    if report.sandbox_project_dir:
+        console.print(f"工作副本目录: {report.sandbox_project_dir}")
+    for err in report.errors:
+        console.print(f"[red]错误/拦截[/red]: {err}")
+    for warn in report.warnings:
+        console.print(f"[yellow]提示[/yellow]: {warn}")
+    if args.out_dir:
+        od = Path(args.out_dir)
+        od.mkdir(parents=True, exist_ok=True)
+        (od / "eco_audit_report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        (od / "eco_audit_report.md").write_text(render_eco_order_markdown(report), encoding="utf-8")
+        (od / "eco_audit_report.html").write_text(render_audit_html(results, eco_report=report), encoding="utf-8")
+        console.print(f"[green]ECO 变更单与审计报告已写入[/green]: {od}")
     return 0 if report.success or (args.dry_run and not report.errors) else 1
 
 
@@ -336,8 +452,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_eco.add_argument("--sandbox-root", required=True, help="事务工作副本父目录")
     p_eco.add_argument("--out-dir", help="输出 Markdown/HTML/JSON 审计报告目录")
     p_eco.add_argument("--dry-run", action="store_true", help="仅做预检与副本规划，不写盘")
+    p_eco.add_argument("--yes", "-y", action="store_true", help="显式确认在独立工作副本中写盘执行 ECO（跳过交互式确认）")
     p_eco.add_argument("--allow-dirty-pcb", action="store_true", help="允许在脏 PCB 状态下强行继续（默认禁止）")
     p_eco.set_defaults(func=cmd_eco)
+
+    p_ps = sub.add_parser("pdf-search", help="面向任意中英文原厂 PDF 的通用额定值/引脚证据检索")
+    p_ps.add_argument("pdf_path", help="PDF 手册路径")
+    p_ps.add_argument("--keywords", nargs="*", help="可选自定义关键词")
+    p_ps.add_argument("--max-pages", type=int, default=5)
+    p_ps.add_argument("--json", action="store_true")
+    p_ps.set_defaults(func=cmd_pdf_search)
+
+    p_ms = sub.add_parser("mosfet-signoff", help="执行功率 MOSFET 跨手册逐位号确定性三态签核")
+    p_ms.add_argument("--orig-pdf", required=True)
+    p_ms.add_argument("--orig-part", required=True)
+    p_ms.add_argument("--cand-pdf", required=True)
+    p_ms.add_argument("--cand-part", required=True)
+    p_ms.add_argument("--conditions", required=True)
+    p_ms.add_argument("--project")
+    p_ms.add_argument("--board")
+    p_ms.add_argument("--out-json")
+    p_ms.add_argument("--out-md")
+    p_ms.add_argument("--out-html")
+    p_ms.set_defaults(func=cmd_mosfet_signoff)
+
+    p_me = sub.add_parser("mosfet-eco", help="执行功率 MOSFET 签核 + 整目录工作副本事务级 ECO 与重开四项硬断言审计")
+    p_me.add_argument("--orig-pdf", required=True)
+    p_me.add_argument("--orig-part", required=True)
+    p_me.add_argument("--cand-pdf", required=True)
+    p_me.add_argument("--cand-part", required=True)
+    p_me.add_argument("--conditions", required=True)
+    p_me.add_argument("--project", required=True)
+    p_me.add_argument("--board")
+    p_me.add_argument("--candidate-lcsc", required=True)
+    p_me.add_argument("--sandbox-root", required=True)
+    p_me.add_argument("--out-dir")
+    p_me.add_argument("--dry-run", action="store_true")
+    p_me.add_argument("--yes", "-y", action="store_true", help="显式确认写盘执行 MOSFET 选择性 ECO")
+    p_me.add_argument("--allow-dirty-pcb", action="store_true")
+    p_me.set_defaults(func=cmd_mosfet_eco)
 
     p_ag = sub.add_parser("agent", help="调用 OpenAI 兼容大模型运行工具调用 Agent")
     p_ag.add_argument("--vendor", default="openai-compat", help="模型厂商名称")

@@ -15,5 +15,6 @@ providers.json
 Thumbs.db
 reports/tmp/
 reports/benchmark_selftest/
+reports/*_sandbox/
 sandboxes/
 *.log

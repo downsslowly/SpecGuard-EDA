@@ -81,6 +81,41 @@ class OperatingCondition(BaseModel):
     source_note: str = "user_declared"
 
 
+class MosfetOperatingCondition(BaseModel):
+    """功率 MOSFET 位号在具体板卡上的真实运行工况（缺失项须留 None 触发人工复核）。"""
+
+    refdes: str
+    channel: Optional[str] = None  # "N" 或 "P"
+    vds_max_v: Optional[float] = None
+    vgs_drive_max_v: Optional[float] = None
+    vgs_drive_min_v: Optional[float] = None
+    id_max_a: Optional[float] = None
+    id_rms_a: Optional[float] = None
+    pd_budget_w: Optional[float] = None
+    ambient_temp_max_c: Optional[float] = None
+    source_note: str = "user_declared"
+
+
+class GenericConstraint(BaseModel):
+    """通用器件任意推荐工作边界约束（供 DC-DC / 运放 / 电平转换 / TVS / 比较器等全品类复用）。"""
+
+    param_key: str
+    title: str
+    operator: str  # "max_le" (board <= spec_max), "min_ge" (board >= spec_min), "eq" (spec == board)
+    board_value: Optional[float] = None
+    unit: str
+    abs_max_param_key: Optional[str] = None
+    allow_abs_max_only: bool = False
+
+
+class GenericOperatingCondition(BaseModel):
+    """通用 IC 位号的逐项板卡工况集合。"""
+
+    refdes: str
+    constraints: list[GenericConstraint] = Field(default_factory=list)
+    source_note: str = "user_declared"
+
+
 class CheckItemResult(BaseModel):
     """单条电气/封装适配核验项的定量判定结果。"""
 

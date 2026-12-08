@@ -1,0 +1,26 @@
+{
+  "case_id": "case5_dual_mosfet_q1_q2_heldout",
+  "description": "留出跨品类泛化用例（AOS AO3400A -> Vishay Si2302CDS-T1-GE3）：Q1 在 12V/1.2A 负载开关轨 PASS 可替换并拆行 BOM；Q2 在 24V/1.2A 轨超出 20V VDS 额定上限（裕量 -4.00V）必须 REJECT 保留原件",
+  "conditions": [
+    {
+      "refdes": "Q1",
+      "channel": "N",
+      "vds_max_v": 12.0,
+      "vgs_drive_max_v": 5.0,
+      "vgs_drive_min_v": 3.3,
+      "id_max_a": 1.2,
+      "id_rms_a": 1.2,
+      "source_note": "heldout_12v_load_switch_q1"
+    },
+    {
+      "refdes": "Q2",
+      "channel": "N",
+      "vds_max_v": 24.0,
+      "vgs_drive_max_v": 5.0,
+      "vgs_drive_min_v": 3.3,
+      "id_max_a": 1.2,
+      "id_rms_a": 1.2,
+      "source_note": "heldout_24v_industrial_switch_q2"
+    }
+  ]
+}

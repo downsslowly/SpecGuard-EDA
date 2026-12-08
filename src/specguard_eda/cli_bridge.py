@@ -88,7 +88,9 @@ class LcedaCliBridge:
             raise LcedaCliError(f"session list 失败: {res.get('error')}")
         return list(res.get("value") or [])
 
-    def open_project(self, eprj3_file: str | Path, headless: bool = False) -> dict[str, Any]:
+    def open_project(self, eprj3_file: str | Path, headless: bool = False, wait_ready_s: float = 20.0) -> dict[str, Any]:
+        import time
+
         posix_path = str(Path(eprj3_file).resolve()).replace("\\", "/")
         args = ["open", "--path", posix_path]
         if headless:
@@ -96,7 +98,20 @@ class LcedaCliBridge:
         res = self._run_json(args, timeout=60)
         if not res.get("ok"):
             raise LcedaCliError(f"打开工程失败 ({posix_path}): {res.get('error')}")
-        return dict(res.get("value") or {})
+        val = dict(res.get("value") or {})
+        sid = val.get("sessionId")
+        if sid and wait_ready_s > 0:
+            deadline = time.monotonic() + wait_ready_s
+            while time.monotonic() < deadline:
+                try:
+                    info = self.invoke(sid, "return await eda.dmt_Project.getCurrentProjectInfo();", timeout_ms=10000)
+                    if isinstance(info, dict) and info.get("uuid"):
+                        val["projectInfo"] = info
+                        break
+                except LcedaCliError:
+                    pass
+                time.sleep(0.8)
+        return val
 
     def close_session(self, session_id: str, destroy: bool = True) -> dict[str, Any]:
         args = ["session", "close", "--session", session_id]
@@ -172,27 +187,75 @@ class LcedaCliBridge:
         target_library_uuid: str,
         target_device_name: str,
         sync_pcb: bool = True,
+        refdes: Optional[str] = None,
+        connected_pin_nets: Optional[dict[str, str]] = None,
+        allow_symbol_reconnect: bool = True,
     ) -> dict[str, Any]:
-        """在当前会话的工程上按位号图元 ID 执行 `SCH_SourcePrimitiveComponent.replace` 并同步 PCB。"""
+        """在当前会话的工程上按位号图元 ID 执行选择性器件替换并同步 PCB。
+
+        两级事务替换策略：
+        - Tier 1（原生快路径）：优先调用 `SCH_SourcePrimitiveComponent.replace`（符号引脚容差 ≤5% 时原位换型、保留 Unique ID）；
+        - Tier 2（几何自适应重连回退）：当跨厂商/跨系列器件已通过封装与逐引脚电气签核，仅因立创库符号引脚绘制偏移触发
+          `REPLACE_REJECTED` 时，自动执行 `remove + add` 保持原坐标与位号、按引脚精确补齐正交连线，并在 PCB 同步后
+          将目标位号精准复位回原 `(x, y, rotation, layer)`，最后由重开四项硬断言严格核验。
+        """
         js = r"""
         const a = __CLI__.args;
         const cur = await eda.dmt_Project.getCurrentProjectInfo();
         if (!cur || !cur.uuid) throw new Error('当前会话未打开有效工程');
 
-        // 1. 预记录 DRC 基线
         const schs = await eda.dmt_Schematic.getAllSchematicsInfo();
         const schObj = (schs || []).find(s => s.name === a.schematicName) || (schs && schs[0]);
         const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
         const pageObj = (pages || []).find(p => p.name === a.pageName) || (pages && pages[0]);
         if (!schObj || !pageObj) throw new Error('未找到目标原理图页');
 
+        // 0. 若需同步 PCB，先采集目标位号在改前的精确 PCB 坐标/层/角度（供 Tier 2 精确复位）
+        let prePcbPose = null;
+        const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+        if (a.syncPcb && pcbs && pcbs.length > 0 && a.refdes) {
+          await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
+          await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
+          const allPcbComps = await eda.pcb_PrimitiveComponent.getAll();
+          const targetPcb = (allPcbComps || []).find(c => c.getState_Designator() === a.refdes);
+          if (targetPcb) {
+            prePcbPose = {
+              x: targetPcb.getState_X(),
+              y: targetPcb.getState_Y(),
+              rotation: targetPcb.getState_Rotation(),
+              layer: targetPcb.getState_Layer(),
+            };
+          }
+        }
+
+        // 1. 激活目标原理图页并记录改前基线（DRC + 器件几何 + 引脚坐标）
         await eda.dmt_EditorControl.openDocument(pageObj.uuid);
         await eda.dmt_EditorControl.waitForDocumentReady(pageObj.uuid);
         await eda.sch_Document.waitForAllDocsConsistent();
         const drcBefore = await eda.sch_Drc.check(true, false, true);
 
-        // 2. 执行 Source API 选择性器件替换
-        const repRes = await eda.sch_SourcePrimitiveComponent.replace({
+        const oldPinsRes = await eda.sch_SourcePin.getGeometry({
+          projectId: cur.uuid,
+          schematicName: schObj.name,
+          pageName: pageObj.name,
+          primitiveId: a.primitiveId,
+        });
+        const oldPins = (oldPinsRes && oldPinsRes.ok && Array.isArray(oldPinsRes.value)) ? oldPinsRes.value : [];
+
+        const allSchComps = await eda.sch_PrimitiveComponent.getAll();
+        const oldComp = (allSchComps || []).find(c => c.getState_PrimitiveId() === a.primitiveId);
+        const oldPose = oldComp ? {
+          x: oldComp.getState_X(),
+          y: oldComp.getState_Y(),
+          rotation: oldComp.getState_Rotation() || 0,
+          mirror: Boolean(oldComp.getState_Mirror()),
+          designator: oldComp.getState_Designator() || a.refdes,
+        } : null;
+
+        // 2. Tier 1：尝试原生 SCH_SourcePrimitiveComponent.replace
+        let swapStrategy = 'native_replace';
+        let reconnectWires = [];
+        let repRes = await eda.sch_SourcePrimitiveComponent.replace({
           projectId: cur.uuid,
           schematicName: schObj.name,
           pageName: pageObj.name,
@@ -200,32 +263,138 @@ class LcedaCliBridge:
           libraryUuid: a.targetLibraryUuid,
           name: a.targetDeviceName,
         });
+
+        // 3. Tier 2：仅当原生 replace 因立创库符号引脚绘制偏移触发 REPLACE_REJECTED 且允许重连时启动
+        const isPinOffsetReject = repRes && repRes.ok === false
+          && repRes.error && repRes.error.code === 'REPLACE_REJECTED'
+          && a.allowSymbolReconnect && oldPose && oldPins.length > 0;
+
+        if (isPinOffsetReject) {
+          swapStrategy = 'geometry_aware_pin_reconnect';
+          const rmRes = await eda.sch_SourcePrimitiveComponent.remove({
+            projectId: cur.uuid,
+            schematicName: schObj.name,
+            pageName: pageObj.name,
+            primitiveId: a.primitiveId,
+          });
+          if (!rmRes || rmRes.ok === false) {
+            return { replaced: false, swapStrategy, replaceResult: rmRes };
+          }
+          const addRes = await eda.sch_SourcePrimitiveComponent.add({
+            projectId: cur.uuid,
+            schematicName: schObj.name,
+            pageName: pageObj.name,
+            libraryUuid: a.targetLibraryUuid,
+            name: a.targetDeviceName,
+            x: oldPose.x,
+            y: oldPose.y,
+            rotation: oldPose.rotation,
+            mirror: oldPose.mirror,
+            designator: oldPose.designator,
+          });
+          if (!addRes || addRes.ok === false) {
+            return { replaced: false, swapStrategy, replaceResult: addRes };
+          }
+          const newPid = addRes.value.primitiveId;
+          const newPinsRes = await eda.sch_SourcePin.getGeometry({
+            projectId: cur.uuid,
+            schematicName: schObj.name,
+            pageName: pageObj.name,
+            primitiveId: newPid,
+          });
+          const newPins = (newPinsRes && newPinsRes.ok && Array.isArray(newPinsRes.value)) ? newPinsRes.value : [];
+          const oldPinMap = {};
+          for (const p of oldPins) oldPinMap[String(p.pinNumber ?? p.number)] = p;
+          const connMap = a.connectedPinNets || {};
+
+          for (const np of newPins) {
+            const pnum = String(np.pinNumber ?? np.number);
+            const op = oldPinMap[pnum];
+            if (!op) continue;
+            // 仅对原理图上实际有连接网络的引脚进行坐标补偿，不给悬空 NC 脚乱连线
+            const netName = connMap[pnum];
+            if (!netName) continue;
+            if (np.x === op.x && np.y === op.y) continue;
+
+            // 判断直线是否会撞到其他引脚；无冲突则直连，否则沿引脚外侧绕 10 单位正交连接
+            const otherPins = newPins.filter(q => String(q.pinNumber ?? q.number) !== pnum);
+            const hitsOtherOnVert = (np.x === op.x) && otherPins.some(q =>
+              q.x === np.x && q.y >= Math.min(np.y, op.y) && q.y <= Math.max(np.y, op.y)
+            );
+            const hitsOtherOnHoriz = (np.y === op.y) && otherPins.some(q =>
+              q.y === np.y && q.x >= Math.min(np.x, op.x) && q.x <= Math.max(np.x, op.x)
+            );
+            let poly;
+            if ((np.x === op.x && !hitsOtherOnVert) || (np.y === op.y && !hitsOtherOnHoriz)) {
+              poly = [[np.x, np.y], [op.x, op.y]];
+            } else {
+              const side = (np.side || 'right').toLowerCase();
+              const dx = side === 'left' ? -10 : (side === 'right' ? 10 : 0);
+              const dy = side === 'top' ? 10 : (side === 'bottom' ? -10 : 0);
+              if (dx !== 0) {
+                poly = [[np.x, np.y], [np.x + dx, np.y], [np.x + dx, op.y], [op.x, op.y]];
+              } else {
+                poly = [[np.x, np.y], [np.x, np.y + dy], [op.x, np.y + dy], [op.x, op.y]];
+              }
+            }
+            const wRes = await eda.sch_SourcePrimitiveWire.add({
+              projectId: cur.uuid,
+              schematicName: schObj.name,
+              pageName: pageObj.name,
+              line: poly,
+              net: netName,
+            });
+            reconnectWires.push({ pin: pnum, net: netName, poly, ok: Boolean(wRes && wRes.ok) });
+          }
+          repRes = { ok: true, value: addRes.value, fallbackFrom: repRes.error };
+        }
+
         if (!repRes || repRes.ok === false) {
           return {
             replaced: false,
+            swapStrategy,
             replaceResult: repRes,
             drcBeforeCount: Array.isArray(drcBefore) ? drcBefore.length : -1,
           };
         }
 
-        // 3. 等待原理图异步一致性落稳、保存并复查 DRC
+        // 4. 等待原理图异步一致性落稳、等待源数据落盘、保存并复查 DRC
         await eda.sch_Document.waitForAllDocsConsistent();
-        await new Promise(r => setTimeout(r, 1500));
+        if (eda.sch_SourceDocument && eda.sch_SourceDocument.waitForPersistReady) {
+          await eda.sch_SourceDocument.waitForPersistReady({ projectId: cur.uuid });
+        }
+        await new Promise(r => setTimeout(r, 1000));
         await eda.sch_Document.save();
+        if (eda.sch_SourceDocument && eda.sch_SourceDocument.waitForPersistReady) {
+          await eda.sch_SourceDocument.waitForPersistReady({ projectId: cur.uuid });
+        }
         const drcAfter = await eda.sch_Drc.check(true, false, true);
 
-        // 4. 可选同步导入 PCB 并保存
+        // 5. 同步导入 PCB；若走 Tier 2，将新封装精确复位至改前 (x, y, rotation, layer) 后保存
         let pcbImportOk = null;
-        if (a.syncPcb) {
-          const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
-          if (pcbs && pcbs.length > 0) {
-            await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
-            await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
-            await new Promise(r => setTimeout(r, 1000));
-            pcbImportOk = await eda.pcb_Document.importChanges(schObj.uuid, true);
-            await new Promise(r => setTimeout(r, 1500));
-            await eda.pcb_Document.save();
+        let pcbPoseRestored = false;
+        if (a.syncPcb && pcbs && pcbs.length > 0) {
+          await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
+          await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
+          await new Promise(r => setTimeout(r, 1000));
+          pcbImportOk = await eda.pcb_Document.importChanges(schObj.uuid, true);
+          await new Promise(r => setTimeout(r, 1500));
+
+          if (swapStrategy === 'geometry_aware_pin_reconnect' && prePcbPose && a.refdes) {
+            const afterPcbComps = await eda.pcb_PrimitiveComponent.getAll();
+            const movedPcb = (afterPcbComps || []).find(c => c.getState_Designator() === a.refdes);
+            if (movedPcb) {
+              await eda.pcb_PrimitiveComponent.modify(movedPcb.getState_PrimitiveId(), {
+                x: prePcbPose.x,
+                y: prePcbPose.y,
+                rotation: prePcbPose.rotation,
+                layer: prePcbPose.layer,
+              });
+              pcbPoseRestored = true;
+            }
           }
+          await eda.pcb_Document.save();
+          await new Promise(r => setTimeout(r, 1000));
         }
 
         const errOnly = (arr) => Array.isArray(arr)
@@ -234,6 +403,9 @@ class LcedaCliBridge:
 
         return {
           replaced: true,
+          swapStrategy,
+          reconnectWires,
+          pcbPoseRestored,
           replaceResult: repRes,
           drcBeforeErrors: errOnly(drcBefore).length,
           drcAfterErrors: errOnly(drcAfter).length,
@@ -252,6 +424,9 @@ class LcedaCliBridge:
                 "targetLibraryUuid": target_library_uuid,
                 "targetDeviceName": target_device_name,
                 "syncPcb": sync_pcb,
+                "refdes": refdes,
+                "connectedPinNets": connected_pin_nets or {},
+                "allowSymbolReconnect": allow_symbol_reconnect,
             },
             timeout_ms=120000,
         )

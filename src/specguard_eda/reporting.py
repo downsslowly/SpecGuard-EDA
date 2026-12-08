@@ -43,6 +43,153 @@ def _bool_badge_html(ok: bool, label_ok: str = "PASS", label_fail: str = "FAIL/S
     )
 
 
+def build_manual_rework_guidance(results: list[RefdesSignOffResult]) -> list[dict[str, str]]:
+    """针对非同焊盘、脚位冲突、极性冲突或推荐边界越限位号，输出结构化人工改版指引。"""
+    guidance: list[dict[str, str]] = []
+    for r in results:
+        if r.status == SignOffStatus.PASS:
+            continue
+        for ck in r.checks:
+            if ck.status == SignOffStatus.PASS:
+                continue
+            if ck.check_id == "pinout_package" and ck.status == SignOffStatus.REJECT:
+                guidance.append({
+                    "refdes": r.refdes,
+                    "issue": f"封装或引脚冲突（{ck.reason}）",
+                    "action": (
+                        "严禁原地替换！若为引脚功能冲突（如 Pin 4 为 BP/BYPASS 而非 NC），"
+                        "需在原理图按候选手册补齐外围电路（例如 BP 脚加 10nF 旁路电容至 GND）并在 PCB 改线，"
+                        "或改选与原焊盘/脚位 100% 兼容的替代料；若为封装不一致，需重新扇出焊盘并完整重跑 DRC/DFM。"
+                    ),
+                })
+            elif ck.check_id == "channel_polarity" and ck.status == SignOffStatus.REJECT:
+                guidance.append({
+                    "refdes": r.refdes,
+                    "issue": f"半导体极性冲突（{ck.reason}）",
+                    "action": "N/P 沟道不可直接互换，请更换相同沟道极性候选料，或重新设计栅极驱动极性与高/低边拓扑。",
+                })
+            elif ck.status == SignOffStatus.REJECT:
+                guidance.append({
+                    "refdes": r.refdes,
+                    "issue": f"{ck.title} 越限（{ck.formula or ck.reason}）",
+                    "action": (
+                        f"保留位号 `{r.refdes}` 原器件 `{r.original_part}`（同板其他 PASS 位号可独立替换并自动拆分 BOM），"
+                        f"或为 `{r.refdes}` 另选满足该项边界的候选料（例如高耐压/大电流档位）。"
+                    ),
+                })
+            elif ck.status == SignOffStatus.MANUAL_REVIEW:
+                gaps = ", ".join(ck.missing_evidence) or "缺失证据"
+                guidance.append({
+                    "refdes": r.refdes,
+                    "issue": f"{ck.title} 待补证（{gaps}）",
+                    "action": "请补充对应原厂手册条款（带版本号与页码）或实测板卡工况后重新执行签核，未补证前禁止盲目改版。",
+                })
+    return guidance
+
+
+def render_eco_order_markdown(report: EcoAuditReport) -> str:
+    """生成标准化 ECO 工程变更单（含改前/改后 BOM 对比、替换策略、四项硬断言与人工改版指引）。"""
+    bom_before = (report.diffs.get("bom_before") or {}) if isinstance(report.diffs, dict) else {}
+    bom_after = (report.diffs.get("bom_after") or {}) if isinstance(report.diffs, dict) else {}
+    cli_steps = (report.diffs.get("cli_steps") or []) if isinstance(report.diffs, dict) else []
+    guidance = build_manual_rework_guidance(report.signoff_results)
+
+    lines = [
+        "# SpecGuard-EDA 工程变更单（ECO）与重开复验审计报告",
+        "",
+        "## 一、ECO 变更单摘要",
+        "",
+        f"- **生成时间**：`{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}`",
+        f"- **原始工程目录（只读保全）**：`{report.original_project_dir}`",
+        f"- **事务工作副本目录**：`{report.sandbox_project_dir or '未写入（已拦截保全原件）'}`",
+        f"- **事务最终状态**：`{'SUCCESS' if report.success else 'ROLLED_BACK / PRESERVED'}`",
+        f"- **已替换位号**：`{', '.join(report.target_refdes_replaced) or '无'}`",
+        f"- **保留原件位号**：`{', '.join(report.target_refdes_preserved) or '无'}`",
+        "",
+    ]
+
+    if cli_steps:
+        lines.extend([
+            "### 替换执行链路明细",
+            "",
+            "| 位号 | 执行策略 | 原理图 DRC 改前/改后 Error | PCB 同步 | PCB 坐标复位 |",
+            "| :--- | :--- | :---: | :---: | :---: |",
+        ])
+        for st in cli_steps:
+            res = st.get("result") or {}
+            lines.append(
+                f"| `{st.get('refdes')}` | `{res.get('swapStrategy', 'native_replace')}` | "
+                f"`{res.get('drcBeforeErrors', 0)}` → `{res.get('drcAfterErrors', 0)}` | "
+                f"`{res.get('pcbImportOk')}` | `{res.get('pcbPoseRestored', False)}` |"
+            )
+        lines.append("")
+
+    if bom_before or bom_after:
+        lines.extend([
+            "### BOM 变更与同料拆分对比",
+            "",
+            "| 料号 / 器件名 | 改前位号（数量） | 改后位号（数量） | 变更说明 |",
+            "| :--- | :--- | :--- | :--- |",
+        ])
+        for key in sorted(set(bom_before.keys()) | set(bom_after.keys())):
+            b_refs = bom_before.get(key, [])
+            a_refs = bom_after.get(key, [])
+            if b_refs == a_refs:
+                note = "未变更"
+            elif not b_refs and a_refs:
+                note = "新增替代料分组（BOM 拆分）"
+            elif b_refs and not a_refs:
+                note = "全部替换为新料"
+            else:
+                note = "部分位号替换，其余保留原件"
+            b_s = f"{', '.join(b_refs)} ({len(b_refs)})" if b_refs else "-"
+            a_s = f"{', '.join(a_refs)} ({len(a_refs)})" if a_refs else "-"
+            lines.append(f"| `{key}` | {b_s} | {a_s} | {note} |")
+        lines.append("")
+
+    lines.extend([
+        "## 二、保存重开四项硬断言核验",
+        "",
+        "| 核验项 | 状态 |",
+        "| :--- | :---: |",
+        f"| 预检无脏 PCB 待同步差异 | {'PASS' if report.precheck_clean else 'FAIL/SKIP'} |",
+        f"| 断言 1：目标位号 BOM 更新与同料拆分 | {'PASS' if report.bom_verified else 'FAIL/SKIP'} |",
+        f"| 断言 2：全部 PCB 焊盘→网络（pad→net）100% 保持 | {'PASS' if report.pad_net_verified else 'FAIL/SKIP'} |",
+        f"| 断言 3：非目标布局、走线与铺铜零旁改 | {'PASS' if report.zero_collateral_drift else 'FAIL/SKIP'} |",
+        f"| 断言 4：原理图 DRC 零回归 | {'PASS' if report.drc_no_regression else 'FAIL/SKIP'} |",
+        f"| 原生 `lceda-pro format validate` 校验 | {'PASS' if report.format_validate_ok else 'FAIL/SKIP'} |",
+        f"| 原始工程字节级 SHA-256 指纹零改动 | {'PASS' if report.diffs.get('original_digest_unchanged', True) else 'FAIL'} |",
+        "",
+    ])
+
+    if guidance:
+        lines.extend([
+            "## 三、拦截项与人工改版指引",
+            "",
+            "| 位号 | 拦截/待复核问题 | 工程处理建议 |",
+            "| :--- | :--- | :--- |",
+        ])
+        for g in guidance:
+            lines.append(f"| `{g['refdes']}` | {g['issue']} | {g['action']} |")
+        lines.append("")
+
+    lines.append("## 四、逐位号跨手册电气签核依据")
+    lines.append("")
+    lines.append(render_signoff_markdown(report.signoff_results, title="逐位号签核明细", project_dir=report.original_project_dir))
+
+    if report.errors:
+        lines.append("## 五、错误与拦截记录")
+        for err in report.errors:
+            lines.append(f"- {err}")
+        lines.append("")
+    if report.warnings:
+        lines.append("## 六、提示信息")
+        for w in report.warnings:
+            lines.append(f"- {w}")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def render_signoff_markdown(
     results: list[RefdesSignOffResult],
     title: str = "SpecGuard-EDA 跨手册板级替代料签核报告",
@@ -249,6 +396,7 @@ def render_audit_html(
     <div class="kpi"><div class="num" style="color:#664d03">{review_cnt}</div><div class="lbl">MANUAL_REVIEW（缺证转人工复核）</div></div>
   </div>
   {eco_section}
+  {''.join(f'<section class="card"><h2>拦截项与人工改版指引</h2><table><thead><tr><th>位号</th><th>问题</th><th>工程处理建议</th></tr></thead><tbody>' + ''.join(f'<tr><td><code>{html.escape(g["refdes"])}</code></td><td>{html.escape(g["issue"])}</td><td>{html.escape(g["action"])}</td></tr>' for g in build_manual_rework_guidance(signoff_results)) + '</tbody></table></section>' if build_manual_rework_guidance(signoff_results) else '')}
   {''.join(cards_html)}
   <footer>SpecGuard-EDA · #嘉立创EDA AI生态热身赛</footer>
 </div>

@@ -17,16 +17,33 @@ from typing import Any, Callable, Optional
 
 from openai import OpenAI
 
+from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import execute_transactional_eco
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
 from specguard_eda.models import (
     DeviceSpecSheet,
+    GenericOperatingCondition,
+    MosfetOperatingCondition,
     OperatingCondition,
     RefdesContext,
     RefdesSignOffResult,
 )
-from specguard_eda.reporting import render_audit_html, render_signoff_markdown
+from specguard_eda.multi_category_signoff import (
+    evaluate_generic_substitution,
+    evaluate_multi_mosfet,
+)
+from specguard_eda.pdf_grounding import (
+    extract_mosfet_datasheet,
+    search_pdf_evidence,
+    verify_grounded_spec_sheet,
+)
+from specguard_eda.reporting import (
+    build_manual_rework_guidance,
+    render_audit_html,
+    render_eco_order_markdown,
+    render_signoff_markdown,
+)
 from specguard_eda.signoff_engine import evaluate_multi_refdes
 
 SYSTEM_PROMPT = """你是 SpecGuard-EDA（板级替代料适配审查与事务级 ECO 复验 Agent），服务于使用嘉立创EDA专业版（.eprj3）的硬件工程师。
@@ -138,6 +155,120 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "search_lcsc_device",
+            "description": "实时查询嘉立创EDA系统立创库（需桌面端已打开），按型号或 C 编号返回完整料号、立创编号、封装名、原厂手册 URL 与关键参数摘要，适用于任意厂商任意品类器件。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "料号或立创商城 C 编号，例如 ME6211C33M5G-N、AP2112K-3.3TRG1、AO3400A、C10488"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_pdf_evidence",
+            "description": "面向任意厂商（中英文双语、任意品类 IC）的通用 PDF 检索工具，返回包含极限参数/推荐工作条件/电气特性/引脚定义的 1-based 页码与原文文本片段，供后续带原句校验的结构化注册。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pdf_path": {"type": "string", "description": "本地原厂 PDF 文件路径"},
+                    "query_terms": {"type": "array", "items": {"type": "string"}, "description": "可选，自定义检索关键词列表"},
+                    "max_pages": {"type": "integer", "description": "最多返回的高相关页数，默认 6"},
+                },
+                "required": ["pdf_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "verify_and_register_spec_sheet",
+            "description": "防幻觉原句回查门控：针对任意非 TI / 中文手册 / 通用 IC（LDO、MOSFET、DC-DC、运放等），提交从 search_pdf_evidence 读取到的结构化 DeviceSpecSheet；工具会逐条比对真实 PDF 对应页原句与数值，剔除任何未命中原文或混用绝对最大值的条款后注册到会话中。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pdf_path": {"type": "string", "description": "原厂 PDF 路径"},
+                    "spec_sheet": {"type": "object", "description": "符合 DeviceSpecSheet 结构的 JSON 对象，每条参数必须含真实 page 与 verbatim quote"},
+                },
+                "required": ["pdf_path", "spec_sheet"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "extract_mosfet_specs",
+            "description": "从真实原厂 MOSFET PDF 手册（AOS / Vishay / Diodes / 通用）自动抽取并经原文回查校验沟道极性、SOT-23-3 引脚、VDS/VGS/ID/PD/VGS(th)/RDS(on) 参数。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pdf_path": {"type": "string"},
+                    "part_number": {"type": "string"},
+                    "role": {"type": "string", "enum": ["original", "candidate"]},
+                },
+                "required": ["pdf_path", "part_number", "role"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_mosfet_signoff",
+            "description": "对一个或多个 MOSFET 位号（如 Q1、Q2）执行确定性三态签核（封装/G-S-D引脚、N/P沟道、VDS、VGS、ID、VGS(th)开启裕量、I²·RDS(on) 功耗）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "original_part": {"type": "string"},
+                    "candidate_part": {"type": "string"},
+                    "conditions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "refdes": {"type": "string"},
+                                "channel": {"type": ["string", "null"]},
+                                "vds_max_v": {"type": ["number", "null"]},
+                                "vgs_drive_max_v": {"type": ["number", "null"]},
+                                "vgs_drive_min_v": {"type": ["number", "null"]},
+                                "id_max_a": {"type": ["number", "null"]},
+                                "id_rms_a": {"type": ["number", "null"]},
+                                "pd_budget_w": {"type": ["number", "null"]},
+                                "source_note": {"type": "string"},
+                            },
+                            "required": ["refdes"],
+                        },
+                    },
+                    "project_dir": {"type": "string"},
+                    "board_name": {"type": "string"},
+                },
+                "required": ["original_part", "candidate_part", "conditions"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_generic_signoff",
+            "description": "面向任意品类芯片（DC-DC、运放、电平转换、比较器、TVS 等）的通用确定性三态签核，逐项核验封装、引脚功能映射与任意推荐工作上下限约束。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "original_part": {"type": "string"},
+                    "candidate_part": {"type": "string"},
+                    "condition": {"type": "object", "description": "符合 GenericOperatingCondition 结构的工况对象"},
+                    "project_dir": {"type": "string"},
+                    "board_name": {"type": "string"},
+                },
+                "required": ["original_part", "candidate_part", "condition"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "execute_sandbox_eco",
             "description": "基于最近一次 run_ldo_signoff 签核结果，在整目录隔离沙箱副本中仅对 PASS 位号执行选择性 ECO（默认 dry_run=true，仅显式要求真实改版时传 dry_run=false），并输出重开四项硬断言审计报告。",
             "parameters": {
@@ -148,6 +279,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "sandbox_root": {"type": "string", "description": "事务工作副本输出父目录"},
                     "board_name": {"type": "string"},
                     "dry_run": {"type": "boolean", "description": "true 表示仅做预检与沙箱副本规划，false 表示调用嘉立创EDA CLI真实写入并重开复验"},
+                    "user_confirmed": {"type": "boolean", "description": "仅当用户明确确认执行改版时设为 true；当 dry_run=false 且 user_confirmed=false 时将拦截写盘并返回待确认计划"},
                     "report_dir": {"type": "string", "description": "可选，输出 Markdown 和 HTML 报告的目录"},
                 },
                 "required": ["project_dir", "candidate_lcsc_or_name", "sandbox_root"],
@@ -194,8 +326,14 @@ class SpecGuardToolSession:
             handler_map: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
                 "inspect_eprj3_board": self._tool_inspect_board,
                 "locate_refdes": self._tool_locate_refdes,
+                "search_lcsc_device": self._tool_search_lcsc_device,
+                "search_pdf_evidence": self._tool_search_pdf_evidence,
+                "verify_and_register_spec_sheet": self._tool_verify_and_register_spec_sheet,
                 "extract_datasheet_specs": self._tool_extract_datasheet,
+                "extract_mosfet_specs": self._tool_extract_mosfet,
                 "run_ldo_signoff": self._tool_run_signoff,
+                "run_mosfet_signoff": self._tool_run_mosfet_signoff,
+                "run_generic_signoff": self._tool_run_generic_signoff,
                 "execute_sandbox_eco": self._tool_execute_eco,
             }
             if tool_name not in handler_map:
@@ -329,11 +467,122 @@ class SpecGuardToolSession:
             "results": [r.model_dump(mode="json") for r in results],
         }
 
+    def _tool_search_lcsc_device(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            bridge = LcedaCliBridge()
+            doc = bridge.doctor()
+            if not (doc.get("ok") and (doc.get("value") or {}).get("connected")):
+                return {"ok": False, "error": "嘉立创EDA桌面客户端当前未连接，无法在线查询立创库"}
+            sessions = bridge.session_list()
+            if not sessions:
+                return {"ok": False, "error": "未找到活动嘉立创EDA会话"}
+            hit = bridge.lookup_lcsc_device(sessions[0]["sessionId"], args["query"])
+            if not hit:
+                return {"ok": False, "error": f"立创系统库未检索到: {args['query']}"}
+            return {"ok": True, "device": hit}
+        except LcedaCliError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def _tool_search_pdf_evidence(self, args: dict[str, Any]) -> dict[str, Any]:
+        return search_pdf_evidence(
+            args["pdf_path"],
+            query_terms=args.get("query_terms"),
+            max_pages=int(args.get("max_pages", 6)),
+        )
+
+    def _tool_verify_and_register_spec_sheet(self, args: dict[str, Any]) -> dict[str, Any]:
+        sheet, rejected = verify_grounded_spec_sheet(args["pdf_path"], args["spec_sheet"])
+        self.sheets[sheet.part_number.upper()] = sheet
+        return {
+            "ok": True,
+            "part_number": sheet.part_number,
+            "category": sheet.category,
+            "verified_params": sorted(sheet.params.keys()),
+            "missing_fields": sheet.missing_fields,
+            "rejected_unverified_claims": rejected,
+        }
+
+    def _tool_extract_mosfet(self, args: dict[str, Any]) -> dict[str, Any]:
+        sheet = extract_mosfet_datasheet(args["pdf_path"], args["part_number"])
+        self.sheets[sheet.part_number.upper()] = sheet
+        self.sheets[args["part_number"].strip().upper()] = sheet
+        compact_params = {
+            k: {
+                "value": p.value,
+                "unit": p.unit,
+                "value_type": p.value_type.value,
+                "condition": p.condition,
+                "section": p.evidence.section,
+                "page": p.evidence.page,
+            }
+            for k, p in sheet.params.items()
+        }
+        return {
+            "ok": True,
+            "role": args.get("role"),
+            "part_number": sheet.part_number,
+            "doc_revision": sheet.doc_revision,
+            "manufacturer": sheet.manufacturer,
+            "package": sheet.package,
+            "pinout": sheet.pinout,
+            "missing_fields": sheet.missing_fields,
+            "params": compact_params,
+        }
+
+    def _tool_run_mosfet_signoff(self, args: dict[str, Any]) -> dict[str, Any]:
+        orig_key = args["original_part"].strip().upper()
+        cand_key = args["candidate_part"].strip().upper()
+        if orig_key not in self.sheets or cand_key not in self.sheets:
+            return {"ok": False, "error": "请先调用 extract_mosfet_specs 或 verify_and_register_spec_sheet 抽取原件与候选件规格"}
+        contexts: dict[str, RefdesContext] = {}
+        if args.get("project_dir"):
+            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
+            for cd in args["conditions"]:
+                if cd["refdes"] in snap.components:
+                    contexts[cd["refdes"]] = locate_refdes_context(snap, cd["refdes"])
+        conditions = [MosfetOperatingCondition(**cd) for cd in args["conditions"]]
+        results = evaluate_multi_mosfet(
+            original=self.sheets[orig_key],
+            candidate=self.sheets[cand_key],
+            conditions=conditions,
+            contexts=contexts or None,
+        )
+        self.last_signoff_results = results
+        return {"ok": True, "results": [r.model_dump(mode="json") for r in results]}
+
+    def _tool_run_generic_signoff(self, args: dict[str, Any]) -> dict[str, Any]:
+        orig_key = args["original_part"].strip().upper()
+        cand_key = args["candidate_part"].strip().upper()
+        if orig_key not in self.sheets or cand_key not in self.sheets:
+            return {"ok": False, "error": "请先通过 verify_and_register_spec_sheet 注册已核验的原件与候选件规格"}
+        cond = GenericOperatingCondition(**args["condition"])
+        ctx = None
+        if args.get("project_dir"):
+            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
+            if cond.refdes in snap.components:
+                ctx = locate_refdes_context(snap, cond.refdes)
+        res = evaluate_generic_substitution(self.sheets[orig_key], self.sheets[cand_key], cond, ctx)
+        self.last_signoff_results = [res]
+        return {"ok": True, "results": [res.model_dump(mode="json")]}
+
     def _tool_execute_eco(self, args: dict[str, Any]) -> dict[str, Any]:
         if not self.last_signoff_results:
-            return {"ok": False, "error": "尚未执行 run_ldo_signoff，严禁跳过签核直接改版"}
+            return {"ok": False, "error": "尚未执行签核，严禁跳过签核直接改版"}
 
         dry_run = bool(args.get("dry_run", True))
+        user_confirmed = bool(args.get("user_confirmed", False))
+        if not dry_run and not user_confirmed:
+            pass_refs = [r.refdes for r in self.last_signoff_results if r.status.value == "PASS"]
+            keep_refs = [r.refdes for r in self.last_signoff_results if r.status.value != "PASS"]
+            return {
+                "ok": False,
+                "confirmation_required": True,
+                "error": (
+                    f"需要用户显式确认后才允许写盘 ECO（计划在隔离副本替换: {pass_refs}，保留原件: {keep_refs}）。"
+                    "请先向工程师展示签核结果与改版范围，获确认后再传 user_confirmed=true。"
+                ),
+                "manual_rework_guidance": build_manual_rework_guidance(self.last_signoff_results),
+            }
         report = execute_transactional_eco(
             original_project_dir=args["project_dir"],
             signoff_results=self.last_signoff_results,
@@ -351,10 +600,7 @@ class SpecGuardToolSession:
             rdir.mkdir(parents=True, exist_ok=True)
             md_path = rdir / "eco_audit_report.md"
             html_path = rdir / "eco_audit_report.html"
-            md_path.write_text(
-                render_signoff_markdown(self.last_signoff_results, project_dir=args["project_dir"]),
-                encoding="utf-8",
-            )
+            md_path.write_text(render_eco_order_markdown(report), encoding="utf-8")
             html_path.write_text(
                 render_audit_html(self.last_signoff_results, eco_report=report),
                 encoding="utf-8",
@@ -365,6 +611,7 @@ class SpecGuardToolSession:
             "ok": report.success or (dry_run and not report.errors),
             "dry_run": dry_run,
             "written_reports": written_reports,
+            "manual_rework_guidance": build_manual_rework_guidance(self.last_signoff_results),
             "report": dump,
         }
 
@@ -372,7 +619,7 @@ class SpecGuardToolSession:
 def _summarize_tool_result(tool_name: str, result: dict[str, Any]) -> dict[str, Any]:
     if not result.get("ok", True):
         return {"error": result.get("error")}
-    if tool_name == "run_ldo_signoff":
+    if tool_name in ("run_ldo_signoff", "run_mosfet_signoff", "run_generic_signoff"):
         return {
             "verdicts": {
                 r["refdes"]: r["status"] for r in result.get("results", [])

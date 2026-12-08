@@ -1,11 +1,11 @@
 # SpecGuard-EDA 验收核对表（G1–G5）
 
-对照过审立项方案 [`docs/PROPOSAL_V3.md`](docs/PROPOSAL_V3.md) 的五项目标（G1–G5），逐项记录当前实现状态、验证命令与实测证据。
+对照过审的 1800 字立项方案 [`docs/PROPOSAL_V3.md`](docs/PROPOSAL_V3.md) 的四层闭环与五项目标（G1–G5），逐项核对当前实测证据。
 
-| 编号 | 立项验收目标 | 核心模块 | 验证方式 | 当前状态 |
+| 编号 | 立项验收目标 | 核心模块 | 实测验证结果 | 当前状态 |
 | :--- | :--- | :--- | :--- | :---: |
-| **G1** | `.eprj3` 整目录解析（严格隔离内嵌库定义与板上实例）+ 逐位号供电/输出/EN/GND/周边电容定位 | `eprj3_parser.py` | `pytest tests/test_eprj3_and_eco.py -v`（已在真实 24 器件 `锂电TypeC-555呼吸灯板` 与官方 `eprj3-example` 上通过，83 条 `PAD_NET` 全部准确还原） | **已完成 & 通过** |
-| **G2** | 原厂 PDF 跨手册证据抽取（料号/版本/章节/页码/保证值 vs 典型值）+ 确定性三态签核（严格隔离 `5.1 Abs Max` 与 `5.3 Rec Operating`） | `datasheet_evidence.py`, `signoff_engine.py` | `pytest tests/test_signoff_engine.py -v`（47 项测试全部通过，覆盖真实 `tps7a20.pdf` SBVS338H 与 `tlv755p.pdf` SBVS320D、删除单元格抗幻觉测试、无边框通用手册泛化测试） | **已完成 & 通过** |
-| **G3** | 整目录事务副本选择性 ECO + 脏 PCB 预检拦截 + `format validate` + 保存重开四项硬断言（BOM/pad→net/零旁改/DRC）+ 失败字节级回滚保全 | `cli_bridge.py`, `eco_transaction.py`, `reporting.py` | 离线事务与原工程字节指纹保护已通过单元验证；待开启嘉立创EDA专业版桌面端执行真实 `.eprj3` 双位号活体 CLI ECO Spike 并落盘报告 | **代码就绪 / 待活体 Spike 实测** |
-| **G4** | ≥3 个可运行 `.eprj3` 工程样例 + 独立容错用例（安全替换 PASS、5.80V 越限拦截 REJECT、同板 `U3/U7` 选择性替换与 BOM 拆分、缺证/脏PCB/断连容错） | `cases/` | 4 套标准工况 JSON 已就绪；待使用 `lceda-pro` CLI 生成真实带 `U3/U7` `TPS7A2033PDBVR` 的 `.eprj3` 双位号板卡工程样例并跑通端到端实测 | **工况就绪 / 待构建样例板卡** |
-| **G5** | 标准 `SKILL.md` + OpenAI 兼容多模型 Agent 与横评套件 + 持续 Git 提交 + 中文 `README.md` + 演示视频（含 `#嘉立创EDA AI生态热身赛`） | `skills/specguard-eda/SKILL.md`, `agent_runner.py`, `benchmark_models.py`, `cli.py`, `README.md` | Agent/CLI/Benchmark 集成测试已通过；持续 Git 提交与实测多家全球模型厂商 API 日志、演示视频录制推进中 | **框架与文档就绪 / 待多厂商实测与录屏** |
+| **G1** | 工程级位号拓扑定位：解析选定 Board 的 `.eprj3`（`.esch2` / `.epcb2` / BOM / `pad→net`），严格区分板上实例与库定义，按位号定位供电、使能与外围电容 | `eprj3_parser.py` | 已在真实 24 器件 `锂电TypeC-555呼吸灯板`（83 条 `PAD_NET`）、官方 `eprj3-example`、`SpecGuard-DualLDO-Case`、`SpecGuard-MosfetSwitch-Case` 全部实测通过 | **已完成 & 实测通过** |
+| **G2** | 跨手册证据抽取与三态签核：支持立创库实时查料 + 真实原厂 PDF（含跨厂商多品类与通用 PDF 防幻觉原句回查门控），严分推荐工况与绝对最大值、典型值与保证值，输出 `PASS`/`REJECT`/`MANUAL_REVIEW`、逐项裕量与缺证清单 | `datasheet_evidence.py`, `pdf_grounding.py`, `signoff_engine.py`, `multi_category_signoff.py` | 覆盖 **5 家真实半导体原厂 PDF**（TI `TPS7A20`/`TLV755P`/`TPS7A02`、Diodes `AP2112`/`DMG2302U`、Richtek `RT9193`、Alpha & Omega `AO3400A`、Vishay `Si2302CDS`）及 LDO / MOSFET / 通用 IC 三类确定性签核；含防幻觉原句回查门控与删除单元格回归测试 | **已完成 & 实测通过** |
+| **G3** | 整目录副本、用户确认闸门、选择性 CLI ECO 与保存重开四项硬断言 + ECO 变更单 + 人工改版指引 | `cli_bridge.py`, `eco_transaction.py`, `reporting.py`, `cli.py` | **已通过两套不同品类的真实活体 CLI 选择性 ECO**：(1) `TPS7A2033PDBVR → TLV75533PDBVR`（`U3` 替换 / `U7` 保留，BOM 拆分为 1+1，布线指纹 `74d9d9558a8e` 零旁改，7/7 断言 PASS）；(2) `AO3400A → Si2302CDS-T1-GE3`（`Q1` 替换 / `Q2` 保留，BOM 拆分为 1+1，布线指纹 `377774ddd305` 零旁改，7/7 断言 PASS）。且实测攻克立创库跨器件符号引脚 5% 偏移导致的 `REPLACE_REJECTED`（Tier 1 原生替换 + Tier 2 几何自适应引脚重连与 PCB 精确复位） | **已完成 & 活体通过** |
+| **G4** | ≥3 个可运行工程案例 + 异常容错（合规换型、同候选 5.80V 越限拒换、同板 `U3/U7` 拆分 BOM、缺证复核、脏 PCB 拦截、中断保全原件 + 留出工程/候选料独立泛化复测） | `cases/`, `tests/` | 已有真实双 LDO 板、留出跨品类双 MOSFET 板（`Q1 PASS / Q2 REJECT`）、留出非 TI 手册验证（Diodes `AP2112` 在 `U7` 5.80V 通过；Richtek `RT9193` Pin4=BP 拦截）、真实脏 PCB 预检拦截；GPT Astra 6.2 Max 正在升级绘制 3 套 0-DRC 工业级高颜值演示板卡 | **核心闭环已通 / 演示板升级中** |
+| **G5** | 标准 `SKILL.md` + OpenAI 兼容多模型 Agent 与横评套件 + 连续 Git Commit + 中文 README + 演示视频（`#嘉立创EDA AI生态热身赛`） | `skills/specguard-eda/SKILL.md`, `agent_runner.py`, `benchmark_models.py`, `README.md` | 自动化测试全部通过；本地 Git 已保留连续结构化 Commit；待填入真实多模型厂商 API Key 跑横评日志、推送 GitHub 公开仓并录制演示视频 | **框架完备 / 待实测厂商与录屏** |

@@ -209,6 +209,8 @@ def execute_transactional_eco(
             comp = before_snapshot.components.get(ref)
             if not comp:
                 raise LcedaCliError(f"待替换位号在原理图快照中不存在: {ref}")
+            pcb_comp = before_snapshot.pcb_components.get(ref)
+            conn_pins = dict(pcb_comp.pad_nets) if (pcb_comp and pcb_comp.pad_nets) else dict(comp.pin_nets)
             step_res = bridge.replace_component_and_sync(
                 session_id=created_sid,
                 schematic_name=comp.schematic_name or "Schematic1",
@@ -217,6 +219,8 @@ def execute_transactional_eco(
                 target_library_uuid=cand_dev["libraryUuid"],
                 target_device_name=cand_dev["name"],
                 sync_pcb=bool(before_snapshot.pcb_files),
+                refdes=ref,
+                connected_pin_nets=conn_pins,
             )
             cli_steps.append({"refdes": ref, "result": step_res})
             if not step_res.get("replaced"):
@@ -256,6 +260,8 @@ def execute_transactional_eco(
         report.format_validate_ok = all_fmt_ok
         report.diffs = {
             **diff_res,
+            "bom_before": before_snapshot.bom_groups,
+            "bom_after": after_snapshot.bom_groups,
             "cli_steps": cli_steps,
             "format_validate": validate_results,
             "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,

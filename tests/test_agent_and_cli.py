@@ -79,6 +79,21 @@ def test_tool_session_blocks_eco_before_signoff_and_extracts_real_pdfs():
     verdicts = {item["refdes"]: item["status"] for item in r_so["results"]}
     assert verdicts == {"U3": "PASS", "U7": "REJECT"}
 
+    # 未获用户显式确认时，dry_run=False 必须拦截并返回人工改版指引
+    res_need_confirm = session.dispatch(
+        "execute_sandbox_eco",
+        {
+            "project_dir": str(REAL_555_PROJECT),
+            "candidate_lcsc_or_name": "C404027",
+            "sandbox_root": str(REPO_ROOT / "reports" / "tmp"),
+            "dry_run": False,
+            "user_confirmed": False,
+        },
+    )
+    assert res_need_confirm["ok"] is False
+    assert res_need_confirm.get("confirmation_required") is True
+    assert any(g["refdes"] == "U7" for g in res_need_confirm.get("manual_rework_guidance", []))
+
 
 def test_benchmark_suite_harness_runs_all_4_standard_cases(tmp_path: Path):
     cases = build_standard_benchmark_cases(DATASHEETS_DIR)
@@ -162,3 +177,15 @@ def test_cli_signoff_and_inspect_generate_valid_md_and_html_reports(tmp_path: Pa
         rc_ins = cli_main(["inspect", str(REAL_555_PROJECT), "--refdes", "U1"])
         assert rc_ins == 0
     assert cli_main(["doctor"]) == 0
+    assert cli_main(["pdf-search", str(DATASHEETS_DIR / "ap2112.pdf"), "--max-pages", "3"]) == 0
+    assert cli_main([
+        "mosfet-signoff",
+        "--orig-pdf", str(DATASHEETS_DIR / "ao3400a.pdf"),
+        "--orig-part", "AO3400A",
+        "--cand-pdf", str(DATASHEETS_DIR / "si2302cds.pdf"),
+        "--cand-part", "Si2302CDS-T1-GE3",
+        "--conditions", str(REPO_ROOT / "cases" / "conditions" / "case5_dual_mosfet_q1_q2.json"),
+        "--out-md", str(tmp_path / "mosfet.md"),
+        "--out-html", str(tmp_path / "mosfet.html"),
+    ]) == 2
+    assert (tmp_path / "mosfet.html").is_file()
