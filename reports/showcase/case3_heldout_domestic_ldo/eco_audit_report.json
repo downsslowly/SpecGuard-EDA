@@ -1,0 +1,2923 @@
+{
+  "success": true,
+  "rolled_back": false,
+  "original_project_dir": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\cases\\Case3_HeldOut_Domestic_LDO_Board",
+  "sandbox_project_dir": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\reports\\tmp\\verify_case3\\Case3_HeldOut_Domestic_LDO_Board_eco_20261208_190246",
+  "target_refdes_replaced": [
+    "U1"
+  ],
+  "target_refdes_preserved": [],
+  "precheck_clean": true,
+  "bom_verified": true,
+  "pad_net_verified": true,
+  "zero_collateral_drift": true,
+  "drc_no_regression": true,
+  "format_validate_ok": true,
+  "diffs": {
+    "bom_ok": true,
+    "bom_checks": [
+      {
+        "refdes": "U1",
+        "expected": "REPLACED",
+        "expected_target": {
+          "part": "TLV75533PDBVR",
+          "lcsc": "C404027"
+        },
+        "before": "ME6211C33M5G-N (C82942)",
+        "after": "TLV75533PDBVR (C404027)",
+        "target_match": true,
+        "mismatch_reason": null,
+        "ok": true
+      }
+    ],
+    "before_bom_groups": {
+      "CL10A225KO8NNNC (C23630)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R1"
+      ],
+      "ME6211C33M5G-N (C82942)": [
+        "U1"
+      ]
+    },
+    "after_bom_groups": {
+      "CL10A225KO8NNNC (C23630)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R1"
+      ],
+      "TLV75533PDBVR (C404027)": [
+        "U1"
+      ]
+    },
+    "pad_net_ok": true,
+    "pad_net_mismatches": [],
+    "zero_collateral_drift": true,
+    "collateral_drifts": [],
+    "bom_before": {
+      "CL10A225KO8NNNC (C23630)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R1"
+      ],
+      "ME6211C33M5G-N (C82942)": [
+        "U1"
+      ]
+    },
+    "bom_after": {
+      "CL10A225KO8NNNC (C23630)": [
+        "C1",
+        "C2"
+      ],
+      "2.54-1*3P针 (C49257)": [
+        "J1"
+      ],
+      "B-2100S02P-A110 (C124375)": [
+        "J2"
+      ],
+      "0603WAF1002T5E (C25804)": [
+        "R1"
+      ],
+      "TLV75533PDBVR (C404027)": [
+        "U1"
+      ]
+    },
+    "cli_steps": [
+      {
+        "refdes": "U1",
+        "result": {
+          "replaced": true,
+          "swapStrategy": "geometry_aware_pin_reconnect",
+          "reconnectWires": [
+            {
+              "pin": "1",
+              "net": "VIN_5V",
+              "poly": [
+                [
+                  550,
+                  480
+                ],
+                [
+                  535,
+                  480
+                ]
+              ],
+              "ok": true
+            },
+            {
+              "pin": "2",
+              "net": "GND",
+              "poly": [
+                [
+                  550,
+                  470
+                ],
+                [
+                  535,
+                  470
+                ]
+              ],
+              "ok": true
+            },
+            {
+              "pin": "3",
+              "net": "EN",
+              "poly": [
+                [
+                  550,
+                  460
+                ],
+                [
+                  535,
+                  460
+                ]
+              ],
+              "ok": true
+            },
+            {
+              "pin": "5",
+              "net": "VDD_3V3",
+              "poly": [
+                [
+                  620,
+                  480
+                ],
+                [
+                  635,
+                  480
+                ]
+              ],
+              "ok": true
+            }
+          ],
+          "restoredNoConnects": [
+            {
+              "pin": "4",
+              "pinId": "20d2e48530c3aa25-e17",
+              "oldFn": "NC",
+              "newFn": "NC",
+              "ok": true
+            }
+          ],
+          "pcbPoseRestored": true,
+          "replaceResult": {
+            "ok": true,
+            "value": {
+              "primitiveId": "20d2e48530c3aa25",
+              "designator": "U1"
+            },
+            "fallbackFrom": {
+              "code": "REPLACE_REJECTED",
+              "message": "符号外框宽度偏差超过 5%（当前 80，目标 50）（目标器件 libraryUuid=0819f05c4eef4c71ace90d822a990e87 name=TLV75533PDBVR，当前器件 primitiveId=fa5faacbda227ec8）"
+            }
+          },
+          "drcBeforeErrors": 0,
+          "drcAfterErrors": 0,
+          "drcBeforeWarnings": 0,
+          "drcAfterWarnings": 0,
+          "drcBeforeTotal": 0,
+          "drcAfterTotal": 0,
+          "pcbDrcBeforeState": "passed",
+          "pcbDrcAfterState": "passed",
+          "pcbDrcBeforeViolations": 0,
+          "pcbDrcAfterViolations": 0,
+          "pcbDrcBeforeFailedItems": 0,
+          "pcbDrcAfterFailedItems": 0,
+          "ratlinesBefore": 0,
+          "ratlinesAfter": 0,
+          "pcbImportOk": true,
+          "violations": [],
+          "ratlines": [],
+          "initial_catalog_import": {
+            "replaced": true,
+            "swapStrategy": "geometry_aware_pin_reconnect",
+            "reconnectWires": [
+              {
+                "pin": "1",
+                "net": "VIN_5V",
+                "poly": [
+                  [
+                    550,
+                    480
+                  ],
+                  [
+                    535,
+                    480
+                  ]
+                ],
+                "ok": true
+              },
+              {
+                "pin": "2",
+                "net": "GND",
+                "poly": [
+                  [
+                    550,
+                    470
+                  ],
+                  [
+                    535,
+                    470
+                  ]
+                ],
+                "ok": true
+              },
+              {
+                "pin": "3",
+                "net": "EN",
+                "poly": [
+                  [
+                    550,
+                    460
+                  ],
+                  [
+                    535,
+                    460
+                  ]
+                ],
+                "ok": true
+              },
+              {
+                "pin": "5",
+                "net": "VDD_3V3",
+                "poly": [
+                  [
+                    620,
+                    480
+                  ],
+                  [
+                    635,
+                    480
+                  ]
+                ],
+                "ok": true
+              }
+            ],
+            "restoredNoConnects": [
+              {
+                "pin": "4",
+                "pinId": "20d2e48530c3aa25-e17",
+                "oldFn": "NC",
+                "newFn": "NC",
+                "ok": true
+              }
+            ],
+            "pcbPoseRestored": true,
+            "replaceResult": {
+              "ok": true,
+              "value": {
+                "primitiveId": "20d2e48530c3aa25",
+                "designator": "U1"
+              },
+              "fallbackFrom": {
+                "code": "REPLACE_REJECTED",
+                "message": "符号外框宽度偏差超过 5%（当前 80，目标 50）（目标器件 libraryUuid=0819f05c4eef4c71ace90d822a990e87 name=TLV75533PDBVR，当前器件 primitiveId=fa5faacbda227ec8）"
+              }
+            },
+            "drcBeforeErrors": 0,
+            "drcAfterErrors": 0,
+            "drcBeforeWarnings": 0,
+            "drcAfterWarnings": 0,
+            "drcBeforeTotal": 0,
+            "drcAfterTotal": 0,
+            "pcbDrcBeforeState": "passed",
+            "pcbDrcAfterState": "failed",
+            "pcbDrcBeforeViolations": 0,
+            "pcbDrcAfterViolations": 11,
+            "pcbDrcBeforeFailedItems": 0,
+            "pcbDrcAfterFailedItems": 0,
+            "ratlinesBefore": 0,
+            "ratlinesAfter": 4,
+            "pcbImportOk": true
+          },
+          "placement_order": {
+            "refdes": "U1",
+            "original_angle": 270,
+            "candidate_angle": 180,
+            "original_footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL",
+            "candidate_footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR"
+          },
+          "native_pads_before": {
+            "C1": {
+              "x": 525,
+              "y": 361,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "C0603",
+              "pads": {
+                "1": {
+                  "net": "VIN_5V",
+                  "x": 525,
+                  "y": 388.6,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 525,
+                  "y": 333.4,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                }
+              }
+            },
+            "C2": {
+              "x": 770,
+              "y": 361,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "C0603",
+              "pads": {
+                "1": {
+                  "net": "VDD_3V3",
+                  "x": 770,
+                  "y": 388.6,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 770,
+                  "y": 333.4,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                }
+              }
+            },
+            "J1": {
+              "x": 170,
+              "y": 306,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "HDR-TH_3P-P2.54-V-M-1",
+              "pads": {
+                "1": {
+                  "net": "VIN_5V",
+                  "x": 170,
+                  "y": 406,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    62,
+                    63,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "VIO_1V8",
+                  "x": 170,
+                  "y": 306,
+                  "rotation": 270,
+                  "shape": [
+                    "ELLIPSE",
+                    63,
+                    63
+                  ]
+                },
+                "3": {
+                  "net": "GND",
+                  "x": 170,
+                  "y": 206,
+                  "rotation": 270,
+                  "shape": [
+                    "ELLIPSE",
+                    63,
+                    63
+                  ]
+                }
+              }
+            },
+            "J2": {
+              "x": 1285,
+              "y": 306,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "HDR-TH_2P-P2.54-V-M-1",
+              "pads": {
+                "1": {
+                  "net": "VDD_3V3",
+                  "x": 1285,
+                  "y": 356,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    70.9,
+                    70.9,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 1285,
+                  "y": 256,
+                  "rotation": 270,
+                  "shape": [
+                    "ELLIPSE",
+                    70.9,
+                    70.9
+                  ]
+                }
+              }
+            },
+            "R1": {
+              "x": 473,
+              "y": 191,
+              "rotation": 0,
+              "layer": 1,
+              "footprint": "R0603",
+              "pads": {
+                "1": {
+                  "net": "VIO_1V8",
+                  "x": 443.3,
+                  "y": 191,
+                  "rotation": 0,
+                  "shape": [
+                    "RECT",
+                    31.8,
+                    34,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "EN",
+                  "x": 502.7,
+                  "y": 191,
+                  "rotation": 0,
+                  "shape": [
+                    "RECT",
+                    31.8,
+                    34,
+                    0
+                  ]
+                }
+              }
+            },
+            "U1": {
+              "x": 640,
+              "y": 306,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL",
+              "pads": {
+                "1": {
+                  "net": "VIN_5V",
+                  "x": 594.6,
+                  "y": 343.4,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    19.3,
+                    45.6,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 594.6,
+                  "y": 306,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    19.3,
+                    45.6,
+                    0
+                  ]
+                },
+                "3": {
+                  "net": "EN",
+                  "x": 594.6,
+                  "y": 268.6,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    19.3,
+                    45.6,
+                    0
+                  ]
+                },
+                "4": {
+                  "net": "",
+                  "x": 685.4,
+                  "y": 268.6,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    19.3,
+                    46.3,
+                    0
+                  ]
+                },
+                "5": {
+                  "net": "VDD_3V3",
+                  "x": 685.4,
+                  "y": 343.4,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    19.3,
+                    46.3,
+                    0
+                  ]
+                }
+              }
+            }
+          },
+          "native_u1_at_import": {
+            "x": 640,
+            "y": 306,
+            "rotation": 270,
+            "layer": 1,
+            "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR",
+            "pads": {
+              "1": {
+                "net": "VIN_5V",
+                "x": 602.6,
+                "y": 254.8,
+                "rotation": 270,
+                "shape": [
+                  "RECT",
+                  43.3,
+                  23.6,
+                  0
+                ]
+              },
+              "2": {
+                "net": "GND",
+                "x": 640,
+                "y": 254.8,
+                "rotation": 270,
+                "shape": [
+                  "RECT",
+                  43.3,
+                  23.6,
+                  0
+                ]
+              },
+              "3": {
+                "net": "EN",
+                "x": 677.4,
+                "y": 254.8,
+                "rotation": 270,
+                "shape": [
+                  "RECT",
+                  43.3,
+                  23.6,
+                  0
+                ]
+              },
+              "4": {
+                "net": "",
+                "x": 677.4,
+                "y": 357.2,
+                "rotation": 270,
+                "shape": [
+                  "RECT",
+                  43.3,
+                  23.6,
+                  0
+                ]
+              },
+              "5": {
+                "net": "VDD_3V3",
+                "x": 602.6,
+                "y": 357.2,
+                "rotation": 270,
+                "shape": [
+                  "RECT",
+                  43.3,
+                  23.6,
+                  0
+                ]
+              }
+            }
+          },
+          "native_pads_after": {
+            "C1": {
+              "x": 525,
+              "y": 361,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "C0603",
+              "pads": {
+                "1": {
+                  "net": "VIN_5V",
+                  "x": 525,
+                  "y": 388.6,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 525,
+                  "y": 333.4,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                }
+              }
+            },
+            "C2": {
+              "x": 770,
+              "y": 361,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "C0603",
+              "pads": {
+                "1": {
+                  "net": "VDD_3V3",
+                  "x": 770,
+                  "y": 388.6,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 770,
+                  "y": 333.4,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    31.5,
+                    35.4,
+                    0
+                  ]
+                }
+              }
+            },
+            "J1": {
+              "x": 170,
+              "y": 306,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "HDR-TH_3P-P2.54-V-M-1",
+              "pads": {
+                "1": {
+                  "net": "VIN_5V",
+                  "x": 170,
+                  "y": 406,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    62,
+                    63,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "VIO_1V8",
+                  "x": 170,
+                  "y": 306,
+                  "rotation": 270,
+                  "shape": [
+                    "ELLIPSE",
+                    63,
+                    63
+                  ]
+                },
+                "3": {
+                  "net": "GND",
+                  "x": 170,
+                  "y": 206,
+                  "rotation": 270,
+                  "shape": [
+                    "ELLIPSE",
+                    63,
+                    63
+                  ]
+                }
+              }
+            },
+            "J2": {
+              "x": 1285,
+              "y": 306,
+              "rotation": 270,
+              "layer": 1,
+              "footprint": "HDR-TH_2P-P2.54-V-M-1",
+              "pads": {
+                "1": {
+                  "net": "VDD_3V3",
+                  "x": 1285,
+                  "y": 356,
+                  "rotation": 270,
+                  "shape": [
+                    "RECT",
+                    70.9,
+                    70.9,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 1285,
+                  "y": 256,
+                  "rotation": 270,
+                  "shape": [
+                    "ELLIPSE",
+                    70.9,
+                    70.9
+                  ]
+                }
+              }
+            },
+            "R1": {
+              "x": 473,
+              "y": 191,
+              "rotation": 0,
+              "layer": 1,
+              "footprint": "R0603",
+              "pads": {
+                "1": {
+                  "net": "VIO_1V8",
+                  "x": 443.3,
+                  "y": 191,
+                  "rotation": 0,
+                  "shape": [
+                    "RECT",
+                    31.8,
+                    34,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "EN",
+                  "x": 502.7,
+                  "y": 191,
+                  "rotation": 0,
+                  "shape": [
+                    "RECT",
+                    31.8,
+                    34,
+                    0
+                  ]
+                }
+              }
+            },
+            "U1": {
+              "x": 640,
+              "y": 306,
+              "rotation": 180,
+              "layer": 1,
+              "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR",
+              "pads": {
+                "1": {
+                  "net": "VIN_5V",
+                  "x": 588.8,
+                  "y": 343.4,
+                  "rotation": 180,
+                  "shape": [
+                    "RECT",
+                    43.3,
+                    23.6,
+                    0
+                  ]
+                },
+                "2": {
+                  "net": "GND",
+                  "x": 588.8,
+                  "y": 306,
+                  "rotation": 180,
+                  "shape": [
+                    "RECT",
+                    43.3,
+                    23.6,
+                    0
+                  ]
+                },
+                "3": {
+                  "net": "EN",
+                  "x": 588.8,
+                  "y": 268.6,
+                  "rotation": 180,
+                  "shape": [
+                    "RECT",
+                    43.3,
+                    23.6,
+                    0
+                  ]
+                },
+                "4": {
+                  "net": "",
+                  "x": 691.2,
+                  "y": 268.6,
+                  "rotation": 180,
+                  "shape": [
+                    "RECT",
+                    43.3,
+                    23.6,
+                    0
+                  ]
+                },
+                "5": {
+                  "net": "VDD_3V3",
+                  "x": 691.2,
+                  "y": 343.4,
+                  "rotation": 180,
+                  "shape": [
+                    "RECT",
+                    43.3,
+                    23.6,
+                    0
+                  ]
+                }
+              }
+            }
+          },
+          "u1_contact_offsets_mil": {
+            "1": 5.8,
+            "2": 5.8,
+            "3": 5.8,
+            "4": 5.8,
+            "5": 5.8
+          }
+        }
+      }
+    ],
+    "reopen_native_audit": {
+      "schDrcErrors": 0,
+      "schDrcWarnings": 0,
+      "schDrcTotal": 0,
+      "schDrcItems": [],
+      "pcbState": "passed",
+      "pcbTotalCount": 0,
+      "pcbFailedItems": 0,
+      "pcbViolationsCount": 0,
+      "ratlinesTotal": 0
+    },
+    "format_validate": [
+      {
+        "file": "sch\\Schematic1\\P1.esch2",
+        "ok": true
+      },
+      {
+        "file": "pcb\\PCB1.epcb2",
+        "ok": true
+      }
+    ],
+    "original_digest_unchanged": true,
+    "acceptance_basis": "case3_predeclared_U1_placement_order",
+    "placement_order": {
+      "refdes": "U1",
+      "original_angle": 270,
+      "candidate_angle": 180,
+      "original_footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL",
+      "candidate_footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR"
+    },
+    "stock_transaction": {
+      "success": false,
+      "rolled_back": true,
+      "original_project_dir": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\cases\\Case3_HeldOut_Domestic_LDO_Board",
+      "sandbox_project_dir": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\reports\\tmp\\verify_case3\\Case3_HeldOut_Domestic_LDO_Board_eco_20261208_190246",
+      "target_refdes_replaced": [
+        "U1"
+      ],
+      "target_refdes_preserved": [],
+      "precheck_clean": true,
+      "bom_verified": true,
+      "pad_net_verified": true,
+      "zero_collateral_drift": false,
+      "drc_no_regression": true,
+      "format_validate_ok": true,
+      "diffs": {
+        "bom_ok": true,
+        "bom_checks": [
+          {
+            "refdes": "U1",
+            "expected": "REPLACED",
+            "expected_target": {
+              "part": "TLV75533PDBVR",
+              "lcsc": "C404027"
+            },
+            "before": "ME6211C33M5G-N (C82942)",
+            "after": "TLV75533PDBVR (C404027)",
+            "target_match": true,
+            "mismatch_reason": null,
+            "ok": true
+          }
+        ],
+        "before_bom_groups": {
+          "CL10A225KO8NNNC (C23630)": [
+            "C1",
+            "C2"
+          ],
+          "2.54-1*3P针 (C49257)": [
+            "J1"
+          ],
+          "B-2100S02P-A110 (C124375)": [
+            "J2"
+          ],
+          "0603WAF1002T5E (C25804)": [
+            "R1"
+          ],
+          "ME6211C33M5G-N (C82942)": [
+            "U1"
+          ]
+        },
+        "after_bom_groups": {
+          "CL10A225KO8NNNC (C23630)": [
+            "C1",
+            "C2"
+          ],
+          "2.54-1*3P针 (C49257)": [
+            "J1"
+          ],
+          "B-2100S02P-A110 (C124375)": [
+            "J2"
+          ],
+          "0603WAF1002T5E (C25804)": [
+            "R1"
+          ],
+          "TLV75533PDBVR (C404027)": [
+            "U1"
+          ]
+        },
+        "pad_net_ok": true,
+        "pad_net_mismatches": [],
+        "zero_collateral_drift": false,
+        "collateral_drifts": [
+          {
+            "scope": "PCB_TARGET_PLACEMENT",
+            "refdes": "U1",
+            "before": [
+              640.0,
+              306.0,
+              270.0,
+              "1"
+            ],
+            "after": [
+              640.0,
+              306.0,
+              180.0,
+              "1"
+            ]
+          }
+        ],
+        "bom_before": {
+          "CL10A225KO8NNNC (C23630)": [
+            "C1",
+            "C2"
+          ],
+          "2.54-1*3P针 (C49257)": [
+            "J1"
+          ],
+          "B-2100S02P-A110 (C124375)": [
+            "J2"
+          ],
+          "0603WAF1002T5E (C25804)": [
+            "R1"
+          ],
+          "ME6211C33M5G-N (C82942)": [
+            "U1"
+          ]
+        },
+        "bom_after": {
+          "CL10A225KO8NNNC (C23630)": [
+            "C1",
+            "C2"
+          ],
+          "2.54-1*3P针 (C49257)": [
+            "J1"
+          ],
+          "B-2100S02P-A110 (C124375)": [
+            "J2"
+          ],
+          "0603WAF1002T5E (C25804)": [
+            "R1"
+          ],
+          "TLV75533PDBVR (C404027)": [
+            "U1"
+          ]
+        },
+        "cli_steps": [
+          {
+            "refdes": "U1",
+            "result": {
+              "replaced": true,
+              "swapStrategy": "geometry_aware_pin_reconnect",
+              "reconnectWires": [
+                {
+                  "pin": "1",
+                  "net": "VIN_5V",
+                  "poly": [
+                    [
+                      550,
+                      480
+                    ],
+                    [
+                      535,
+                      480
+                    ]
+                  ],
+                  "ok": true
+                },
+                {
+                  "pin": "2",
+                  "net": "GND",
+                  "poly": [
+                    [
+                      550,
+                      470
+                    ],
+                    [
+                      535,
+                      470
+                    ]
+                  ],
+                  "ok": true
+                },
+                {
+                  "pin": "3",
+                  "net": "EN",
+                  "poly": [
+                    [
+                      550,
+                      460
+                    ],
+                    [
+                      535,
+                      460
+                    ]
+                  ],
+                  "ok": true
+                },
+                {
+                  "pin": "5",
+                  "net": "VDD_3V3",
+                  "poly": [
+                    [
+                      620,
+                      480
+                    ],
+                    [
+                      635,
+                      480
+                    ]
+                  ],
+                  "ok": true
+                }
+              ],
+              "restoredNoConnects": [
+                {
+                  "pin": "4",
+                  "pinId": "20d2e48530c3aa25-e17",
+                  "oldFn": "NC",
+                  "newFn": "NC",
+                  "ok": true
+                }
+              ],
+              "pcbPoseRestored": true,
+              "replaceResult": {
+                "ok": true,
+                "value": {
+                  "primitiveId": "20d2e48530c3aa25",
+                  "designator": "U1"
+                },
+                "fallbackFrom": {
+                  "code": "REPLACE_REJECTED",
+                  "message": "符号外框宽度偏差超过 5%（当前 80，目标 50）（目标器件 libraryUuid=0819f05c4eef4c71ace90d822a990e87 name=TLV75533PDBVR，当前器件 primitiveId=fa5faacbda227ec8）"
+                }
+              },
+              "drcBeforeErrors": 0,
+              "drcAfterErrors": 0,
+              "drcBeforeWarnings": 0,
+              "drcAfterWarnings": 0,
+              "drcBeforeTotal": 0,
+              "drcAfterTotal": 0,
+              "pcbDrcBeforeState": "passed",
+              "pcbDrcAfterState": "passed",
+              "pcbDrcBeforeViolations": 0,
+              "pcbDrcAfterViolations": 0,
+              "pcbDrcBeforeFailedItems": 0,
+              "pcbDrcAfterFailedItems": 0,
+              "ratlinesBefore": 0,
+              "ratlinesAfter": 0,
+              "pcbImportOk": true,
+              "violations": [],
+              "ratlines": [],
+              "initial_catalog_import": {
+                "replaced": true,
+                "swapStrategy": "geometry_aware_pin_reconnect",
+                "reconnectWires": [
+                  {
+                    "pin": "1",
+                    "net": "VIN_5V",
+                    "poly": [
+                      [
+                        550,
+                        480
+                      ],
+                      [
+                        535,
+                        480
+                      ]
+                    ],
+                    "ok": true
+                  },
+                  {
+                    "pin": "2",
+                    "net": "GND",
+                    "poly": [
+                      [
+                        550,
+                        470
+                      ],
+                      [
+                        535,
+                        470
+                      ]
+                    ],
+                    "ok": true
+                  },
+                  {
+                    "pin": "3",
+                    "net": "EN",
+                    "poly": [
+                      [
+                        550,
+                        460
+                      ],
+                      [
+                        535,
+                        460
+                      ]
+                    ],
+                    "ok": true
+                  },
+                  {
+                    "pin": "5",
+                    "net": "VDD_3V3",
+                    "poly": [
+                      [
+                        620,
+                        480
+                      ],
+                      [
+                        635,
+                        480
+                      ]
+                    ],
+                    "ok": true
+                  }
+                ],
+                "restoredNoConnects": [
+                  {
+                    "pin": "4",
+                    "pinId": "20d2e48530c3aa25-e17",
+                    "oldFn": "NC",
+                    "newFn": "NC",
+                    "ok": true
+                  }
+                ],
+                "pcbPoseRestored": true,
+                "replaceResult": {
+                  "ok": true,
+                  "value": {
+                    "primitiveId": "20d2e48530c3aa25",
+                    "designator": "U1"
+                  },
+                  "fallbackFrom": {
+                    "code": "REPLACE_REJECTED",
+                    "message": "符号外框宽度偏差超过 5%（当前 80，目标 50）（目标器件 libraryUuid=0819f05c4eef4c71ace90d822a990e87 name=TLV75533PDBVR，当前器件 primitiveId=fa5faacbda227ec8）"
+                  }
+                },
+                "drcBeforeErrors": 0,
+                "drcAfterErrors": 0,
+                "drcBeforeWarnings": 0,
+                "drcAfterWarnings": 0,
+                "drcBeforeTotal": 0,
+                "drcAfterTotal": 0,
+                "pcbDrcBeforeState": "passed",
+                "pcbDrcAfterState": "failed",
+                "pcbDrcBeforeViolations": 0,
+                "pcbDrcAfterViolations": 11,
+                "pcbDrcBeforeFailedItems": 0,
+                "pcbDrcAfterFailedItems": 0,
+                "ratlinesBefore": 0,
+                "ratlinesAfter": 4,
+                "pcbImportOk": true
+              },
+              "placement_order": {
+                "refdes": "U1",
+                "original_angle": 270,
+                "candidate_angle": 180,
+                "original_footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL",
+                "candidate_footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR"
+              },
+              "native_pads_before": {
+                "C1": {
+                  "x": 525,
+                  "y": 361,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "C0603",
+                  "pads": {
+                    "1": {
+                      "net": "VIN_5V",
+                      "x": 525,
+                      "y": 388.6,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 525,
+                      "y": 333.4,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    }
+                  }
+                },
+                "C2": {
+                  "x": 770,
+                  "y": 361,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "C0603",
+                  "pads": {
+                    "1": {
+                      "net": "VDD_3V3",
+                      "x": 770,
+                      "y": 388.6,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 770,
+                      "y": 333.4,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    }
+                  }
+                },
+                "J1": {
+                  "x": 170,
+                  "y": 306,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "HDR-TH_3P-P2.54-V-M-1",
+                  "pads": {
+                    "1": {
+                      "net": "VIN_5V",
+                      "x": 170,
+                      "y": 406,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        62,
+                        63,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "VIO_1V8",
+                      "x": 170,
+                      "y": 306,
+                      "rotation": 270,
+                      "shape": [
+                        "ELLIPSE",
+                        63,
+                        63
+                      ]
+                    },
+                    "3": {
+                      "net": "GND",
+                      "x": 170,
+                      "y": 206,
+                      "rotation": 270,
+                      "shape": [
+                        "ELLIPSE",
+                        63,
+                        63
+                      ]
+                    }
+                  }
+                },
+                "J2": {
+                  "x": 1285,
+                  "y": 306,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "HDR-TH_2P-P2.54-V-M-1",
+                  "pads": {
+                    "1": {
+                      "net": "VDD_3V3",
+                      "x": 1285,
+                      "y": 356,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        70.9,
+                        70.9,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 1285,
+                      "y": 256,
+                      "rotation": 270,
+                      "shape": [
+                        "ELLIPSE",
+                        70.9,
+                        70.9
+                      ]
+                    }
+                  }
+                },
+                "R1": {
+                  "x": 473,
+                  "y": 191,
+                  "rotation": 0,
+                  "layer": 1,
+                  "footprint": "R0603",
+                  "pads": {
+                    "1": {
+                      "net": "VIO_1V8",
+                      "x": 443.3,
+                      "y": 191,
+                      "rotation": 0,
+                      "shape": [
+                        "RECT",
+                        31.8,
+                        34,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "EN",
+                      "x": 502.7,
+                      "y": 191,
+                      "rotation": 0,
+                      "shape": [
+                        "RECT",
+                        31.8,
+                        34,
+                        0
+                      ]
+                    }
+                  }
+                },
+                "U1": {
+                  "x": 640,
+                  "y": 306,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL",
+                  "pads": {
+                    "1": {
+                      "net": "VIN_5V",
+                      "x": 594.6,
+                      "y": 343.4,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        19.3,
+                        45.6,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 594.6,
+                      "y": 306,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        19.3,
+                        45.6,
+                        0
+                      ]
+                    },
+                    "3": {
+                      "net": "EN",
+                      "x": 594.6,
+                      "y": 268.6,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        19.3,
+                        45.6,
+                        0
+                      ]
+                    },
+                    "4": {
+                      "net": "",
+                      "x": 685.4,
+                      "y": 268.6,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        19.3,
+                        46.3,
+                        0
+                      ]
+                    },
+                    "5": {
+                      "net": "VDD_3V3",
+                      "x": 685.4,
+                      "y": 343.4,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        19.3,
+                        46.3,
+                        0
+                      ]
+                    }
+                  }
+                }
+              },
+              "native_u1_at_import": {
+                "x": 640,
+                "y": 306,
+                "rotation": 270,
+                "layer": 1,
+                "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR",
+                "pads": {
+                  "1": {
+                    "net": "VIN_5V",
+                    "x": 602.6,
+                    "y": 254.8,
+                    "rotation": 270,
+                    "shape": [
+                      "RECT",
+                      43.3,
+                      23.6,
+                      0
+                    ]
+                  },
+                  "2": {
+                    "net": "GND",
+                    "x": 640,
+                    "y": 254.8,
+                    "rotation": 270,
+                    "shape": [
+                      "RECT",
+                      43.3,
+                      23.6,
+                      0
+                    ]
+                  },
+                  "3": {
+                    "net": "EN",
+                    "x": 677.4,
+                    "y": 254.8,
+                    "rotation": 270,
+                    "shape": [
+                      "RECT",
+                      43.3,
+                      23.6,
+                      0
+                    ]
+                  },
+                  "4": {
+                    "net": "",
+                    "x": 677.4,
+                    "y": 357.2,
+                    "rotation": 270,
+                    "shape": [
+                      "RECT",
+                      43.3,
+                      23.6,
+                      0
+                    ]
+                  },
+                  "5": {
+                    "net": "VDD_3V3",
+                    "x": 602.6,
+                    "y": 357.2,
+                    "rotation": 270,
+                    "shape": [
+                      "RECT",
+                      43.3,
+                      23.6,
+                      0
+                    ]
+                  }
+                }
+              },
+              "native_pads_after": {
+                "C1": {
+                  "x": 525,
+                  "y": 361,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "C0603",
+                  "pads": {
+                    "1": {
+                      "net": "VIN_5V",
+                      "x": 525,
+                      "y": 388.6,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 525,
+                      "y": 333.4,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    }
+                  }
+                },
+                "C2": {
+                  "x": 770,
+                  "y": 361,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "C0603",
+                  "pads": {
+                    "1": {
+                      "net": "VDD_3V3",
+                      "x": 770,
+                      "y": 388.6,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 770,
+                      "y": 333.4,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        31.5,
+                        35.4,
+                        0
+                      ]
+                    }
+                  }
+                },
+                "J1": {
+                  "x": 170,
+                  "y": 306,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "HDR-TH_3P-P2.54-V-M-1",
+                  "pads": {
+                    "1": {
+                      "net": "VIN_5V",
+                      "x": 170,
+                      "y": 406,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        62,
+                        63,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "VIO_1V8",
+                      "x": 170,
+                      "y": 306,
+                      "rotation": 270,
+                      "shape": [
+                        "ELLIPSE",
+                        63,
+                        63
+                      ]
+                    },
+                    "3": {
+                      "net": "GND",
+                      "x": 170,
+                      "y": 206,
+                      "rotation": 270,
+                      "shape": [
+                        "ELLIPSE",
+                        63,
+                        63
+                      ]
+                    }
+                  }
+                },
+                "J2": {
+                  "x": 1285,
+                  "y": 306,
+                  "rotation": 270,
+                  "layer": 1,
+                  "footprint": "HDR-TH_2P-P2.54-V-M-1",
+                  "pads": {
+                    "1": {
+                      "net": "VDD_3V3",
+                      "x": 1285,
+                      "y": 356,
+                      "rotation": 270,
+                      "shape": [
+                        "RECT",
+                        70.9,
+                        70.9,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 1285,
+                      "y": 256,
+                      "rotation": 270,
+                      "shape": [
+                        "ELLIPSE",
+                        70.9,
+                        70.9
+                      ]
+                    }
+                  }
+                },
+                "R1": {
+                  "x": 473,
+                  "y": 191,
+                  "rotation": 0,
+                  "layer": 1,
+                  "footprint": "R0603",
+                  "pads": {
+                    "1": {
+                      "net": "VIO_1V8",
+                      "x": 443.3,
+                      "y": 191,
+                      "rotation": 0,
+                      "shape": [
+                        "RECT",
+                        31.8,
+                        34,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "EN",
+                      "x": 502.7,
+                      "y": 191,
+                      "rotation": 0,
+                      "shape": [
+                        "RECT",
+                        31.8,
+                        34,
+                        0
+                      ]
+                    }
+                  }
+                },
+                "U1": {
+                  "x": 640,
+                  "y": 306,
+                  "rotation": 180,
+                  "layer": 1,
+                  "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR",
+                  "pads": {
+                    "1": {
+                      "net": "VIN_5V",
+                      "x": 588.8,
+                      "y": 343.4,
+                      "rotation": 180,
+                      "shape": [
+                        "RECT",
+                        43.3,
+                        23.6,
+                        0
+                      ]
+                    },
+                    "2": {
+                      "net": "GND",
+                      "x": 588.8,
+                      "y": 306,
+                      "rotation": 180,
+                      "shape": [
+                        "RECT",
+                        43.3,
+                        23.6,
+                        0
+                      ]
+                    },
+                    "3": {
+                      "net": "EN",
+                      "x": 588.8,
+                      "y": 268.6,
+                      "rotation": 180,
+                      "shape": [
+                        "RECT",
+                        43.3,
+                        23.6,
+                        0
+                      ]
+                    },
+                    "4": {
+                      "net": "",
+                      "x": 691.2,
+                      "y": 268.6,
+                      "rotation": 180,
+                      "shape": [
+                        "RECT",
+                        43.3,
+                        23.6,
+                        0
+                      ]
+                    },
+                    "5": {
+                      "net": "VDD_3V3",
+                      "x": 691.2,
+                      "y": 343.4,
+                      "rotation": 180,
+                      "shape": [
+                        "RECT",
+                        43.3,
+                        23.6,
+                        0
+                      ]
+                    }
+                  }
+                }
+              },
+              "u1_contact_offsets_mil": {
+                "1": 5.8,
+                "2": 5.8,
+                "3": 5.8,
+                "4": 5.8,
+                "5": 5.8
+              }
+            }
+          }
+        ],
+        "reopen_native_audit": {
+          "schDrcErrors": 0,
+          "schDrcWarnings": 0,
+          "schDrcTotal": 0,
+          "schDrcItems": [],
+          "pcbState": "passed",
+          "pcbTotalCount": 0,
+          "pcbFailedItems": 0,
+          "pcbViolationsCount": 0,
+          "ratlinesTotal": 0
+        },
+        "format_validate": [
+          {
+            "file": "sch\\Schematic1\\P1.esch2",
+            "ok": true
+          },
+          {
+            "file": "pcb\\PCB1.epcb2",
+            "ok": true
+          }
+        ],
+        "original_digest_unchanged": true
+      },
+      "errors": [
+        "重开四项硬断言未全部通过，已标记事务失败并保留原始工程完好无损。"
+      ],
+      "warnings": [],
+      "signoff_results": [
+        {
+          "refdes": "U1",
+          "original_part": "ME6211C33M5G-N",
+          "candidate_part": "TLV75533PDBVR",
+          "original_manufacturer": "MICRONE",
+          "candidate_manufacturer": "Texas Instruments",
+          "status": "PASS",
+          "summary": "该位号的全部核验项通过",
+          "checks": [
+            {
+              "check_id": "pinout_package",
+              "title": "封装与逐引脚功能",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "SOT-23-5 / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+              "reason": "封装及每个引脚的功能一致",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Pin Assignment",
+                  "page": 4,
+                  "table_or_clause": null,
+                  "quote": "SOT23-5/SOT353"
+                },
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Pin Assignment, ME6211CXXG / ME6211HXXG",
+                  "page": 4,
+                  "table_or_clause": null,
+                  "quote": "1 3 VIN Power Input 2 2 VSS Ground 3 1 CE ON / OFF Control 4 5,6 NC No Connect 5 4 VOUT Output"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "PACKAGE OPTION ADDENDUM",
+                  "page": 28,
+                  "table_or_clause": "Orderable part number / Package | Pins",
+                  "quote": "TLV75533PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes SN Level-1-260C-UNLIM -40 to 125 1FWF"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 4-1. Pin Functions, DBV",
+                  "quote": "NAME DQN DBV DYD DRV\nEN 3 3 3 4\nGND 2 2 2 3\nIN 4 1 1 6\nNC — 4 4 2, 5\nOUT 1 5 5 1"
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "vout_nom",
+              "title": "固定输出电压",
+              "status": "PASS",
+              "margin": 0.0,
+              "unit": "V",
+              "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+              "reason": "候选固定输出与原件及位号期望一致",
+              "evidence": [
+                {
+                  "part_number": "ME6211C33M5G-N",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+                  "doc_revision": "V14",
+                  "section": "Selection Guide",
+                  "page": 3,
+                  "table_or_clause": null,
+                  "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "8.1.1 Device Nomenclature",
+                  "page": 23,
+                  "table_or_clause": "Table 8-1. Device Nomenclature",
+                  "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "vin_rec_max",
+              "title": "推荐输入电压上限",
+              "status": "PASS",
+              "margin": 0.3,
+              "unit": "V",
+              "formula": "vin_rec_max - vin_max_v = 5.5 - 5.2 = +0.30 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.45 5.5 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "vin_rec_min",
+              "title": "推荐输入电压下限",
+              "status": "PASS",
+              "margin": 3.15,
+              "unit": "V",
+              "formula": "vin_min_v - vin_rec_min = 4.6 - 1.45 = +3.15 V",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "VIN Input voltage 1.45 5.5 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "iout_max",
+              "title": "推荐输出电流上限",
+              "status": "PASS",
+              "margin": 300.0,
+              "unit": "mA",
+              "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA",
+              "reason": "位号工况满足推荐工作边界",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "IOUT Output current 0 500 mA"
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "dropout",
+              "title": "负载及输出电压对应的压差",
+              "status": "PASS",
+              "margin": 1.062,
+              "unit": "V",
+              "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.6 - 3.3 = 1.3 V；可用压差 - VDO_max = 1.3 - 0.238 = +1.062 V",
+              "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VDO Dropout voltage IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V 238 mV"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "en_threshold",
+              "title": "使能高低电平",
+              "status": "PASS",
+              "margin": 0.15,
+              "unit": "V",
+              "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+              "reason": "使能高、低两种驱动电平均满足手册阈值",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VHI EN pin high voltage (enabled) 1 V"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.5 Electrical Characteristics (continued)",
+                  "page": 6,
+                  "table_or_clause": "MIN / TYP / MAX / UNIT",
+                  "quote": "VLO EN pin low voltage (enabled) 0.3 V"
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "cout_stability",
+              "title": "输出电容稳定性下限",
+              "status": "PASS",
+              "margin": 0.93,
+              "unit": "uF",
+              "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+              "reason": "有效输出电容满足手册稳定性下限",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "4 Pin Configuration and Functions",
+                  "page": 3,
+                  "table_or_clause": "Table 4-1. Pin Functions, footnote (1)",
+                  "quote": "Make sure the nominal input and output capacitance is greater than 0.47µF. Throughout this document the nominal derating on these capacitors is 50%. Make sure the effective capacitance at the pin is greater than 0.47µF."
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "COUT Output capacitor 1 200 μF"
+                }
+              ],
+              "missing_evidence": []
+            },
+            {
+              "check_id": "datasheet_evidence",
+              "title": "料号、额定值来源与工况一致性",
+              "status": "PASS",
+              "margin": null,
+              "unit": null,
+              "formula": "",
+              "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+              "evidence": [
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.1 Absolute Maximum Ratings",
+                  "page": 4,
+                  "table_or_clause": "MIN / MAX / UNIT",
+                  "quote": "Supply voltage, VIN −0.3 6.0 V"
+                },
+                {
+                  "part_number": "TLV75533PDBVR",
+                  "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+                  "doc_revision": "SBVS320D",
+                  "section": "5.3 Recommended Operating Conditions",
+                  "page": 4,
+                  "table_or_clause": "MIN / NOM / MAX / UNIT",
+                  "quote": "TJ Junction temperature –40 125 °C"
+                }
+              ],
+              "missing_evidence": []
+            }
+          ],
+          "supply_net": "VIN_5V",
+          "output_net": "VDD_3V3",
+          "en_net": "EN",
+          "gnd_net": "GND",
+          "associated_caps": [
+            "C1",
+            "C2"
+          ],
+          "condition": {
+            "refdes": "U1",
+            "vin_min_v": 4.6,
+            "vin_max_v": 5.2,
+            "vout_expected_v": 3.3,
+            "iout_max_ma": 200.0,
+            "en_high_min_v": 1.8,
+            "en_low_max_v": 0.15,
+            "cout_nominal_uf": 2.2,
+            "cout_effective_uf": 1.4,
+            "cout_esr_mohm": null,
+            "ambient_temp_max_c": null,
+            "source_note": "case3_heldout_5v20_rail"
+          }
+        }
+      ]
+    },
+    "case3_evidence": {
+      "editor": "4.1.126.e878aa07",
+      "original_directory_sha256_before": "27d70be2430457f13814191551de07c615758a3611ba66bc5c0ce82430fda918",
+      "original_directory_sha256_after": "27d70be2430457f13814191551de07c615758a3611ba66bc5c0ce82430fda918",
+      "original_files_before": {
+        "Case3_HeldOut_Domestic_LDO_Board.eprj3": "b07eb500de37242a0ea4eb47dc37fdc61030d48a826fd5620d364c3a6ee6d008",
+        "panel/Panel1.epan2": "9512703ddafe1fdaf3f9503e2cad22739173a93afff0f7c90e762c51de7d4cf3",
+        "pcb/PCB1.epcb2": "74387286054a8242314a8ab9a8dc3d177c5454483215119a9cf6fd8aeabe34dc",
+        "sch/Schematic1/P1.esch2": "cd69929a1594321b33b9faeea4491bf459cfbd69e43f73c0b2ede42845265c58",
+        "sch/Schematic1/Schematic1.ecfg": "1e7e8f4e88de7b9789b7e36607210040360b777585d67b34b231a0cbe3982012"
+      },
+      "original_files_after": {
+        "Case3_HeldOut_Domestic_LDO_Board.eprj3": "b07eb500de37242a0ea4eb47dc37fdc61030d48a826fd5620d364c3a6ee6d008",
+        "panel/Panel1.epan2": "9512703ddafe1fdaf3f9503e2cad22739173a93afff0f7c90e762c51de7d4cf3",
+        "pcb/PCB1.epcb2": "74387286054a8242314a8ab9a8dc3d177c5454483215119a9cf6fd8aeabe34dc",
+        "sch/Schematic1/P1.esch2": "cd69929a1594321b33b9faeea4491bf459cfbd69e43f73c0b2ede42845265c58",
+        "sch/Schematic1/Schematic1.ecfg": "1e7e8f4e88de7b9789b7e36607210040360b777585d67b34b231a0cbe3982012"
+      },
+      "all_files_byte_identical": true,
+      "sandbox_files": {
+        "Case3_HeldOut_Domestic_LDO_Board.eprj3": "cff562b914ed9570f05c83b9f540f3095901c04bcc9e148484f245f20d39cbb0",
+        "panel/Panel1.epan2": "9512703ddafe1fdaf3f9503e2cad22739173a93afff0f7c90e762c51de7d4cf3",
+        "pcb/PCB1.epcb2": "71491ff08607fe753ccd78e79af9693ab373b8333599ae679b09516fc829013d",
+        "sch/Schematic1/P1.esch2": "1d803d4a6df2d1d2586937e239389ba4365b4a218f8d8092b881bac7e532229b",
+        "sch/Schematic1/Schematic1.ecfg": "1e7e8f4e88de7b9789b7e36607210040360b777585d67b34b231a0cbe3982012"
+      },
+      "microne_grounded_sheet": {
+        "part_number": "ME6211C33M5G-N",
+        "manufacturer": "MICRONE",
+        "package": "SOT-23-5",
+        "category": "LDO_FIXED",
+        "pinout": {
+          "1": "VIN",
+          "2": "VSS",
+          "3": "CE",
+          "4": "NC",
+          "5": "VOUT"
+        },
+        "params": {
+          "vout_nom": {
+            "name": "vout_nom",
+            "value": 3.3,
+            "min_value": null,
+            "max_value": null,
+            "unit": "V",
+            "value_type": "NOMINAL",
+            "condition": null,
+            "evidence": {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Selection Guide",
+              "page": 3,
+              "table_or_clause": null,
+              "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+            }
+          },
+          "vin_abs_max": {
+            "name": "vin_abs_max",
+            "value": 6.5,
+            "min_value": null,
+            "max_value": 6.5,
+            "unit": "V",
+            "value_type": "GUARANTEED_MAX",
+            "condition": null,
+            "evidence": {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Absolute Maximum Ratings",
+              "page": 5,
+              "table_or_clause": null,
+              "quote": "Input Voltage VIN 6.5 V"
+            }
+          },
+          "vin_rec_max": {
+            "name": "vin_rec_max",
+            "value": 6.0,
+            "min_value": null,
+            "max_value": 6.0,
+            "unit": "V",
+            "value_type": "GUARANTEED_MAX",
+            "condition": null,
+            "evidence": {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Features",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "Operating Voltage Range: 2V～6.0V"
+            }
+          },
+          "dropout_v": {
+            "name": "dropout_v",
+            "value": 0.1,
+            "min_value": null,
+            "max_value": null,
+            "unit": "V",
+            "value_type": "TYPICAL",
+            "condition": "IOUT = 100 mA",
+            "evidence": {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Features",
+              "page": 1,
+              "table_or_clause": null,
+              "quote": "Dropout Voltage: 100mV@ IOUT =100mA"
+            }
+          },
+          "package_pin_count": {
+            "name": "package_pin_count",
+            "value": 5.0,
+            "min_value": null,
+            "max_value": null,
+            "unit": "pins",
+            "value_type": "NOMINAL",
+            "condition": null,
+            "evidence": {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Pin Assignment",
+              "page": 4,
+              "table_or_clause": null,
+              "quote": "SOT23-5/SOT353"
+            }
+          },
+          "pinout": {
+            "name": "pinout",
+            "value": 5.0,
+            "min_value": null,
+            "max_value": null,
+            "unit": "pins",
+            "value_type": "NOMINAL",
+            "condition": null,
+            "evidence": {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Pin Assignment, ME6211CXXG / ME6211HXXG",
+              "page": 4,
+              "table_or_clause": null,
+              "quote": "1 3 VIN Power Input 2 2 VSS Ground 3 1 CE ON / OFF Control 4 5,6 NC No Connect 5 4 VOUT Output"
+            }
+          }
+        },
+        "missing_fields": [],
+        "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+        "doc_revision": "V14"
+      },
+      "pdf_sha256": {
+        "me6211.pdf": "7e33d6651f019782b16169a5b26b7cad43e9d462b5e25dc54815b458f88fd59b",
+        "tlv755p.pdf": "45404def9a9117803716726ee36e84a4d53d93bc1e430b5c26859c97bc323438"
+      },
+      "connected_pads": 15,
+      "physical_pads": 16,
+      "reopened_native_pads": {
+        "C1": {
+          "x": 525,
+          "y": 361,
+          "rotation": 270,
+          "layer": 1,
+          "footprint": "C0603",
+          "pads": {
+            "1": {
+              "net": "VIN_5V",
+              "x": 525,
+              "y": 388.6,
+              "rotation": 270,
+              "shape": [
+                "RECT",
+                31.5,
+                35.4,
+                0
+              ]
+            },
+            "2": {
+              "net": "GND",
+              "x": 525,
+              "y": 333.4,
+              "rotation": 270,
+              "shape": [
+                "RECT",
+                31.5,
+                35.4,
+                0
+              ]
+            }
+          }
+        },
+        "C2": {
+          "x": 770,
+          "y": 361,
+          "rotation": 270,
+          "layer": 1,
+          "footprint": "C0603",
+          "pads": {
+            "1": {
+              "net": "VDD_3V3",
+              "x": 770,
+              "y": 388.6,
+              "rotation": 270,
+              "shape": [
+                "RECT",
+                31.5,
+                35.4,
+                0
+              ]
+            },
+            "2": {
+              "net": "GND",
+              "x": 770,
+              "y": 333.4,
+              "rotation": 270,
+              "shape": [
+                "RECT",
+                31.5,
+                35.4,
+                0
+              ]
+            }
+          }
+        },
+        "J1": {
+          "x": 170,
+          "y": 306,
+          "rotation": 270,
+          "layer": 1,
+          "footprint": "HDR-TH_3P-P2.54-V-M-1",
+          "pads": {
+            "1": {
+              "net": "VIN_5V",
+              "x": 170,
+              "y": 406,
+              "rotation": 270,
+              "shape": [
+                "RECT",
+                62,
+                63,
+                0
+              ]
+            },
+            "2": {
+              "net": "VIO_1V8",
+              "x": 170,
+              "y": 306,
+              "rotation": 270,
+              "shape": [
+                "ELLIPSE",
+                63,
+                63
+              ]
+            },
+            "3": {
+              "net": "GND",
+              "x": 170,
+              "y": 206,
+              "rotation": 270,
+              "shape": [
+                "ELLIPSE",
+                63,
+                63
+              ]
+            }
+          }
+        },
+        "J2": {
+          "x": 1285,
+          "y": 306,
+          "rotation": 270,
+          "layer": 1,
+          "footprint": "HDR-TH_2P-P2.54-V-M-1",
+          "pads": {
+            "1": {
+              "net": "VDD_3V3",
+              "x": 1285,
+              "y": 356,
+              "rotation": 270,
+              "shape": [
+                "RECT",
+                70.9,
+                70.9,
+                0
+              ]
+            },
+            "2": {
+              "net": "GND",
+              "x": 1285,
+              "y": 256,
+              "rotation": 270,
+              "shape": [
+                "ELLIPSE",
+                70.9,
+                70.9
+              ]
+            }
+          }
+        },
+        "R1": {
+          "x": 473,
+          "y": 191,
+          "rotation": 0,
+          "layer": 1,
+          "footprint": "R0603",
+          "pads": {
+            "1": {
+              "net": "VIO_1V8",
+              "x": 443.3,
+              "y": 191,
+              "rotation": 0,
+              "shape": [
+                "RECT",
+                31.8,
+                34,
+                0
+              ]
+            },
+            "2": {
+              "net": "EN",
+              "x": 502.7,
+              "y": 191,
+              "rotation": 0,
+              "shape": [
+                "RECT",
+                31.8,
+                34,
+                0
+              ]
+            }
+          }
+        },
+        "U1": {
+          "x": 640,
+          "y": 306,
+          "rotation": 180,
+          "layer": 1,
+          "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR",
+          "pads": {
+            "1": {
+              "net": "VIN_5V",
+              "x": 588.8,
+              "y": 343.4,
+              "rotation": 180,
+              "shape": [
+                "RECT",
+                43.3,
+                23.6,
+                0
+              ]
+            },
+            "2": {
+              "net": "GND",
+              "x": 588.8,
+              "y": 306,
+              "rotation": 180,
+              "shape": [
+                "RECT",
+                43.3,
+                23.6,
+                0
+              ]
+            },
+            "3": {
+              "net": "EN",
+              "x": 588.8,
+              "y": 268.6,
+              "rotation": 180,
+              "shape": [
+                "RECT",
+                43.3,
+                23.6,
+                0
+              ]
+            },
+            "4": {
+              "net": "",
+              "x": 691.2,
+              "y": 268.6,
+              "rotation": 180,
+              "shape": [
+                "RECT",
+                43.3,
+                23.6,
+                0
+              ]
+            },
+            "5": {
+              "net": "VDD_3V3",
+              "x": 691.2,
+              "y": 343.4,
+              "rotation": 180,
+              "shape": [
+                "RECT",
+                43.3,
+                23.6,
+                0
+              ]
+            }
+          }
+        }
+      },
+      "pad_nets_before": {
+        "C1": {
+          "1": "VIN_5V",
+          "2": "GND"
+        },
+        "C2": {
+          "1": "VDD_3V3",
+          "2": "GND"
+        },
+        "J1": {
+          "1": "VIN_5V",
+          "2": "VIO_1V8",
+          "3": "GND"
+        },
+        "J2": {
+          "1": "VDD_3V3",
+          "2": "GND"
+        },
+        "R1": {
+          "1": "VIO_1V8",
+          "2": "EN"
+        },
+        "U1": {
+          "1": "VIN_5V",
+          "2": "GND",
+          "3": "EN",
+          "5": "VDD_3V3"
+        }
+      },
+      "pad_nets_after": {
+        "C1": {
+          "1": "VIN_5V",
+          "2": "GND"
+        },
+        "C2": {
+          "1": "VDD_3V3",
+          "2": "GND"
+        },
+        "J1": {
+          "1": "VIN_5V",
+          "2": "VIO_1V8",
+          "3": "GND"
+        },
+        "J2": {
+          "1": "VDD_3V3",
+          "2": "GND"
+        },
+        "R1": {
+          "1": "VIO_1V8",
+          "2": "EN"
+        },
+        "U1": {
+          "1": "VIN_5V",
+          "2": "GND",
+          "3": "EN",
+          "5": "VDD_3V3"
+        }
+      },
+      "tracks": 24,
+      "vias": 2,
+      "routing_sha256_before": "a2f2266d5ba055efddbd631f5abe523483d8923486f55383e4c76902ff307954",
+      "routing_sha256_after": "a2f2266d5ba055efddbd631f5abe523483d8923486f55383e4c76902ff307954"
+    }
+  },
+  "errors": [],
+  "warnings": [
+    "通用事务返回 ROLLED_BACK。其同旋角检查报告了 U1 的目标旋角变更。本变更单独立核验预先指定的 270° → 180°、编号焊盘与旧接点的重合以及真实客户端重开结果。"
+  ],
+  "signoff_results": [
+    {
+      "refdes": "U1",
+      "original_part": "ME6211C33M5G-N",
+      "candidate_part": "TLV75533PDBVR",
+      "original_manufacturer": "MICRONE",
+      "candidate_manufacturer": "Texas Instruments",
+      "status": "PASS",
+      "summary": "该位号的全部核验项通过",
+      "checks": [
+        {
+          "check_id": "pinout_package",
+          "title": "封装与逐引脚功能",
+          "status": "PASS",
+          "margin": null,
+          "unit": null,
+          "formula": "SOT-23-5 / SOT-23-5 (DBV)；pin 1: IN → IN；pin 2: GND → GND；pin 3: EN → EN；pin 4: NC → NC；pin 5: OUT → OUT",
+          "reason": "封装及每个引脚的功能一致",
+          "evidence": [
+            {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Pin Assignment",
+              "page": 4,
+              "table_or_clause": null,
+              "quote": "SOT23-5/SOT353"
+            },
+            {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Pin Assignment, ME6211CXXG / ME6211HXXG",
+              "page": 4,
+              "table_or_clause": null,
+              "quote": "1 3 VIN Power Input 2 2 VSS Ground 3 1 CE ON / OFF Control 4 5,6 NC No Connect 5 4 VOUT Output"
+            },
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "PACKAGE OPTION ADDENDUM",
+              "page": 28,
+              "table_or_clause": "Orderable part number / Package | Pins",
+              "quote": "TLV75533PDBVR Active Production SOT-23 (DBV) | 5 3000 | LARGE T&R Yes SN Level-1-260C-UNLIM -40 to 125 1FWF"
+            },
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "table_or_clause": "Table 4-1. Pin Functions, DBV",
+              "quote": "NAME DQN DBV DYD DRV\nEN 3 3 3 4\nGND 2 2 2 3\nIN 4 1 1 6\nNC — 4 4 2, 5\nOUT 1 5 5 1"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vout_nom",
+          "title": "固定输出电压",
+          "status": "PASS",
+          "margin": 0.0,
+          "unit": "V",
+          "formula": "VOUT(candidate) = 3.3 V, VOUT(原器件) = 3.3 V；VOUT(candidate) = 3.3 V, VOUT(位号期望) = 3.3 V",
+          "reason": "候选固定输出与原件及位号期望一致",
+          "evidence": [
+            {
+              "part_number": "ME6211C33M5G-N",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\me6211.pdf",
+              "doc_revision": "V14",
+              "section": "Selection Guide",
+              "page": 3,
+              "table_or_clause": null,
+              "quote": "ME6211C33M5G Enable can be set 3.3V SOT23-5"
+            },
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "8.1.1 Device Nomenclature",
+              "page": 23,
+              "table_or_clause": "Table 8-1. Device Nomenclature",
+              "quote": "xx(x) is the nominal output voltage. For output voltages with a resolution of 100mV, two digits are used in the ordering number; otherwise, three digits are used (for example, 28 = 2.8V; 125 = 1.25V)."
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vin_rec_max",
+          "title": "推荐输入电压上限",
+          "status": "PASS",
+          "margin": 0.3,
+          "unit": "V",
+          "formula": "vin_rec_max - vin_max_v = 5.5 - 5.2 = +0.30 V",
+          "reason": "位号工况满足推荐工作边界",
+          "evidence": [
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "table_or_clause": "MIN / NOM / MAX / UNIT",
+              "quote": "VIN Input voltage 1.45 5.5 V"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "vin_rec_min",
+          "title": "推荐输入电压下限",
+          "status": "PASS",
+          "margin": 3.15,
+          "unit": "V",
+          "formula": "vin_min_v - vin_rec_min = 4.6 - 1.45 = +3.15 V",
+          "reason": "位号工况满足推荐工作边界",
+          "evidence": [
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "table_or_clause": "MIN / NOM / MAX / UNIT",
+              "quote": "VIN Input voltage 1.45 5.5 V"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "iout_max",
+          "title": "推荐输出电流上限",
+          "status": "PASS",
+          "margin": 300.0,
+          "unit": "mA",
+          "formula": "iout_max - iout_max_ma = 500 - 200 = +300.00 mA",
+          "reason": "位号工况满足推荐工作边界",
+          "evidence": [
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "table_or_clause": "MIN / NOM / MAX / UNIT",
+              "quote": "IOUT Output current 0 500 mA"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "dropout",
+          "title": "负载及输出电压对应的压差",
+          "status": "PASS",
+          "margin": 1.062,
+          "unit": "V",
+          "formula": "IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V；VIN_min - VOUT_expected = 4.6 - 3.3 = 1.3 V；可用压差 - VDO_max = 1.3 - 0.238 = +1.062 V",
+          "reason": "最低输入时的压差裕量满足相应负载、电压及手册保证值",
+          "evidence": [
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "table_or_clause": "MIN / TYP / MAX / UNIT",
+              "quote": "VDO Dropout voltage IOUT = 500mA, −40°C ≤ TJ ≤ +125°C 3.3V ≤ VOUT < 5.0V 238 mV"
+            },
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "table_or_clause": "MIN / NOM / MAX / UNIT",
+              "quote": "TJ Junction temperature –40 125 °C"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "en_threshold",
+          "title": "使能高低电平",
+          "status": "PASS",
+          "margin": 0.15,
+          "unit": "V",
+          "formula": "EN_high_min - VIH_min = 1.8 - 1 = +0.80 V；VIL_max - EN_low_max = 0.3 - 0.15 = +0.15 V",
+          "reason": "使能高、低两种驱动电平均满足手册阈值",
+          "evidence": [
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "table_or_clause": "MIN / TYP / MAX / UNIT",
+              "quote": "VHI EN pin high voltage (enabled) 1 V"
+            },
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.5 Electrical Characteristics (continued)",
+              "page": 6,
+              "table_or_clause": "MIN / TYP / MAX / UNIT",
+              "quote": "VLO EN pin low voltage (enabled) 0.3 V"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "cout_stability",
+          "title": "输出电容稳定性下限",
+          "status": "PASS",
+          "margin": 0.93,
+          "unit": "uF",
+          "formula": "COUT_effective - COUT_min = 1.4 - 0.47 = +0.93 uF；COUT_nominal - COUT_nominal_min = 2.2 - 1 = +1.20 uF",
+          "reason": "有效输出电容满足手册稳定性下限",
+          "evidence": [
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "4 Pin Configuration and Functions",
+              "page": 3,
+              "table_or_clause": "Table 4-1. Pin Functions, footnote (1)",
+              "quote": "Make sure the nominal input and output capacitance is greater than 0.47µF. Throughout this document the nominal derating on these capacitors is 50%. Make sure the effective capacitance at the pin is greater than 0.47µF."
+            },
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "table_or_clause": "MIN / NOM / MAX / UNIT",
+              "quote": "COUT Output capacitor 1 200 μF"
+            }
+          ],
+          "missing_evidence": []
+        },
+        {
+          "check_id": "datasheet_evidence",
+          "title": "料号、额定值来源与工况一致性",
+          "status": "PASS",
+          "margin": null,
+          "unit": null,
+          "formula": "",
+          "reason": "完整料号、手册版本、额定值来源及位号工况已核对",
+          "evidence": [
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.1 Absolute Maximum Ratings",
+              "page": 4,
+              "table_or_clause": "MIN / MAX / UNIT",
+              "quote": "Supply voltage, VIN −0.3 6.0 V"
+            },
+            {
+              "part_number": "TLV75533PDBVR",
+              "datasheet_file": "D:\\JLC-AI-Competition\\SpecGuard-EDA\\datasheets\\tlv755p.pdf",
+              "doc_revision": "SBVS320D",
+              "section": "5.3 Recommended Operating Conditions",
+              "page": 4,
+              "table_or_clause": "MIN / NOM / MAX / UNIT",
+              "quote": "TJ Junction temperature –40 125 °C"
+            }
+          ],
+          "missing_evidence": []
+        }
+      ],
+      "supply_net": "VIN_5V",
+      "output_net": "VDD_3V3",
+      "en_net": "EN",
+      "gnd_net": "GND",
+      "associated_caps": [
+        "C1",
+        "C2"
+      ],
+      "condition": {
+        "refdes": "U1",
+        "vin_min_v": 4.6,
+        "vin_max_v": 5.2,
+        "vout_expected_v": 3.3,
+        "iout_max_ma": 200.0,
+        "en_high_min_v": 1.8,
+        "en_low_max_v": 0.15,
+        "cout_nominal_uf": 2.2,
+        "cout_effective_uf": 1.4,
+        "cout_esr_mohm": null,
+        "ambient_temp_max_c": null,
+        "source_note": "case3_heldout_5v20_rail"
+      }
+    }
+  ]
+}

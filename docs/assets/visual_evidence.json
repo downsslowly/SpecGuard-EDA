@@ -1,0 +1,218 @@
+{
+  "editor": "4.1.126.e878aa07",
+  "schematic": "SCH_ManufactureData.getExportDocumentFile / PDF / Current Schematic Page",
+  "pcb": "PCB_ManufactureData.getPdfFile / 装配图顶层 / PDF",
+  "renderer": "PyMuPDF 2.2",
+  "images": {
+    "case1_sch_before.png": {
+      "source": "cases/Case1_Industrial_DualLDO_Board",
+      "source_sha256": "4112272670411d49c5ae9bcbf364fc59af4efd39b4441ad613835074f5ebaa44",
+      "native_export": {
+        "document": "P1",
+        "uuid": "19b979c167951c0a",
+        "name": "sheet.pdf",
+        "size": 144769,
+        "pdf_sha256": "90b1625681f2d465868fa1292d92093075e3e9b39b962bf91c51c640e424ffc6"
+      },
+      "width": 4800,
+      "height": 3403,
+      "bytes": 797764,
+      "colors": 5650,
+      "dominant_color_fraction": 0.756596,
+      "sha256": "4791b59b2afdf1373d81892378b16c382b69fe6e6408672da2ebdf5e39ea7468"
+    },
+    "case1_pcb_before.png": {
+      "source": "cases/Case1_Industrial_DualLDO_Board",
+      "source_sha256": "4112272670411d49c5ae9bcbf364fc59af4efd39b4441ad613835074f5ebaa44",
+      "native_export": {
+        "document": "PCB1",
+        "uuid": "99df1900ad300ae3",
+        "name": "board.zip",
+        "size": 71497,
+        "member": "装配图顶层.pdf.pdf",
+        "pdf_sha256": "10093a4ff7c99c8cf058a28819d3657642dd78205bdc5d56d39c22e13a0361c1"
+      },
+      "width": 4800,
+      "height": 3746,
+      "bytes": 396070,
+      "colors": 256,
+      "dominant_color_fraction": 0.879868,
+      "sha256": "d625b2c03dbd4c5ad4f119d4b0440a8ca83f7edfab96fa262be5a6c659b4ea09"
+    },
+    "case1_sch_after_eco.png": {
+      "source": "reports/tmp/verify_case1/Case1_Industrial_DualLDO_Board_eco_20261208_175823",
+      "source_sha256": "6d5caa4f0633dbac95e94475d99d9508f17516ad087ae72e92a435b49585bdfc",
+      "native_export": {
+        "document": "P1",
+        "uuid": "19b979c167951c0a",
+        "name": "sheet.pdf",
+        "size": 145282,
+        "pdf_sha256": "6cc42bb2d5b64ae47bc6edeaf7bf1416903c6c7793a2e47f824ee87802c4ff22"
+      },
+      "width": 4800,
+      "height": 3403,
+      "bytes": 802940,
+      "colors": 5710,
+      "dominant_color_fraction": 0.756522,
+      "sha256": "de06db79715cc807dd78eae4413a48663efe6f29ea6e5559c308857024b604d4"
+    },
+    "case1_pcb_after_eco.png": {
+      "source": "reports/tmp/verify_case1/Case1_Industrial_DualLDO_Board_eco_20261208_175823",
+      "source_sha256": "6d5caa4f0633dbac95e94475d99d9508f17516ad087ae72e92a435b49585bdfc",
+      "native_export": {
+        "document": "PCB1",
+        "uuid": "99df1900ad300ae3",
+        "name": "board.zip",
+        "size": 71761,
+        "member": "装配图顶层.pdf.pdf",
+        "pdf_sha256": "6e34d871b1b9e16544bae8c6b692d66fcf8f7421d2861bf5b03f5c30d31f2342"
+      },
+      "width": 4800,
+      "height": 3746,
+      "bytes": 396880,
+      "colors": 256,
+      "dominant_color_fraction": 0.879888,
+      "sha256": "e364c61bf9f981df9d71758b036437b837502f0f6e5b9603c75d4af1bb14c1ce"
+    },
+    "case2_sch_before.png": {
+      "source": "cases/Case2_Dual_MOSFET_LoadSwitch_Board",
+      "source_sha256": "8d76cd1fede633abc9db7236dae805f3724fdbd5f4743e841c8521cc2b1f03e7",
+      "native_export": {
+        "document": "P1",
+        "uuid": "78ce4829b6363f3e",
+        "name": "sheet.pdf",
+        "size": 139273,
+        "pdf_sha256": "32abf27434daed2a97f8ea99d7c79e6728618258be4cae1aec19aab2f46f729d"
+      },
+      "width": 4800,
+      "height": 3403,
+      "bytes": 781513,
+      "colors": 5460,
+      "dominant_color_fraction": 0.756338,
+      "sha256": "799216fa75bd37f3f978baf564da5be6ec07422e0771e581bbdeafe3b796852a"
+    },
+    "case2_pcb_before.png": {
+      "source": "cases/Case2_Dual_MOSFET_LoadSwitch_Board",
+      "source_sha256": "8d76cd1fede633abc9db7236dae805f3724fdbd5f4743e841c8521cc2b1f03e7",
+      "native_export": {
+        "document": "PCB1",
+        "uuid": "2bc6e766a0230303",
+        "name": "board.zip",
+        "size": 67057,
+        "member": "装配图顶层.pdf.pdf",
+        "pdf_sha256": "2eb6adfbf88a1714afef96746e74c78a364990c309db20d9141e43b5248a1da3"
+      },
+      "width": 4800,
+      "height": 3746,
+      "bytes": 378292,
+      "colors": 256,
+      "dominant_color_fraction": 0.831051,
+      "sha256": "43cc6527819a5166bdd56e3ee754a9bf0ade854bd238bb36daa9e0bdaebed8a4"
+    },
+    "case2_sch_after_eco.png": {
+      "source": "reports/tmp/verify_case2/Case2_Dual_MOSFET_LoadSwitch_Board_eco_20261208_175855",
+      "source_sha256": "3a366f9edbf0006ad863875d5ca49b093e95fa0b3dd28f276f0535bbffe5fbf3",
+      "native_export": {
+        "document": "P1",
+        "uuid": "78ce4829b6363f3e",
+        "name": "sheet.pdf",
+        "size": 139299,
+        "pdf_sha256": "70b7d1613c731acf3c86a1c10966894d840e95c055acef3ac68c3c4a65de836e"
+      },
+      "width": 4800,
+      "height": 3403,
+      "bytes": 785018,
+      "colors": 5445,
+      "dominant_color_fraction": 0.756244,
+      "sha256": "af9a2af60fa8f8cb3eada6d8a075c22d21aa6b9ceeb91fe446aa4b492f74f4d1"
+    },
+    "case2_pcb_after_eco.png": {
+      "source": "reports/tmp/verify_case2/Case2_Dual_MOSFET_LoadSwitch_Board_eco_20261208_175855",
+      "source_sha256": "3a366f9edbf0006ad863875d5ca49b093e95fa0b3dd28f276f0535bbffe5fbf3",
+      "native_export": {
+        "document": "PCB1",
+        "uuid": "2bc6e766a0230303",
+        "name": "board.zip",
+        "size": 67740,
+        "member": "装配图顶层.pdf.pdf",
+        "pdf_sha256": "5c543e93dfbfa367badef772ef78acbecd5bbafef8ac917bb15a14f9a40eb975"
+      },
+      "width": 4800,
+      "height": 3746,
+      "bytes": 380136,
+      "colors": 256,
+      "dominant_color_fraction": 0.830734,
+      "sha256": "882bfa64594fd94faff9660b98c3844dc8a99e13eb11d727fcc40fe469ce9472"
+    },
+    "case3_sch_before.png": {
+      "source": "cases/Case3_HeldOut_Domestic_LDO_Board",
+      "source_sha256": "27d70be2430457f13814191551de07c615758a3611ba66bc5c0ce82430fda918",
+      "native_export": {
+        "document": "P1",
+        "uuid": "cd0317092f5207de",
+        "name": "sheet.pdf",
+        "size": 131925,
+        "pdf_sha256": "462e5ed36ea14404d3687f40a3a319c33c50f10a79a01144d033165f83b24610"
+      },
+      "width": 4800,
+      "height": 3403,
+      "bytes": 747381,
+      "colors": 5076,
+      "dominant_color_fraction": 0.75894,
+      "sha256": "0ab47f78ae11c3674f2f99d4a6ec2171e3761e103b808970630e4cd3334b053f"
+    },
+    "case3_pcb_before.png": {
+      "source": "cases/Case3_HeldOut_Domestic_LDO_Board",
+      "source_sha256": "27d70be2430457f13814191551de07c615758a3611ba66bc5c0ce82430fda918",
+      "native_export": {
+        "document": "PCB1",
+        "uuid": "a30bf65a8ad52ad3",
+        "name": "board.zip",
+        "size": 61357,
+        "member": "装配图顶层.pdf.pdf",
+        "pdf_sha256": "c6095c82cf9da783fab12b0e78cdf10aa48b229a5e1fe2d28e2cc5343a621a04"
+      },
+      "width": 4800,
+      "height": 2289,
+      "bytes": 212079,
+      "colors": 256,
+      "dominant_color_fraction": 0.898232,
+      "sha256": "07e75b9c0c792a99c5a32c2be8c2fb113a6f9e6d0998728f58b73f30f19c45b2"
+    },
+    "case3_sch_after_eco.png": {
+      "source": "reports/tmp/verify_case3/Case3_HeldOut_Domestic_LDO_Board_eco_20261208_190246",
+      "source_sha256": "1b7e4ef6b7908168d6c8d0dfa6646297a57953259573f67754ac0d33cfda8c35",
+      "native_export": {
+        "document": "P1",
+        "uuid": "cd0317092f5207de",
+        "name": "sheet.pdf",
+        "size": 133939,
+        "pdf_sha256": "3c4aff467baf400e7b51401c57b4cf3e71897fce69a35edfec37dc068f6f30c2"
+      },
+      "width": 4800,
+      "height": 3403,
+      "bytes": 750050,
+      "colors": 5081,
+      "dominant_color_fraction": 0.758816,
+      "sha256": "2d860c4d3565cb758443b42f11b673c902d212736acff3918b9cfb51f0cefc26"
+    },
+    "case3_pcb_after_eco.png": {
+      "source": "reports/tmp/verify_case3/Case3_HeldOut_Domestic_LDO_Board_eco_20261208_190246",
+      "source_sha256": "1b7e4ef6b7908168d6c8d0dfa6646297a57953259573f67754ac0d33cfda8c35",
+      "native_export": {
+        "document": "PCB1",
+        "uuid": "a30bf65a8ad52ad3",
+        "name": "board.zip",
+        "size": 61646,
+        "member": "装配图顶层.pdf.pdf",
+        "pdf_sha256": "ba754b22de35aee21a4ff644aa3be4701802ec8f3bd249a00f27ff1f4e556bc3"
+      },
+      "width": 4800,
+      "height": 2289,
+      "bytes": 213174,
+      "colors": 256,
+      "dominant_color_fraction": 0.898045,
+      "sha256": "851988785c41dd35e0c907efd8e05bce594768ac607a402bea50230e3795e505"
+    }
+  }
+}
