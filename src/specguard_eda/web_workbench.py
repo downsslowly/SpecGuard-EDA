@@ -32,7 +32,7 @@ from .cli_bridge import LcedaCliBridge, LcedaCliError
 from .compare_engine import candidate_entry, compare_candidates, default_candidate_catalog, validate_conditions
 from .datasheet_evidence import extract_datasheet, quantity_in
 from .eco_transaction import execute_transactional_eco
-from .eprj3_parser import load_board_snapshot, locate_refdes_context
+from .eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context
 from .models import SignOffStatus
 from .multi_category_signoff import evaluate_multi_mosfet
 from .pdf_grounding import extract_mosfet_datasheet
@@ -162,6 +162,21 @@ def _inventory(root, scope, suffixes, route=None):
                 item["url"] = f"/{route}/{quote(path.relative_to(base).as_posix())}"
             found.append(item)
     return sorted(found, key=lambda item: item["path"].casefold())
+
+
+def _draft_conditions(root, body):
+    project = _project(root, body.get("project"))
+    category = body.get("category", "auto")
+    if category not in ("auto", "ldo", "mosfet"):
+        raise _RequestError("category 需要为 auto、ldo 或 mosfet")
+    snapshot = load_board_snapshot(project)
+    refs = body.get("refdes", sorted(r for r in snapshot.components if r.upper().startswith(("U", "Q"))))
+    if not isinstance(refs, list) or not all(isinstance(r, str) and r in snapshot.components for r in refs):
+        raise _RequestError("refdes 需要为板上位号列表")
+    if len(set(refs)) != len(refs):
+        raise _RequestError("refdes 含重复位号")
+    drafts = draft_conditions_from_snapshot(snapshot, refs, category)
+    return {"drafts": drafts, "conditions": [d["condition"] for d in drafts]}
 
 
 def _condition_rows(root, value):
@@ -457,7 +472,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _post(self, path):
         root = self.server.root
-        if path not in ("/api/extract", "/api/signoff", "/api/eco", "/api/compare"):
+        if path not in ("/api/extract", "/api/signoff", "/api/eco", "/api/compare", "/api/draft-conditions"):
             raise _RequestError("未找到该接口", 404)
         if self.headers.get_content_type() != "application/json":
             raise _RequestError("请求需要 application/json", 415)
@@ -470,6 +485,8 @@ class _Handler(BaseHTTPRequestHandler):
             raise _RequestError("请求正文需要 JSON 对象")
         if path == "/api/extract":
             self._json(_extract(root, body))
+        elif path == "/api/draft-conditions":
+            self._json(_draft_conditions(root, body))
         elif path == "/api/compare":
             self._json(_compare(root, body))
         elif path == "/api/signoff":
@@ -680,7 +697,7 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <div id="compare-results" class="padded stack" hidden></div></article>
 <div class="lab-layout"><div class="stack"><article class="card"><div class="padded stack"><div class="row"><label class="field" style="flex:1">预设场景<select id="preset"></select></label><button class="button" style="align-self:end" id="restore-preset">还原预设</button></div><label class="field">签核工程<select id="lab-project"></select></label></div>
 <details class="settings" id="sheet-settings"><summary>原件与候选手册</summary><div id="sheet-inputs" class="stack"></div></details><p id="part-pair" class="settings meta"></p></article>
-<article class="card"><div class="card-head split"><h2>位号工况</h2><button id="add-ref" class="button">添加位号</button></div><div id="conditions"></div></article></div>
+<article class="card"><div class="card-head split"><h2>位号工况</h2><div class="row"><button id="draft-from-topology" class="button">从拓扑生成工况草案</button><button id="add-ref" class="button">添加位号</button></div></div><div id="draft-sources" aria-live="polite"></div><div id="conditions"></div></article></div>
 <div class="stack"><div class="split"><h2>逐位号签核结果</h2><span class="count" id="lab-state" role="status"></span></div><div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div></section>
 
 <section id="eco" hidden><div class="section-head"><div><h1>事务级 ECO 沙箱</h1><p>核对本次签核的替换范围，预检后在独立工程副本执行。</p></div><a class="link-button" href="#lab">编辑签核工况 ↗</a></div>
@@ -885,6 +902,7 @@ function projectOptions() {
     return options(manifest.projects.map(p=>({...p,name:p.name.replace(/\.eprj3$/i,"")})));
 }
 function selectMode(mode, key) {
+    $("draft-sources").replaceChildren();
     const presets = manifest.presets.filter(p=>p.category===mode);
     const preset = presets.find(p=>p.id===key) || presets[0];
     draft = preset ? JSON.parse(JSON.stringify(preset)) : {
@@ -1099,7 +1117,23 @@ $("verdicts").onclick=e=>{
         result.focus({preventScroll:true}); result.scrollIntoView({block:"start"});
     }
 };
-$("lab-project").onchange=e=>{draft.project=e.target.value; scheduleSignoff();};
+$("lab-project").onchange=e=>{draft.project=e.target.value; $("draft-sources").replaceChildren(); scheduleSignoff();};
+$("draft-from-topology").onclick=async()=>{
+    const button=$("draft-from-topology"), sources=$("draft-sources"), version=revision;
+    const refdes=draft.conditions.map(c=>c.refdes.trim()).filter(Boolean);
+    button.disabled=true;
+    try {
+        const data=await api("/api/draft-conditions",{project:draft.project,category:draft.category,refdes:refdes.length?refdes:undefined});
+        if(version!==revision) return;
+        if(!data.drafts.length) throw new Error("工程内没有可生成工况草案的位号");
+        draft.conditions=data.conditions;
+        sources.innerHTML=data.drafts.map(d=>`<div class="padded"><strong>${esc(d.refdes)} 草案来源</strong>
+            ${Object.values(d.inferred_fields).map(s=>`<div>${esc(s)}</div>`).join("")}
+            <div class="sub">待确认：${esc(d.unconfirmed_fields.join("、"))}</div></div>`).join("");
+        renderConditions(); scheduleSignoff();
+    } catch(e) {if(version===revision) sources.textContent=e.message;}
+    finally {button.disabled=false;}
+};
 $("sheet-inputs").addEventListener("input",e=>{
     const key=e.target.dataset.setting; if (!key) return;
     draft[key]=e.target.value; $("sheet-"+key.split("_")[0]).replaceChildren();

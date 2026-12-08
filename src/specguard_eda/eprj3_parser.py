@@ -11,12 +11,15 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, Optional
 
 from specguard_eda.models import (
     BoardSnapshot,
     ComponentInstance,
+    MosfetOperatingCondition,
+    OperatingCondition,
     PcbComponentSnapshot,
     RefdesContext,
 )
@@ -704,6 +707,71 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str) -> RefdesContext
         associated_caps=associated_caps,
         associated_neighbors=associated_neighbors,
     )
+
+
+def _parse_voltage_from_net(net_name: Optional[str]) -> Optional[float]:
+    if not net_name:
+        return None
+    values = []
+    for token in net_name.upper().split("_"):
+        match = re.fullmatch(r"([0-9]{1,3})V([0-9]{0,3})|V([0-9]{1,3})P([0-9]{1,3})", token)
+        if match:
+            whole, fraction, p_whole, p_fraction = match.groups()
+            values.append(float(f"{whole or p_whole}.{fraction or p_fraction or '0'}"))
+    return values[0] if len(values) == 1 else None
+
+
+def _parse_cap_nominal_uf(cap_info: dict[str, Any]) -> Optional[float]:
+    value = str(cap_info.get("value") or "").strip()
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([uµμnp])F", value, re.I)
+    if match:
+        scale = {"n": 1e-3, "p": 1e-6}.get(match[2].lower(), 1.)
+        return float(match[1]) * scale
+    # Only decode a known capacitance slot, never package sizes or stock numbers.
+    code = re.fullmatch(r"[0-9]{3}", value)
+    if not code and not value:
+        code = re.fullmatch(r"CL[0-9]{2}[A-Z]([0-9]{3})[A-Z][A-Z0-9]+", cap_info.get("device_name") or "", re.I)
+    if code:
+        digits = code[1] if code.lastindex else code[0]
+        if digits[2] in "01234567":
+            return int(digits[:2]) * 10 ** int(digits[2]) / 1e6
+    return None
+
+
+def draft_conditions_from_snapshot(snapshot: BoardSnapshot, refdes_list: list[str], category: str = "auto") -> list[dict[str, Any]]:
+    if category not in ("auto", "ldo", "mosfet"):
+        raise ValueError("未知工况类别")
+    drafts = []
+    for ref in refdes_list:
+        ctx = locate_refdes_context(snapshot, ref)
+        mos = ctx.gate_net or ctx.drain_net or ctx.source_net or ref.upper().startswith("Q")
+        kind = ("mosfet" if mos else "ldo") if category == "auto" else category
+        model = MosfetOperatingCondition if kind == "mosfet" else OperatingCondition
+        cond = model(refdes=ref, source_note="auto_draft_from_topology_needs_confirm").model_dump()
+        inferred = {}
+        rails = [("vds_max_v" if kind == "mosfet" else "vin_max_v", ctx.supply_net, "供电")]
+        if kind == "ldo":
+            rails.append(("vout_expected_v", ctx.output_net, "输出"))
+            caps = [c for c in ctx.associated_caps if ctx.output_net in c["shared_nets"]]
+            values = [_parse_cap_nominal_uf(c) for c in caps]
+            if values and all(v is not None for v in values):
+                cond["cout_nominal_uf"] = math.fsum(values)
+                sources = "、".join(f"{c['refdes']} ({c['device_name']}, {v:g} uF)" for c, v in zip(caps, values))
+                inferred["cout_nominal_uf"] = f"由输出侧电容 {sources} 得标称合计 {cond['cout_nominal_uf']:g} uF"
+        else:
+            part = ctx.schematic_component.manufacturer_part or ctx.schematic_component.device_name or ""
+            if re.fullmatch(r"(?:AO3400A?|SI2302(?:CDS)?|DMG2302(?:U|UK)?)(?:_C\d+)?", part, re.I):
+                cond["channel"] = "N"
+                inferred["channel"] = f"由器件料号 {part} 识别为 N 沟道"
+        for field, net, label in rails:
+            voltage = _parse_voltage_from_net(net)
+            if voltage is not None:
+                cond[field] = voltage
+                inferred[field] = f"由{label}网络名 {net} 解析得 {voltage:g} V（需工程师复核实际电压范围）"
+        drafts.append({"refdes": ref, "category": kind, "condition": cond, "inferred_fields": inferred,
+                       "unconfirmed_fields": [k for k in cond if k not in ("refdes", "source_note")],
+                       "supply_net": ctx.supply_net, "output_net": ctx.output_net})
+    return drafts
 
 
 def diff_board_snapshots(

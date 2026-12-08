@@ -37,7 +37,7 @@ from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import execute_transactional_eco, render_eco_markdown
-from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
+from specguard_eda.eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context
 from specguard_eda.models import MosfetOperatingCondition, OperatingCondition, RefdesContext, SignOffStatus
 from specguard_eda.multi_category_signoff import evaluate_multi_mosfet
 from specguard_eda.pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence
@@ -99,8 +99,12 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     for ref in args.refdes or []:
         contexts[ref] = locate_refdes_context(snap, ref).model_dump(mode="json")
 
+    drafts = draft_conditions_from_snapshot(snap, args.refdes) if args.draft_conditions and args.refdes else []
+
     if args.json:
         payload = {"snapshot": snap.model_dump(mode="json"), "located_refdes": contexts}
+        if drafts:
+            payload["condition_drafts"] = drafts
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
@@ -141,6 +145,11 @@ def cmd_inspect(args: argparse.Namespace) -> int:
                 caps or "-",
             )
         console.print(ref_tbl)
+    for draft in drafts:
+        console.print(f"工况草案 {draft['refdes']} ({draft['category']})", style="bold", markup=False)
+        for field, source in draft["inferred_fields"].items():
+            console.print(f"  {field} = {draft['condition'][field]}：{source}", markup=False)
+        console.print("  待确认：" + ", ".join(draft["unconfirmed_fields"]), markup=False)
     return 0
 
 
@@ -494,6 +503,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("project_dir", help=".eprj3 工程目录路径")
     p_ins.add_argument("--board", help="指定 Board 名称")
     p_ins.add_argument("--refdes", nargs="*", help="待定位的位号列表，例如 U3 U7")
+    p_ins.add_argument("--draft-conditions", action="store_true", help="从目标位号拓扑生成待确认工况草案")
     p_ins.add_argument("--json", action="store_true", help="输出原始 JSON")
     p_ins.set_defaults(func=cmd_inspect)
 
