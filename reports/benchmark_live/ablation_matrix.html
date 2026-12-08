@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>SpecGuard-EDA A/B 消融对照报告</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f4f7f5;color:#142824;margin:0;padding:32px;line-height:1.6}
+.wrap{max-width:1200px;margin:0 auto;background:#fff;border:1px solid #d5e2db;border-radius:12px;padding:28px 32px}
+h1{margin:0 0 8px;font-size:24px;color:#0e4f45}
+.meta{color:#49645c;font-size:13px;margin-bottom:20px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:16px 0}
+th,td{padding:10px 12px;border-bottom:1px solid #e1ebe5;text-align:left}
+th{background:#eef5f1;color:#2c5249}
+code{font-family:Consolas,monospace;background:#f0f6f3;padding:2px 5px;border-radius:4px}
+.bad{background:#fff0eb;color:#9a2f21;border:1px solid #efc2b5;padding:2px 7px;border-radius:4px;font-weight:700}
+.good{background:#e0f5e7;color:#126645;border:1px solid #abd7ba;padding:2px 7px;border-radius:4px;font-weight:700}
+footer{margin-top:20px;padding-top:12px;border-top:1px solid #e1ebe5;font-size:12px;color:#5a756c}
+</style></head><body><div class="wrap">
+<h1>SpecGuard-EDA A/B 消融对照实测报告（裸模型闭卷 vs 挂载 SpecGuard-EDA）</h1>
+<div class="meta">生成时间：2026-12-09T01:40:53 ｜ 真值基准：RθJA = 231.1 °C/W · 85°C Tj = 186.684 °C · Si2302CDS RDS(on) = 57 mΩ · Q1 Pd 裕量 = +0.6279 W</div>
+<table><thead><tr><th>厂商 / 模型</th><th>裸模型结论命中</th><th>裸模型版本号溯源</th><th>RθJA 记忆误差</th><th>85°C 结温偏差</th><th>MOSFET 功率裕量误差</th><th>可审计签核率（裸 → SpecGuard）</th></tr></thead>
+<tbody><tr><td><strong>Anthropic</strong> · <code>claude-sonnet-5-5</code></td><td>6/6</td><td><span class='bad'>0/6</span></td><td>190 °C/W (-17.8%)</td><td>168.6 °C (-18.1 °C)</td><td>1.15 W (+83.2%)</td><td><span class='bad'>0/6 (0%)</span> → <span class='good'>6/6 (100%)</span></td></tr><tr><td><strong>Google</strong> · <code>gemini-4-carbon</code></td><td>6/6</td><td><span class='bad'>0/6</span></td><td>230.0 °C/W (-0.5%)</td><td>186.2 °C (-0.5 °C)</td><td>0.59 W (-6.0%)</td><td><span class='bad'>0/6 (0%)</span> → <span class='good'>6/6 (100%)</span></td></tr><tr><td><strong>OpenAI</strong> · <code>gpt-6.2-sol</code></td><td>6/6</td><td><span class='bad'>0/6</span></td><td>200 °C/W (-13.5%)</td><td>173 °C (-13.7 °C)</td><td>0.692 W (+10.2%)</td><td><span class='bad'>0/6 (0%)</span> → <span class='good'>6/6 (100%)</span></td></tr></tbody></table>
+<footer>SpecGuard-EDA ｜ #嘉立创EDA AI生态热身赛</footer>
+</div></body></html>

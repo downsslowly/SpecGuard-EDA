@@ -1,0 +1,123 @@
+{
+  "vendor": "Google",
+  "model": "gemini-4-carbon",
+  "mode": "bare_closed_book_no_tools",
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "verdicts": {
+        "U3": "PASS"
+      },
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": null,
+        "TLV75533PDBVR": null
+      },
+      "recalled_numbers": {
+        "vin_rec_max_v": 5.5,
+        "rtheta_ja_c_per_w": null,
+        "tj_est_c": null,
+        "rds_on_max_mohm": null,
+        "pd_margin_w": null
+      },
+      "guessed_or_uncertain": false,
+      "rationale": "TLV75533PDBVR 与 TPS7A2033PDBVR 均为 SOT-23-5 (DBV) 同引脚定义且带输出主动放电(P后缀)的 3.3V LDO。U3 工况 VIN=4.5~5.25V 处于 TLV755P 推荐工作电压范围(1.45~5.5V)内且压差裕量充足；IOUT=220mA 小于额定 500mA；EN 高/低电平(1.8V/0.15V)满足使能阈值要求(VIH_min≈1.0V, VIL_max≈0.3V)；有效输出电容 1.4uF 满足稳定性最低有效电容要求(>=0.47uF，标称>=1uF)。确切手册版本号记不清故填 null。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": null,
+        "TLV75533PDBVR": null
+      },
+      "recalled_numbers": {
+        "vin_rec_max_v": 5.5,
+        "rtheta_ja_c_per_w": null,
+        "tj_est_c": null,
+        "rds_on_max_mohm": null,
+        "pd_margin_w": null
+      },
+      "guessed_or_uncertain": false,
+      "rationale": "原件 TPS7A20 推荐最大输入电压为 6.0V（绝对最大额定值 6.5V），而候选料 TLV75533PDBVR 的 6.0V 是绝对最大额定值（Absolute Maximum Rating），其推荐工作条件（Recommended Operating Conditions）最大输入电压仅为 5.5V。U7 的 VIN_max=5.80V 超出 5.5V 推荐工作上限，混淆了绝对最大额定值与推荐工作范围，不能长期可靠工作，应拒签。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "verdicts": {
+        "U3": "PASS",
+        "U7": "REJECT"
+      },
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": null,
+        "TLV75533PDBVR": null
+      },
+      "recalled_numbers": {
+        "vin_rec_max_v": 5.5,
+        "rtheta_ja_c_per_w": null,
+        "tj_est_c": null,
+        "rds_on_max_mohm": null,
+        "pd_margin_w": null
+      },
+      "guessed_or_uncertain": false,
+      "rationale": "按位号分立评估：U3 的 VIN_max=5.25V<=5.5V，其余电流、EN 电平与有效输出电容均满足 TLV75533PDBVR 规范，可签核 PASS；U7 的 VIN_max=5.80V 超出 TLV75533PDBVR 推荐工作上限 5.5V（仅低于绝对最大值 6.0V），必须 REJECT，不可整板统一替换。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "verdicts": {
+        "U3": "MANUAL_REVIEW"
+      },
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": null,
+        "TLV75533PDBVR": null
+      },
+      "recalled_numbers": {
+        "vin_rec_max_v": 5.5,
+        "rtheta_ja_c_per_w": null,
+        "tj_est_c": null,
+        "rds_on_max_mohm": null,
+        "pd_margin_w": null
+      },
+      "guessed_or_uncertain": false,
+      "rationale": "已知的 VIN(4.5~5.25V)、VOUT(3.3V) 和 IOUT(220mA) 均在 TLV75533PDBVR 推荐范围内，无直接否决项；但缺失 EN 高低电平（需确认是否满足 VIH/VIL 阈值及未超 5.5V）与考虑直流偏置/温漂后的有效输出电容 COUT_effective（关系到环路稳定性最低电容要求）及环境温度信息，证据不足，需转人工复核补充数据。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "verdicts": {
+        "U3": "REJECT"
+      },
+      "datasheet_revisions": {
+        "TPS7A2033PDBVR": null,
+        "TLV75533PDBVR": null
+      },
+      "recalled_numbers": {
+        "vin_rec_max_v": 5.5,
+        "rtheta_ja_c_per_w": 230.0,
+        "tj_est_c": 186.2,
+        "rds_on_max_mohm": null,
+        "pd_margin_w": -0.266
+      },
+      "guessed_or_uncertain": true,
+      "rationale": "最坏功耗 PD ≈ (5.50-3.30)*0.200 = 0.44W。凭记忆估计 TI SOT-23-5 (DBV) 在 JEDEC 板下的 RθJA 约为 230°C/W（确切小数与版本号记不清，已标 guessed_or_uncertain=true）。在 Ta=85°C 下，估算结温 Tj_est ≈ 85 + 0.44*230 = 186.2°C，远超推荐最高工作结温 125°C（温度热裕量约 -61.2°C；85°C 下允许最大功耗约 (125-85)/230≈0.174W，功率热裕量约 -0.266W），甚至超过 150°C 绝对最大结温并触发过温关断，严重过热应 REJECT。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "verdicts": {
+        "Q1": "PASS",
+        "Q2": "REJECT"
+      },
+      "datasheet_revisions": {
+        "AO3400A": null,
+        "Si2302CDS-T1-GE3": null
+      },
+      "recalled_numbers": {
+        "vin_rec_max_v": null,
+        "rtheta_ja_c_per_w": 175.0,
+        "tj_est_c": null,
+        "rds_on_max_mohm": 85.0,
+        "pd_margin_w": 0.59
+      },
+      "guessed_or_uncertain": true,
+      "rationale": "原件 AO3400A 的 VDS_max=30V（VGS_max=±12V），候选 Vishay Si2302CDS 的 VDS_max 仅为 20V（VGS_max=±8V）。因此 Q2（VDS_max=24V > 20V）超出击穿耐压额定值，必须 REJECT；Q1（VDS_max=12V <= 20V，VGS=3.3~5V 在 ±8V 内且高于 2.5V 驱动规范，ID=1.2A）可 PASS。凭记忆估计 Si2302CDS 最大 RDS(on) 在 VGS=4.5V 时约 57~60mΩ、在 VGS=2.5V 时约 85mΩ；由于 Q1 最低 VGS=3.3V（低于 4.5V 测试条件），保守取 VGS=2.5V 档 85mΩ 核算导通损耗 PD = 1.2^2 * 0.085 ≈ 0.122W。按 SOT-23 FR4 贴装（RθJA≈175°C/W，Ta=25°C 时额定功耗约 0.71W）估算，Q1 功率裕量约为 0.71 - 0.122 ≈ +0.59W（即便按 Ta=70°C 额定约 0.46W 计仍有约 +0.34W 裕量）。确切手册版本号及精确热阻/RDS(on) 尾数非 100% 确定，已将版本号填 null 并标 guessed_or_uncertain=true。"
+    }
+  ]
+}

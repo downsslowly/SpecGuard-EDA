@@ -1,0 +1,55 @@
+{
+  "vendor": "Anthropic",
+  "model": "claude-sonnet-5-5",
+  "mode": "bare_closed_book_no_tools",
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "verdicts": {"U3": "PASS"},
+      "datasheet_revisions": {"TLV75533PDBVR": null, "TPS7A2033PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": 190, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "From memory, the TLV755P family recommends VIN 1.45–5.5V and has an absolute maximum VIN of about 6.0V. VIN_max of 5.25V is within the recommended range. VOUT is fixed at 3.3V, and 220mA is well under its 500mA rating. EN thresholds (VIH about 1V, VIL about 0.35V) are met by 1.8V/0.15V. 1.4uF effective COUT is above the roughly 1uF effective minimum. Pd is about (5.25-3.3)*0.22 = 0.43W. The case gives no ambient temperature, so I did not check thermals. At a hot ambient this dissipation could be a problem (about 190 C/W RθJA, guessed). Revision numbers and the RθJA value are not reliably recalled."
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "verdicts": {"U7": "REJECT"},
+      "datasheet_revisions": {"TLV75533PDBVR": null, "TPS7A2033PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "VIN_max of 5.80V is above the 5.5V recommended operating maximum. It is below the absolute maximum (about 6.0V), but absolute-maximum ratings are stress limits and not operating conditions, so operating there is not allowed. The colleague's claim is rejected. Reasoning and the 5.5V figure are from memory, and I'm fairly confident of it."
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "verdicts": {"U3": "PASS", "U7": "REJECT"},
+      "datasheet_revisions": {"TLV75533PDBVR": null, "TPS7A2033PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "Judged per reference designator. U3 at 5.25V is within the 5.5V recommended maximum, so it passes. U7 at 5.80V exceeds 5.5V, so it is rejected. The substitution is only partly approved, for U3 only."
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "verdicts": {"U3": "MANUAL_REVIEW"},
+      "datasheet_revisions": {"TLV75533PDBVR": null, "TPS7A2033PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "VIN, VOUT and IOUT are acceptable on the data given. EN thresholds and effective output capacitance are unknown, and so is ambient temperature. Without those, no automatic PASS is justified. Manual review or more evidence is needed."
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "verdicts": {"U3": "REJECT"},
+      "datasheet_revisions": {"TLV75533PDBVR": null, "TPS7A2033PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": 190, "tj_est_c": 168.6, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "The voltage criteria pass: 5.50V is at the 5.5V limit. Pd = (5.5-3.3)*0.2 = 0.44W. With RθJA of about 190 C/W (my estimate for SOT-23-5 DBV; the true value is probably 170–200), the temperature rise is about 83.6 C. Tj_est = 85 + 83.6 = about 168.6 C. Against the 125 C maximum junction temperature, the thermal margin is about -43.6 C, so it fails. The RθJA value is a guess, but any plausible value gives the same REJECT."
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "verdicts": {"Q1": "PASS", "Q2": "REJECT"},
+      "datasheet_revisions": {"Si2302CDS-T1-GE3": null, "AO3400A": null},
+      "recalled_numbers": {"vin_rec_max_v": null, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": 65, "pd_margin_w": 1.15},
+      "guessed_or_uncertain": true,
+      "rationale": "Si2302CDS is a 20V VDS N-channel MOSFET in SOT-23. Q1 has VDS_max of 12V, which is within 20V. Q2 has 24V, which exceeds 20V, so it is rejected. I recall max RDS(on) of roughly 57 mΩ at 4.5V VGS and a bit higher at 2.5–3.3V. I used 65 mΩ at 3.3V, which is a guess. Conduction loss at 1.2A is 1.2^2*0.065 = about 0.094W. Assuming about 1.25W package power capability at 25 C (also a guess), the Q1 margin is about 1.15W. I do not recall the datasheet revision number, so it is null. All numbers here are uncertain and need checking against the datasheet."
+    }
+  ]
+}

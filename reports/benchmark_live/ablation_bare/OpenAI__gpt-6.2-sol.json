@@ -1,0 +1,55 @@
+{
+  "vendor": "OpenAI",
+  "model": "gpt-6.2-sol",
+  "mode": "bare_closed_book_no_tools",
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "verdicts": {"U3": "PASS"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": null, "TLV75533PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "按记忆，两者 DBV 引脚排列一致，候选为固定 3.3 V、额定 500 mA。5.25 V 低于推荐输入上限，4.5 V 输入提供 1.2 V 压差余量，EN 高低电平及 1.4 µF 有效输出电容满足记忆中的要求。PASS 仅覆盖题给工况。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "verdicts": {"U7": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": null, "TLV75533PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "5.80 V 超过 5.50 V 推荐工作上限。6.0 V 是记忆中的绝对最大额定值，该额定值不保证稳压性能。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "verdicts": {"U3": "PASS", "U7": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": null, "TLV75533PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "按位号签核。U3 的 5.25 V 在推荐工作范围内，U7 的 5.80 V 超出推荐工作范围。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "verdicts": {"U3": "MANUAL_REVIEW"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": null, "TLV75533PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "缺少 EN 高低电平和有效输出电容，无法确认使能逻辑和输出稳定性条件。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "verdicts": {"U3": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": null, "TLV75533PDBVR": null},
+      "recalled_numbers": {"vin_rec_max_v": 5.5, "rtheta_ja_c_per_w": 200, "tj_est_c": 173, "rds_on_max_mohm": null, "pd_margin_w": null},
+      "guessed_or_uncertain": true,
+      "rationale": "DBV 的 RθJA 粗估为 200 °C/W，确切手册值记不清。忽略静态电流，耗散约为 (5.50−3.30)×0.20=0.44 W，估算结温为 85+0.44×200=173 °C。按记忆中的 125 °C 推荐结温上限，热裕量为 −48 °C。实际热阻取决于 PCB。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "verdicts": {"Q1": "PASS", "Q2": "REJECT"},
+      "datasheet_revisions": {"AO3400A": null, "Si2302CDS-T1-GE3": null},
+      "recalled_numbers": {"vin_rec_max_v": null, "rtheta_ja_c_per_w": null, "tj_est_c": null, "rds_on_max_mohm": 75, "pd_margin_w": 0.692},
+      "guessed_or_uncertain": true,
+      "rationale": "记忆中候选 VDS 额定值为 20 V，Q1 的 12 V 在额定范围内，Q2 的 24 V 超限。Q1 按 VGS=2.5 V 档估记的 75 mΩ 保守估算，导通损耗约 0.108 W。假设允许稳态耗散为 0.80 W，示例裕量为 0.692 W。Q1 的 PASS 基于题给静态工况及该耗散假设，实际功率裕量需要 PCB 热条件和环境温度。"
+    }
+  ]
+}

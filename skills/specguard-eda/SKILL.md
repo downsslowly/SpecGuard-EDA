@@ -45,11 +45,11 @@ specguard ui --repo-root . --host 127.0.0.1 --port 8765 --open-browser
 
 ### 方式 B：命令行 4 步闭环
 
-#### Step 1：环境自检与工程解析（只读）
+#### Step 1：环境自检、工程解析与零幻觉工况草案提取（只读）
 ```powershell
 specguard doctor
-specguard inspect cases/Case1_Industrial_DualLDO_Board --refdes U3 U7
-specguard inspect cases/Case2_Dual_MOSFET_LoadSwitch_Board --refdes Q1 Q2
+specguard inspect cases/Case1_Industrial_DualLDO_Board --refdes U3 U7 --draft-conditions
+specguard inspect cases/Case2_Dual_MOSFET_LoadSwitch_Board --refdes Q1 Q2 --draft-conditions
 ```
 
 #### Step 2：原厂 PDF 证据抽取与通用检索

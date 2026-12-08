@@ -30,7 +30,7 @@ flowchart LR
     I --> J["Markdown + HTML 审计报告"]
 ```
 
-1. **`.eprj3` 整目录解析器（`eprj3_parser.py`）**：严格遵循 EasyEDA V3 日志最终一致性语义（按 `ticket` 取最新、处理删除墓碑与 `DELETE_DOC`），**彻底隔离内嵌 `DEVICE`/`SYMBOL`/`FOOTPRINT` 库定义与 `SCH_PAGE`/`PCB` 板上真实实例**，提取完整 BOM、原理图网络与 `.epcb2` 权威 `PAD_NET` 映射及物理布线指纹。
+1. **`.eprj3` 整目录解析器与零幻觉工况草案推导（`eprj3_parser.py`）**：严格遵循 EasyEDA V3 日志最终一致性语义（按 `ticket` 取最新、处理删除墓碑与 `DELETE_DOC`），**彻底隔离内嵌 `DEVICE`/`SYMBOL`/`FOOTPRINT` 库定义与 `SCH_PAGE`/`PCB` 板上真实实例**，提取完整 BOM、原理图网络与 `.epcb2` 权威 `PAD_NET` 映射及物理布线指纹；支持从网络名与输出电容型号**一键提取待确认工况草案（`--draft-conditions` / `POST /api/draft-conditions`）**，未声明的负载电流/EN/降额电容严格留 `null` 拒猜，可秒级拦截 `U7 5.80V`、`Q2 24V` 等越限位号。
 2. **跨厂商原厂 PDF 零配置自动抽取 + 防幻觉原句回查门控（`datasheet_evidence.py` + `pdf_grounding.py`）**：
    - 不绑定单一厂商或单一芯片，已实现 **6 份真实 LDO PDF（TI `TPS7A20`/`TLV755P`/`TPS7A02`、Diodes `AP2112`、Richtek `RT9193`、南京微盟 `ME6211` V14）+ 3 份真实 MOSFET PDF（Alpha & Omega `AO3400A`、Vishay `Si2302CDS`、Diodes `DMG2302U`）** 零配置离线自动抽取，全部绑定文档版本、章节、1-based 页码与原句；
    - 提供通用中英文 PDF 检索（`search_pdf_evidence`）、**确定性防幻觉原句门控（`verify_grounded_spec_sheet`）**与**同名异厂溯源预检**（拦截如用 AOS 手册给华朔 `C700953` 签核），未通过核验一律剔除并转人工复核。
@@ -103,6 +103,16 @@ flowchart LR
 | **OpenAI** | `gpt-6.2-sol` | Codex · orange | **6/6 (100%)** | 6/6 · 6/6 | `207.7 s` | [`JSON`](reports/benchmark_live/raw/OpenAI__gpt-6.2-sol.json) |
 | **Moonshot（月之暗面 Kimi）** | `kimi-k3.1-pro` | WorkBuddy ACP (local) | **6/6 (100%)** | 6/6 · 6/6 | `227.0 s` | [`JSON`](reports/benchmark_live/raw/Moonshot__kimi-k3.1-pro.json) |
 | **Google** | `gemini-4-carbon` | Antigravity | **6/6 (100%)** | 6/6 · 6/6 | `265.0 s` | [`JSON`](reports/benchmark_live/raw/Google__gemini-4-carbon.json) |
+
+#### A/B 消融对照实测：裸模型闭卷（无工具） vs 挂载 SpecGuard-EDA（完整报告见 [`ablation_matrix.md`](reports/benchmark_live/ablation_matrix.md)）
+
+| 厂商 / 模型 | 裸模型版本号溯源 | 裸模型 `RθJA` 估值误差（真值 `231.1 °C/W`） | 裸模型 MOSFET `Pd` 裕量误差（真值 `+0.6279W`） | **可审计签核率（裸模型 → SpecGuard）** |
+| :--- | :---: | :---: | :---: | :---: |
+| **Anthropic** · `claude-sonnet-5-5` | `0/6` | `190 °C/W` (`-17.8%`, `Tj` 偏低 `18.1°C`) | `1.15 W` (`+83.2%`) | **`0/6 (0%) → 6/6 (100%)`** |
+| **OpenAI** · `gpt-6.2-sol` | `0/6` | `200 °C/W` (`-13.5%`, `Tj` 偏低 `13.7°C`) | `0.692 W` (`+10.2%`) | **`0/6 (0%) → 6/6 (100%)`** |
+| **Google** · `gemini-4-carbon` | `0/6` | `230 °C/W` (`-0.5%`, 记忆猜测) | `0.59 W` (`-6.0%`) | **`0/6 (0%) → 6/6 (100%)`** |
+
+> 裸模型跨厂商热阻离散度高达 `40 °C/W`、MOSFET 功率裕量误差跨度近 2 倍且版本号溯源全为 `0/18`；接入 SpecGuard-EDA 后，8 家厂商 11 款模型以 **0.00% 方差**全部收敛至带 1-based 页码引文的精确确定性真值（`18/18` 100% 可审计）。
 
 ---
 
@@ -207,7 +217,7 @@ SpecGuard-EDA/
 │   ├── agent_runner.py            # OpenAI 兼容多模型工具调用 Agent 执行器（LDO + MOSFET + 比选）
 │   ├── benchmark_models.py        # 跨厂商多模型 6 用例同版本横评套件（含 85°C 热失控与 MOSFET）
 │   └── cli.py                     # specguard 命令行统一入口（12 个子命令）
-├── tests/                         # 146 项全链路自动化测试（解析、PDF、签核、比选、ECO、Web UI、验收）
+├── tests/                         # 166 项全链路自动化测试（解析、工况草案、PDF、签核、比选、ECO、Web UI、验收）
 ├── providers.example.json         # 全球主流模型厂商 OpenAI-Compat 配置模板
 ├── ACCEPTANCE.md                  # G1~G5 立项目标逐项验收核对表
 └── pyproject.toml
