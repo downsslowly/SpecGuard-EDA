@@ -1,0 +1,786 @@
+"""嘉立创 EDA 专业版 .eprj3 整目录解析器与改前/改后等价审计器。
+
+核心特性：
+1. 严格遵循 EasyEDA V3 日志文档最终一致性语义（按 ticket 取最新、识别 "" 删除墓碑与 DELETE_DOC）。
+2. 严格区分 SCH_PAGE / PCB 板上真实实例与嵌入的 DEVICE / SYMBOL / FOOTPRINT 库定义。
+3. 合并 DEVICE 元数据与实例 ATTR 覆写，还原真实料号（Manufacturer Part / Supplier Part / DeviceName）、封装与 BOM 分组。
+4. 既解析 .esch2 原理图引脚与导线/网络标签连通图，也解析 .epcb2 权威 PAD_NET 焊盘→网络映射与非目标布局布线指纹。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import Any, Optional
+
+from specguard_eda.models import (
+    BoardSnapshot,
+    ComponentInstance,
+    PcbComponentSnapshot,
+    RefdesContext,
+)
+
+# PCB 物理布线、过孔与铺铜记录类型（用于零旁改指纹比对）
+PCB_ROUTING_TYPES = frozenset({
+    "LINE", "ARC", "VIA", "POLY", "POUR", "POURED",
+    "REGION", "FILL", "TRACK", "COPPER", "HOLE", "PAD",
+})
+
+# 电源/地网络符号或图框识别关键词
+NON_BOM_TAGS = frozenset({"特殊器件", "Drawing", "NetFlag", "NetPort"})
+
+
+def parse_v3_log_file(path: Path) -> dict[tuple[str, str], dict[tuple[str, str], tuple[int, Any, Any]]]:
+    """解析 V3 `.esch2` / `.epcb2` / `.epan2` 日志文件，按最终一致性归并每个内嵌文档的最新记录。
+
+    返回: {(docType, docUuid): {(recordType, serializedId): (ticket, rawId, body_or_None)}}
+    """
+    docs: dict[tuple[str, str], dict[tuple[str, str], tuple[int, Any, Any]]] = {}
+    deleted_docs: set[tuple[str, str]] = set()
+    cur_doc: Optional[tuple[str, str]] = None
+
+    with path.open("r", encoding="utf-8", errors="replace") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if "||" not in line:
+                continue
+            head_s, body_s = line.split("||", 1)
+            body_s = body_s.rstrip("|")
+            try:
+                head = json.loads(head_s)
+            except json.JSONDecodeError:
+                continue
+            rec_type = head.get("type")
+            ticket = int(head.get("ticket") or 0)
+            rec_id = head.get("id")
+
+            if body_s == "" or body_s == '""':
+                body = None
+            else:
+                try:
+                    body = json.loads(body_s)
+                except json.JSONDecodeError:
+                    body = body_s
+
+            if rec_type == "DOCHEAD" and isinstance(body, dict):
+                cur_doc = (str(body.get("docType") or ""), str(body.get("uuid") or ""))
+                docs.setdefault(cur_doc, {})
+                continue
+            if rec_type == "DELETE_DOC" and cur_doc is not None:
+                deleted_docs.add(cur_doc)
+                continue
+            if cur_doc is None:
+                continue
+
+            id_key = json.dumps(rec_id, sort_keys=True, ensure_ascii=False)
+            rec_key = (str(rec_type), id_key)
+            bucket = docs[cur_doc]
+            if rec_key not in bucket or ticket >= bucket[rec_key][0]:
+                bucket[rec_key] = (ticket, rec_id, body)
+
+    for dd in deleted_docs:
+        docs.pop(dd, None)
+    return docs
+
+
+def _parse_json_name(raw_val: Any) -> Optional[str]:
+    if not raw_val:
+        return None
+    if isinstance(raw_val, dict):
+        return raw_val.get("name") or raw_val.get("title")
+    if isinstance(raw_val, str):
+        s = raw_val.strip()
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                obj = json.loads(s)
+                if isinstance(obj, dict):
+                    return obj.get("name") or obj.get("title")
+            except json.JSONDecodeError:
+                pass
+        return s or None
+    return str(raw_val)
+
+
+def _transform_pin(
+    cx: float, cy: float, rot_deg: float, is_mirror: bool, px: float, py: float
+) -> tuple[float, float]:
+    """将 SYMBOL 局部引脚坐标变换到 SCH_PAGE 世界坐标（EasyEDA 逆时针角度制）。"""
+    lx = -px if is_mirror else px
+    ly = py
+    rad = math.radians(rot_deg)
+    cos_r = math.cos(rad)
+    sin_r = math.sin(rad)
+    wx = cx + lx * cos_r - ly * sin_r
+    wy = cy + lx * sin_r + ly * cos_r
+    return (round(wx, 2), round(wy, 2))
+
+
+def _coord_key(x: float, y: float) -> tuple[int, int]:
+    """按 0.5 栅格（5mil 容差内取整）量化原理图坐标，消除浮点误差。"""
+    return (int(round(x * 2)), int(round(y * 2)))
+
+
+class _UnionFind:
+    def __init__(self) -> None:
+        self.parent: dict[Any, Any] = {}
+
+    def find(self, x: Any) -> Any:
+        if x not in self.parent:
+            self.parent[x] = x
+            return x
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, a: Any, b: Any) -> None:
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.parent[ra] = rb
+
+
+def _extract_schematic_page(
+    esch_path: Path,
+    schematic_name: str,
+    page_name: str,
+) -> tuple[dict[str, ComponentInstance], dict[str, list[str]]]:
+    """解析单个 `.esch2` 图页，返回真实器件实例（按 Refdes）与页面级网络表。"""
+    docs = parse_v3_log_file(esch_path)
+
+    # 1. 索引内嵌 DEVICE、FOOTPRINT、SYMBOL 定义（仅用于继承元数据与引脚几何，绝不计作板上实例）
+    device_meta: dict[str, dict[str, Any]] = {}
+    symbol_pins: dict[str, list[dict[str, Any]]] = {}
+    footprint_titles: dict[str, str] = {}
+
+    for (doc_type, doc_uuid), recs in docs.items():
+        if doc_type == "DEVICE":
+            for (rt, _), (_, _, body) in recs.items():
+                if rt == "META" and isinstance(body, dict):
+                    device_meta[doc_uuid] = body
+        elif doc_type == "FOOTPRINT":
+            for (rt, _), (_, _, body) in recs.items():
+                if rt == "META" and isinstance(body, dict):
+                    title = body.get("title") or body.get("name")
+                    if title:
+                        footprint_titles[doc_uuid] = str(title)
+        elif doc_type == "SYMBOL":
+            pin_attrs: dict[str, dict[str, Any]] = {}
+            raw_pins: list[tuple[str, dict[str, Any]]] = []
+            for (rt, _), (_, rid, body) in recs.items():
+                if body is None:
+                    continue
+                if rt == "ATTR" and isinstance(body, dict):
+                    pid = body.get("parentId")
+                    if pid is not None:
+                        pin_attrs.setdefault(str(pid), {})[str(body.get("key") or "")] = body.get("value")
+                elif rt == "PIN" and isinstance(body, dict):
+                    raw_pins.append((str(rid), body))
+            parsed_pins = []
+            for pid, pbody in raw_pins:
+                am = pin_attrs.get(pid, {})
+                parsed_pins.append({
+                    "id": pid,
+                    "x": float(pbody.get("x") or 0),
+                    "y": float(pbody.get("y") or 0),
+                    "number": str(am.get("Pin Number") or am.get("number") or pid),
+                    "name": str(am.get("Pin Name") or am.get("name") or ""),
+                    "partId": str(pbody.get("partId") or ""),
+                })
+            symbol_pins[doc_uuid] = parsed_pins
+
+    components: dict[str, ComponentInstance] = {}
+    nets: dict[str, list[str]] = {}
+
+    # 2. 仅扫描 SCH_PAGE 文档内的板上实例与连线
+    for (doc_type, _), recs in docs.items():
+        if doc_type != "SCH_PAGE":
+            continue
+
+        attrs_by_parent: dict[str, dict[str, Any]] = {}
+        raw_comps: dict[str, dict[str, Any]] = {}
+        raw_lines: list[dict[str, Any]] = []
+
+        for (rt, _), (_, rid, body) in recs.items():
+            if body is None:
+                continue
+            if rt == "ATTR" and isinstance(body, dict):
+                pid = body.get("parentId")
+                if pid is not None:
+                    attrs_by_parent.setdefault(str(pid), {})[str(body.get("key") or "")] = body.get("value")
+            elif rt == "COMPONENT" and isinstance(body, dict):
+                raw_comps[str(rid)] = body
+            elif rt == "LINE" and isinstance(body, dict):
+                raw_lines.append(body)
+
+        # 构建坐标连通图（Union-Find）：合并导线端点、同 WIRE 组及网络标签
+        uf = _UnionFind()
+        coord_net_names: dict[tuple[int, int], set[str]] = {}
+
+        for ln in raw_lines:
+            sx, sy = float(ln.get("startX") or 0), float(ln.get("startY") or 0)
+            ex, ey = float(ln.get("endX") or 0), float(ln.get("endY") or 0)
+            p1, p2 = _coord_key(sx, sy), _coord_key(ex, ey)
+            uf.union(p1, p2)
+            lg = ln.get("lineGroup")
+            if lg:
+                wire_attrs = attrs_by_parent.get(str(lg), {})
+                wnet = wire_attrs.get("NET") or wire_attrs.get("Net") or wire_attrs.get("Name")
+                if wnet:
+                    coord_net_names.setdefault(p1, set()).add(str(wnet))
+                    coord_net_names.setdefault(p2, set()).add(str(wnet))
+
+        # 收集网络符号（GND / Power NetFlag）对端点的网络命名
+        netflag_comp_ids: set[str] = set()
+        for cid, cbody in raw_comps.items():
+            inst_attrs = attrs_by_parent.get(cid, {})
+            dev_uuid = str(inst_attrs.get("Device") or "")
+            dmeta = device_meta.get(dev_uuid, {})
+            dtags = set(dmeta.get("tags") or [])
+            des = inst_attrs.get("Designator")
+
+            # 网络符号通常无 Designator 且含 Net/Name 属性或位于符号原点
+            net_val = inst_attrs.get("Net") or inst_attrs.get("NET") or inst_attrs.get("Name")
+            if not des and (net_val or "特殊器件" in dtags):
+                netflag_comp_ids.add(cid)
+                if net_val and "Drawing" not in str(dmeta.get("title") or ""):
+                    cx, cy = float(cbody.get("x") or 0), float(cbody.get("y") or 0)
+                    rot = float(cbody.get("rotation") or 0)
+                    mir = bool(cbody.get("isMirror") or False)
+                    sym_uuid = str(inst_attrs.get("Symbol") or dmeta.get("attributes", {}).get("Symbol") or "")
+                    coord_net_names.setdefault(_coord_key(cx, cy), set()).add(str(net_val))
+                    for sp in symbol_pins.get(sym_uuid, []):
+                        wx, wy = _transform_pin(cx, cy, rot, mir, sp["x"], sp["y"])
+                        coord_net_names.setdefault(_coord_key(wx, wy), set()).add(str(net_val))
+
+        # 把同连通分量上的网络名聚合到代表根
+        root_nets: dict[Any, set[str]] = {}
+        for ck, nset in coord_net_names.items():
+            root = uf.find(ck)
+            root_nets.setdefault(root, set()).update(nset)
+
+        # 解析每个真实器件实例
+        for cid, cbody in raw_comps.items():
+            if cid in netflag_comp_ids:
+                continue
+            inst_attrs = attrs_by_parent.get(cid, {})
+            dev_uuid = str(inst_attrs.get("Device") or "")
+            dmeta = device_meta.get(dev_uuid, {})
+            d_attrs = dmeta.get("attributes") if isinstance(dmeta.get("attributes"), dict) else {}
+            dtags = set(dmeta.get("tags") or [])
+
+            # 合并 DEVICE 属性 + 实例非空覆写
+            merged: dict[str, Any] = dict(d_attrs)
+            for k, v in inst_attrs.items():
+                if v is not None and v != "":
+                    merged[k] = v
+
+            des = str(merged.get("Designator") or "").strip()
+            if not des or des.endswith("?") and "Drawing" in str(dmeta.get("title") or ""):
+                continue
+            if "特殊器件" in dtags and str(merged.get("Add into BOM") or "").lower() == "no":
+                continue
+
+            dev_name = (
+                _parse_json_name(merged.get("DeviceName"))
+                or str(dmeta.get("title") or "")
+                or str(cbody.get("partId") or "").split(".")[0]
+            )
+            fp_uuid = str(merged.get("Footprint") or "")
+            fp_name = (
+                _parse_json_name(merged.get("FootprintName"))
+                or footprint_titles.get(fp_uuid)
+                or (str(merged.get("Supplier Footprint")) if merged.get("Supplier Footprint") else None)
+            )
+            lcsc = str(merged.get("Supplier Part") or "").strip() or None
+            mpn = str(merged.get("Manufacturer Part") or "").strip() or None
+            val = str(merged.get("Value") or "").strip() or None
+
+            cx, cy = float(cbody.get("x") or 0), float(cbody.get("y") or 0)
+            rot = float(cbody.get("rotation") or 0)
+            mir = bool(cbody.get("isMirror") or False)
+            sym_uuid = str(merged.get("Symbol") or "")
+            part_id = str(cbody.get("partId") or "")
+
+            pin_nets: dict[str, str] = {}
+            pin_names: dict[str, str] = {}
+            for sp in symbol_pins.get(sym_uuid, []):
+                if part_id and sp.get("partId") and sp["partId"] != part_id:
+                    continue
+                pnum = sp["number"]
+                pin_names[pnum] = sp["name"]
+                wx, wy = _transform_pin(cx, cy, rot, mir, sp["x"], sp["y"])
+                ck = _coord_key(wx, wy)
+                nset = root_nets.get(uf.find(ck))
+                if nset:
+                    # 优先选确定性排序后的网络名
+                    net_name = sorted(nset)[0]
+                    pin_nets[pnum] = net_name
+                    nets.setdefault(net_name, []).append(f"{des}.{pnum}")
+
+            components[des] = ComponentInstance(
+                primitive_id=cid,
+                refdes=des,
+                device_name=dev_name,
+                lcsc_part=lcsc,
+                manufacturer_part=mpn,
+                footprint=fp_name,
+                value=val,
+                schematic_name=schematic_name,
+                page_name=page_name,
+                x=cx,
+                y=cy,
+                rotation=rot,
+                properties={k: v for k, v in merged.items() if v is not None},
+                pin_nets=pin_nets,
+                pin_names=pin_names,
+            )
+
+    return components, nets
+
+
+def _extract_pcb_file(
+    epcb_path: Path,
+) -> tuple[dict[str, PcbComponentSnapshot], int, int, int, str]:
+    """解析单个 `.epcb2` 文件，提取所有器件的坐标、封装、权威 `pad→net` 映射及布线几何指纹。"""
+    docs = parse_v3_log_file(epcb_path)
+
+    device_meta: dict[str, dict[str, Any]] = {}
+    footprint_titles: dict[str, str] = {}
+    for (doc_type, doc_uuid), recs in docs.items():
+        if doc_type == "DEVICE":
+            for (rt, _), (_, _, body) in recs.items():
+                if rt == "META" and isinstance(body, dict):
+                    device_meta[doc_uuid] = body
+        elif doc_type == "FOOTPRINT":
+            for (rt, _), (_, _, body) in recs.items():
+                if rt == "META" and isinstance(body, dict):
+                    title = body.get("title") or body.get("name")
+                    if title:
+                        footprint_titles[doc_uuid] = str(title)
+
+    pcb_comps: dict[str, PcbComponentSnapshot] = {}
+    track_count = 0
+    via_count = 0
+    copper_count = 0
+    routing_canonical: list[tuple[str, str, str]] = []
+
+    for (doc_type, _), recs in docs.items():
+        if doc_type != "PCB":
+            continue
+
+        attrs_by_parent: dict[str, dict[str, Any]] = {}
+        raw_comps: dict[str, dict[str, Any]] = {}
+        pad_nets_by_comp: dict[str, dict[str, str]] = {}
+
+        for (rt, id_key), (_, rid, body) in recs.items():
+            if body is None:
+                continue
+            if rt == "ATTR" and isinstance(body, dict):
+                pid = body.get("parentId")
+                if pid is not None:
+                    attrs_by_parent.setdefault(str(pid), {})[str(body.get("key") or "")] = body.get("value")
+            elif rt == "COMPONENT" and isinstance(body, dict):
+                raw_comps[str(rid)] = body
+            elif rt == "PAD_NET" and isinstance(body, dict):
+                # id 格式: ["PAD_NET", comp_primitive_id, pad_number, pad_elem_id]（V3 中通常以 JSON 字符串存储）
+                rid_parsed = rid
+                if isinstance(rid, str) and rid.startswith("["):
+                    try:
+                        rid_parsed = json.loads(rid)
+                    except json.JSONDecodeError:
+                        rid_parsed = rid
+                if isinstance(rid_parsed, list) and len(rid_parsed) >= 3:
+                    comp_pid = str(rid_parsed[1])
+                    pad_num = str(rid_parsed[2])
+                    pnet = str(body.get("padNet") or "")
+                    if pnet:
+                        pad_nets_by_comp.setdefault(comp_pid, {})[pad_num] = pnet
+            elif rt in PCB_ROUTING_TYPES and isinstance(body, dict):
+                if rt in ("LINE", "ARC", "TRACK"):
+                    track_count += 1
+                elif rt == "VIA":
+                    via_count += 1
+                elif rt in ("POUR", "POURED", "POLY", "COPPER", "REGION", "FILL"):
+                    copper_count += 1
+                # 排除与渲染视图无关的临时字段，只哈希真实几何数据
+                routing_canonical.append((rt, id_key, json.dumps(body, sort_keys=True, ensure_ascii=False)))
+
+        for cid, cbody in raw_comps.items():
+            inst_attrs = attrs_by_parent.get(cid, {})
+            inline_attrs = cbody.get("attrs") if isinstance(cbody.get("attrs"), dict) else {}
+            merged = dict(inline_attrs)
+            merged.update({k: v for k, v in inst_attrs.items() if v is not None})
+
+            des = str(merged.get("Designator") or "").strip()
+            if not des:
+                continue
+            dev_uuid = str(merged.get("Device") or "")
+            dmeta = device_meta.get(dev_uuid, {})
+            d_attrs = dmeta.get("attributes") if isinstance(dmeta.get("attributes"), dict) else {}
+
+            fp_uuid = str(merged.get("Footprint") or d_attrs.get("Footprint") or "")
+            fp_name = (
+                _parse_json_name(merged.get("FootprintName"))
+                or footprint_titles.get(fp_uuid)
+                or _parse_json_name(d_attrs.get("FootprintName"))
+            )
+            dev_name = (
+                _parse_json_name(merged.get("DeviceName"))
+                or str(dmeta.get("title") or "")
+                or None
+            )
+            lcsc = str(merged.get("Supplier Part") or d_attrs.get("Supplier Part") or "").strip() or None
+
+            pcb_comps[des] = PcbComponentSnapshot(
+                primitive_id=cid,
+                refdes=des,
+                footprint=fp_name,
+                device_name=dev_name,
+                lcsc_part=lcsc,
+                x=round(float(cbody.get("x") or 0), 4),
+                y=round(float(cbody.get("y") or 0), 4),
+                rotation=round(float(cbody.get("angle") or 0), 4),
+                layer=str(cbody.get("layerId") or ""),
+                pad_nets=dict(sorted(pad_nets_by_comp.get(cid, {}).items())),
+            )
+
+    routing_canonical.sort()
+    h = hashlib.sha256()
+    for item in routing_canonical:
+        h.update("|".join(item).encode("utf-8"))
+        h.update(b"\n")
+    digest = h.hexdigest()
+
+    return pcb_comps, track_count, via_count, copper_count, digest
+
+
+def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = None) -> BoardSnapshot:
+    """加载整个 `.eprj3` 目录中选定 Board 的原理图、PCB、BOM 与焊盘网络快照。"""
+    pdir = Path(project_dir)
+    if not pdir.is_dir():
+        raise FileNotFoundError(f"工程目录不存在: {pdir}")
+
+    eprj3_files = list(pdir.glob("*.eprj3"))
+    if not eprj3_files:
+        raise FileNotFoundError(f"目录下未找到 .eprj3 索引文件: {pdir}")
+
+    index_data = json.loads(eprj3_files[0].read_text(encoding="utf-8"))
+    project_name = str(index_data.get("name") or pdir.name)
+    profile = index_data.get("profile") if isinstance(index_data.get("profile"), dict) else {}
+
+    boards_map = profile.get("boards") or {}
+    selected_board_uuid: Optional[str] = None
+    selected_board_title = board_name or "Board1"
+
+    for buuid, binfo in boards_map.items():
+        if not isinstance(binfo, dict):
+            continue
+        btitle = str(binfo.get("title") or binfo.get("name") or buuid)
+        if board_name is None or btitle == board_name:
+            selected_board_uuid = str(buuid)
+            selected_board_title = btitle
+            break
+
+    # 筛选属于该 Board 的原理图与 PCB 名称（兼容索引缺失时按目录兜底）
+    target_sch_names: set[str] = set()
+    for _, sinfo in (profile.get("schematics") or {}).items():
+        if isinstance(sinfo, dict):
+            if selected_board_uuid is None or sinfo.get("board") == selected_board_uuid:
+                if sinfo.get("name"):
+                    target_sch_names.add(str(sinfo["name"]))
+
+    target_pcb_names: set[str] = set()
+    for _, pinfo in (profile.get("pcbs") or {}).items():
+        if isinstance(pinfo, dict):
+            if selected_board_uuid is None or pinfo.get("board") == selected_board_uuid:
+                t = pinfo.get("title") or pinfo.get("name")
+                if t:
+                    target_pcb_names.add(str(t).lower())
+
+    all_components: dict[str, ComponentInstance] = {}
+    all_nets: dict[str, list[str]] = {}
+    sch_files_rel: list[str] = []
+
+    sch_root = pdir / "sch"
+    if sch_root.is_dir():
+        for esch in sorted(sch_root.rglob("*.esch2")):
+            sch_folder = esch.parent.name
+            if target_sch_names and sch_folder not in target_sch_names:
+                continue
+            sch_files_rel.append(str(esch.relative_to(pdir)))
+            comps, page_nets = _extract_schematic_page(esch, sch_folder, esch.stem)
+            all_components.update(comps)
+            for net_name, endpoints in page_nets.items():
+                all_nets.setdefault(net_name, []).extend(endpoints)
+
+    all_pcb_comps: dict[str, PcbComponentSnapshot] = {}
+    pcb_files_rel: list[str] = []
+    total_tracks = total_vias = total_copper = 0
+    pcb_digests: list[str] = []
+
+    pcb_root = pdir / "pcb"
+    if pcb_root.is_dir():
+        for epcb in sorted(pcb_root.glob("*.epcb2")):
+            if target_pcb_names and epcb.stem.lower() not in target_pcb_names:
+                continue
+            pcb_files_rel.append(str(epcb.relative_to(pdir)))
+            pcomps, tc, vc, cc, dg = _extract_pcb_file(epcb)
+            all_pcb_comps.update(pcomps)
+            total_tracks += tc
+            total_vias += vc
+            total_copper += cc
+            pcb_digests.append(f"{epcb.name}:{dg}")
+
+    # 若原理图某器件 pin_nets 缺失而 PCB PAD_NET 有权威网络，回填补齐
+    for refdes, comp in all_components.items():
+        pcomp = all_pcb_comps.get(refdes)
+        if pcomp and pcomp.pad_nets:
+            for pad_num, net_name in pcomp.pad_nets.items():
+                if pad_num not in comp.pin_nets:
+                    comp.pin_nets[pad_num] = net_name
+                    all_nets.setdefault(net_name, []).append(f"{refdes}.{pad_num}")
+
+    # 去重并排序网络端点
+    all_nets = {k: sorted(set(v)) for k, v in sorted(all_nets.items())}
+
+    # 构建 BOM 分组（按 料号|立创编号|封装 分组，便于验证同板双位号拆分 BOM）
+    bom_groups: dict[str, list[str]] = {}
+    for refdes, comp in sorted(all_components.items()):
+        part_key = comp.manufacturer_part or comp.device_name
+        if comp.lcsc_part:
+            part_key = f"{part_key} ({comp.lcsc_part})"
+        bom_groups.setdefault(part_key, []).append(refdes)
+
+    combined_digest = hashlib.sha256("\n".join(pcb_digests).encode("utf-8")).hexdigest() if pcb_digests else ""
+
+    return BoardSnapshot(
+        project_dir=str(pdir),
+        project_name=project_name,
+        board_name=selected_board_title,
+        schematic_files=sch_files_rel,
+        pcb_files=pcb_files_rel,
+        components=all_components,
+        pcb_components=all_pcb_comps,
+        bom_groups=bom_groups,
+        nets=all_nets,
+        pcb_track_count=total_tracks,
+        pcb_via_count=total_vias,
+        pcb_copper_count=total_copper,
+        pcb_routing_digest=combined_digest,
+    )
+
+
+def locate_refdes_context(snapshot: BoardSnapshot, refdes: str) -> RefdesContext:
+    """定位指定位号及其上游供电、输出、EN 使能网络与关联输出电容等外围器件。"""
+    if refdes not in snapshot.components:
+        raise KeyError(f"工程 {snapshot.project_name} ({snapshot.board_name}) 中未找到位号: {refdes}")
+
+    comp = snapshot.components[refdes]
+    pcomp = snapshot.pcb_components.get(refdes)
+
+    # 优先用 PCB 权威 pad_nets 与原理图 pin_nets 合并
+    pin_nets = dict(comp.pin_nets)
+    if pcomp:
+        pin_nets.update(pcomp.pad_nets)
+
+    supply_net = output_net = en_net = gnd_net = None
+    for pnum, net_name in pin_nets.items():
+        pname = (comp.pin_names.get(pnum) or "").upper()
+        n_up = net_name.upper()
+        if any(k in pname for k in ("VIN", "IN", "VCC", "VDD")) and "OUT" not in pname:
+            supply_net = supply_net or net_name
+        elif any(k in pname for k in ("VOUT", "OUT")):
+            output_net = output_net or net_name
+        elif any(k in pname for k in ("EN", "CE", "SHDN")):
+            en_net = en_net or net_name
+        elif "GND" in pname or n_up in ("GND", "AGND", "PGND", "DGND"):
+            gnd_net = gnd_net or net_name
+
+    # 若符号引脚名未标清，按引脚编号常见约定回退（针对 5 脚 LDO DBV）
+    if not supply_net and "1" in pin_nets and pin_nets["1"].upper() != "GND":
+        supply_net = pin_nets["1"]
+    if not gnd_net and "2" in pin_nets and "GND" in pin_nets["2"].upper():
+        gnd_net = pin_nets["2"]
+    if not en_net and "3" in pin_nets:
+        en_net = pin_nets["3"]
+    if not output_net and "5" in pin_nets:
+        output_net = pin_nets["5"]
+
+    # 查找挂载在输出/输入网络上的关联电容与其他邻居器件
+    associated_caps: list[dict[str, Any]] = []
+    associated_neighbors: list[dict[str, Any]] = []
+    watched_nets = {n for n in (supply_net, output_net, en_net) if n}
+
+    for other_ref, other_comp in sorted(snapshot.components.items()):
+        if other_ref == refdes:
+            continue
+        other_nets = set(other_comp.pin_nets.values())
+        if other_ref in snapshot.pcb_components:
+            other_nets.update(snapshot.pcb_components[other_ref].pad_nets.values())
+        shared = sorted(watched_nets & other_nets)
+        if not shared:
+            continue
+        entry = {
+            "refdes": other_ref,
+            "device_name": other_comp.device_name,
+            "lcsc_part": other_comp.lcsc_part,
+            "value": other_comp.value,
+            "footprint": other_comp.footprint,
+            "shared_nets": shared,
+        }
+        if other_ref.upper().startswith("C"):
+            associated_caps.append(entry)
+        else:
+            associated_neighbors.append(entry)
+
+    return RefdesContext(
+        refdes=refdes,
+        schematic_component=comp,
+        pcb_component=pcomp,
+        pin_nets=pin_nets,
+        supply_net=supply_net,
+        output_net=output_net,
+        en_net=en_net,
+        gnd_net=gnd_net,
+        associated_caps=associated_caps,
+        associated_neighbors=associated_neighbors,
+    )
+
+
+def diff_board_snapshots(
+    before: BoardSnapshot,
+    after: BoardSnapshot,
+    replaced_refdes: list[str],
+    preserved_refdes: list[str],
+) -> dict[str, Any]:
+    """执行改前/改后三向等价审计：BOM 变更与拆分、全部 pad→net、非目标布局布线零旁改。"""
+    replaced_set = set(replaced_refdes)
+    preserved_set = set(preserved_refdes)
+
+    bom_checks: list[dict[str, Any]] = []
+    bom_ok = True
+    for r in replaced_refdes:
+        b_c = before.components.get(r)
+        a_c = after.components.get(r)
+        changed = bool(
+            b_c and a_c and (
+                b_c.device_name != a_c.device_name
+                or b_c.lcsc_part != a_c.lcsc_part
+                or b_c.manufacturer_part != a_c.manufacturer_part
+            )
+        )
+        bom_checks.append({
+            "refdes": r,
+            "expected": "REPLACED",
+            "before": f"{b_c.device_name} ({b_c.lcsc_part})" if b_c else None,
+            "after": f"{a_c.device_name} ({a_c.lcsc_part})" if a_c else None,
+            "ok": changed,
+        })
+        if not changed:
+            bom_ok = False
+
+    for r in preserved_refdes:
+        b_c = before.components.get(r)
+        a_c = after.components.get(r)
+        same = bool(
+            b_c and a_c
+            and b_c.device_name == a_c.device_name
+            and b_c.lcsc_part == a_c.lcsc_part
+            and b_c.manufacturer_part == a_c.manufacturer_part
+        )
+        bom_checks.append({
+            "refdes": r,
+            "expected": "PRESERVED",
+            "before": f"{b_c.device_name} ({b_c.lcsc_part})" if b_c else None,
+            "after": f"{a_c.device_name} ({a_c.lcsc_part})" if a_c else None,
+            "ok": same,
+        })
+        if not same:
+            bom_ok = False
+
+    # 2. 焊盘→网络等价审计（覆盖全部 PCB 器件，特别是目标位号与同板保留位号）
+    pad_net_mismatches: list[dict[str, Any]] = []
+    all_pcb_refs = sorted(set(before.pcb_components.keys()) | set(after.pcb_components.keys()))
+    for r in all_pcb_refs:
+        bp = before.pcb_components.get(r)
+        ap = after.pcb_components.get(r)
+        if bp is None or ap is None:
+            pad_net_mismatches.append({"refdes": r, "reason": "PCB 位号缺失或意外新增"})
+            continue
+        if bp.pad_nets != ap.pad_nets:
+            pad_net_mismatches.append({
+                "refdes": r,
+                "before_pad_nets": bp.pad_nets,
+                "after_pad_nets": ap.pad_nets,
+            })
+    pad_net_ok = len(pad_net_mismatches) == 0
+
+    # 3. 非目标器件布局与布线零旁改审计
+    collateral_drifts: list[dict[str, Any]] = []
+    # 检查非目标原理图器件与 PCB 器件的坐标、角度、层、封装、料号
+    for r in sorted(set(before.components.keys()) | set(after.components.keys())):
+        if r in replaced_set:
+            continue
+        bc = before.components.get(r)
+        ac = after.components.get(r)
+        if bc is None or ac is None:
+            collateral_drifts.append({"scope": "SCH", "refdes": r, "reason": "非目标位号意外增删"})
+        elif (bc.device_name, bc.lcsc_part, bc.footprint) != (ac.device_name, ac.lcsc_part, ac.footprint):
+            collateral_drifts.append({
+                "scope": "SCH",
+                "refdes": r,
+                "before": (bc.device_name, bc.lcsc_part, bc.footprint),
+                "after": (ac.device_name, ac.lcsc_part, ac.footprint),
+            })
+
+    for r in all_pcb_refs:
+        if r in replaced_set:
+            continue
+        bp = before.pcb_components.get(r)
+        ap = after.pcb_components.get(r)
+        if bp and ap:
+            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name) != (
+                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name
+            ):
+                collateral_drifts.append({
+                    "scope": "PCB_COMPONENT",
+                    "refdes": r,
+                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name),
+                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name),
+                })
+
+    # 目标位号在 PCB 上的坐标与层也不应漂移（同封装原地替换）
+    for r in replaced_set:
+        bp = before.pcb_components.get(r)
+        ap = after.pcb_components.get(r)
+        if bp and ap and (bp.x, bp.y, bp.rotation, bp.layer) != (ap.x, ap.y, ap.rotation, ap.layer):
+            collateral_drifts.append({
+                "scope": "PCB_TARGET_PLACEMENT",
+                "refdes": r,
+                "before": (bp.x, bp.y, bp.rotation, bp.layer),
+                "after": (ap.x, ap.y, ap.rotation, ap.layer),
+            })
+
+    if before.pcb_routing_digest != after.pcb_routing_digest:
+        collateral_drifts.append({
+            "scope": "PCB_ROUTING",
+            "reason": "PCB 走线/过孔/铺铜几何指纹发生变化",
+            "before_digest": before.pcb_routing_digest,
+            "after_digest": after.pcb_routing_digest,
+            "before_counts": (before.pcb_track_count, before.pcb_via_count, before.pcb_copper_count),
+            "after_counts": (after.pcb_track_count, after.pcb_via_count, after.pcb_copper_count),
+        })
+
+    zero_collateral = len(collateral_drifts) == 0
+
+    return {
+        "bom_ok": bom_ok,
+        "bom_checks": bom_checks,
+        "before_bom_groups": before.bom_groups,
+        "after_bom_groups": after.bom_groups,
+        "pad_net_ok": pad_net_ok,
+        "pad_net_mismatches": pad_net_mismatches,
+        "zero_collateral_drift": zero_collateral,
+        "collateral_drifts": collateral_drifts,
+    }

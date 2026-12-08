@@ -1,0 +1,201 @@
+"""SpecGuard-EDA 核心数据契约（跨工程解析、跨手册签核、CLI 事务 ECO 与多模型 Agent 共享）。"""
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Optional
+
+from pydantic import BaseModel, Field
+
+
+class SignOffStatus(str, Enum):
+    """三态签核结论：满足已核约束 / 明确不兼容 / 缺证据或仅典型值转人工复核。"""
+
+    PASS = "PASS"
+    REJECT = "REJECT"
+    MANUAL_REVIEW = "MANUAL_REVIEW"
+
+
+class SpecValueType(str, Enum):
+    """原厂手册数值性质，严禁将典型值或绝对最大值混作推荐保证边界。"""
+
+    GUARANTEED_MIN = "GUARANTEED_MIN"
+    GUARANTEED_MAX = "GUARANTEED_MAX"
+    TYPICAL = "TYPICAL"
+    NOMINAL = "NOMINAL"
+    RANGE = "RANGE"
+
+
+class EvidenceRef(BaseModel):
+    """可溯源至原厂 Datasheet 具体版本、章节与页码的条款引用。"""
+
+    part_number: str
+    datasheet_file: str
+    doc_revision: Optional[str] = None
+    section: str
+    page: int
+    table_or_clause: Optional[str] = None
+    quote: str = ""
+
+
+class SpecParameter(BaseModel):
+    """单条带单位、数值性质与适用条件的电气规格参数。"""
+
+    name: str
+    value: Optional[float] = None
+    min_value: Optional[float] = None
+    max_value: Optional[float] = None
+    unit: str
+    value_type: SpecValueType
+    condition: Optional[str] = None
+    evidence: EvidenceRef
+
+
+class DeviceSpecSheet(BaseModel):
+    """单个完整料号的结构化手册约束集合。"""
+
+    part_number: str
+    manufacturer: Optional[str] = None
+    package: Optional[str] = None
+    category: str = "LDO_FIXED"
+    pinout: dict[str, str] = Field(default_factory=dict)
+    params: dict[str, SpecParameter] = Field(default_factory=dict)
+    missing_fields: list[str] = Field(default_factory=list)
+    datasheet_file: Optional[str] = None
+    doc_revision: Optional[str] = None
+
+
+class OperatingCondition(BaseModel):
+    """目标位号在具体板卡上的真实运行工况（须标明来源，缺失项不得静默假设）。"""
+
+    refdes: str
+    vin_min_v: Optional[float] = None
+    vin_max_v: Optional[float] = None
+    vout_expected_v: Optional[float] = None
+    iout_max_ma: Optional[float] = None
+    en_high_min_v: Optional[float] = None
+    en_low_max_v: Optional[float] = None
+    cout_nominal_uf: Optional[float] = None
+    cout_effective_uf: Optional[float] = None
+    cout_esr_mohm: Optional[float] = None
+    ambient_temp_max_c: Optional[float] = None
+    source_note: str = "user_declared"
+
+
+class CheckItemResult(BaseModel):
+    """单条电气/封装适配核验项的定量判定结果。"""
+
+    check_id: str
+    title: str
+    status: SignOffStatus
+    margin: Optional[float] = None
+    unit: Optional[str] = None
+    formula: str = ""
+    reason: str
+    evidence: list[EvidenceRef] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+
+
+class RefdesSignOffResult(BaseModel):
+    """单个位号的完整替代料签核结论。"""
+
+    refdes: str
+    original_part: str
+    candidate_part: str
+    status: SignOffStatus
+    summary: str
+    checks: list[CheckItemResult] = Field(default_factory=list)
+    supply_net: Optional[str] = None
+    output_net: Optional[str] = None
+    en_net: Optional[str] = None
+    gnd_net: Optional[str] = None
+    associated_caps: list[str] = Field(default_factory=list)
+    condition: OperatingCondition
+
+
+class ComponentInstance(BaseModel):
+    """原理图板上真实放置的器件实例（已与库定义文档严格隔离）。"""
+
+    primitive_id: str
+    refdes: str
+    device_name: str
+    lcsc_part: Optional[str] = None
+    manufacturer_part: Optional[str] = None
+    footprint: Optional[str] = None
+    value: Optional[str] = None
+    schematic_name: Optional[str] = None
+    page_name: Optional[str] = None
+    x: Optional[float] = None
+    y: Optional[float] = None
+    rotation: Optional[float] = None
+    properties: dict[str, Any] = Field(default_factory=dict)
+    pin_nets: dict[str, str] = Field(default_factory=dict)
+    pin_names: dict[str, str] = Field(default_factory=dict)
+
+
+class PcbComponentSnapshot(BaseModel):
+    """PCB 上单个器件位号的封装、坐标、朝向及全部焊盘→网络映射快照。"""
+
+    primitive_id: str
+    refdes: str
+    footprint: Optional[str] = None
+    device_name: Optional[str] = None
+    lcsc_part: Optional[str] = None
+    x: Optional[float] = None
+    y: Optional[float] = None
+    rotation: Optional[float] = None
+    layer: Optional[str] = None
+    pad_nets: dict[str, str] = Field(default_factory=dict)
+
+
+class BoardSnapshot(BaseModel):
+    """选定 Board 的全工程结构化快照（用于位号定位与改前/改后防旁改 Diff）。"""
+
+    project_dir: str
+    project_name: str
+    board_name: str
+    schematic_files: list[str] = Field(default_factory=list)
+    pcb_files: list[str] = Field(default_factory=list)
+    components: dict[str, ComponentInstance] = Field(default_factory=dict)
+    pcb_components: dict[str, PcbComponentSnapshot] = Field(default_factory=dict)
+    bom_groups: dict[str, list[str]] = Field(default_factory=dict)
+    nets: dict[str, list[str]] = Field(default_factory=dict)
+    pcb_track_count: int = 0
+    pcb_via_count: int = 0
+    pcb_copper_count: int = 0
+    pcb_routing_digest: str = ""
+
+
+class RefdesContext(BaseModel):
+    """定位到的目标位号及其在原理图/PCB/BOM 中的关联上下文。"""
+
+    refdes: str
+    schematic_component: ComponentInstance
+    pcb_component: Optional[PcbComponentSnapshot] = None
+    pin_nets: dict[str, str] = Field(default_factory=dict)
+    supply_net: Optional[str] = None
+    output_net: Optional[str] = None
+    en_net: Optional[str] = None
+    gnd_net: Optional[str] = None
+    associated_caps: list[dict[str, Any]] = Field(default_factory=list)
+    associated_neighbors: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class EcoAuditReport(BaseModel):
+    """整目录事务副本 ECO 执行与保存重开四项硬断言审计报告。"""
+
+    success: bool
+    rolled_back: bool
+    original_project_dir: str
+    sandbox_project_dir: Optional[str] = None
+    target_refdes_replaced: list[str] = Field(default_factory=list)
+    target_refdes_preserved: list[str] = Field(default_factory=list)
+    precheck_clean: bool = False
+    bom_verified: bool = False
+    pad_net_verified: bool = False
+    zero_collateral_drift: bool = False
+    drc_no_regression: bool = False
+    format_validate_ok: bool = False
+    diffs: dict[str, Any] = Field(default_factory=dict)
+    errors: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    signoff_results: list[RefdesSignOffResult] = Field(default_factory=list)

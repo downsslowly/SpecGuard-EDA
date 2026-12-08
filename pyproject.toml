@@ -1,0 +1,32 @@
+[project]
+name = "specguard-eda"
+version = "0.1.0"
+description = "SpecGuard-EDA：面向嘉立创EDA专业版 .eprj3 工程的板级替代料适配审查与事务级 ECO 复验 Agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "openai>=1.50.0",
+    "pydantic>=2.8.0",
+    "httpx>=0.27.0",
+    "rich>=13.7.0",
+    "pymupdf>=1.24.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+specguard = "specguard_eda.cli:main"
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
