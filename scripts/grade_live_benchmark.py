@@ -1,4 +1,4 @@
-"""SpecGuard-EDA 跨厂商多模型同版同例实测确定性打分与矩阵生成脚本（G5）。
+"""SpecGuard-EDA 跨厂商多模型同例实测确定性打分与矩阵生成脚本（G5）。
 
 扫描 `reports/benchmark_live/raw/*.json`，将各厂商模型在真实 PDF 上运行的原始日志
 与 `build_standard_benchmark_cases()` 真值逐题核对（结论一致 + 必选工具链 + 原厂手册版本引证），
@@ -12,6 +12,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import re
+import shutil
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -24,8 +27,8 @@ if str(DEFAULT_REPO_ROOT / "src") not in sys.path:
 from specguard_eda.benchmark_models import build_standard_benchmark_cases  # noqa: E402
 
 EXPECTED_REVISIONS = {
-    "ldo": ("SBVS338H", "SBVS320D"),
-    "mosfet": ("REV 3.1", "S12-2336-REV. D"),
+    "ldo": {"TPS7A2033PDBVR": "SBVS338H", "TLV75533PDBVR": "SBVS320D"},
+    "mosfet": {"AO3400A": "Rev 3.1", "SI2302CDS-T1-GE3": "S12-2336-Rev. D"},
 }
 
 
@@ -41,10 +44,15 @@ def _normalize_tools(raw_tools: Any) -> set[str]:
     return out
 
 
-def _revisions_match(case_id: str, raw_revs: Any) -> bool:
-    blob = json.dumps(raw_revs, ensure_ascii=False).upper() if raw_revs is not None else ""
-    req = EXPECTED_REVISIONS["mosfet"] if "mosfet" in case_id else EXPECTED_REVISIONS["ldo"]
-    return all(tok in blob for tok in req)
+def revisions_match(case_id: str, raw_revs: Any) -> bool:
+    if not isinstance(raw_revs, dict):
+        return False
+    revisions = {
+        str(part).upper(): value.get("doc_revision") if isinstance(value, dict) else value
+        for part, value in raw_revs.items()
+    }
+    expected = EXPECTED_REVISIONS["mosfet" if "mosfet" in case_id else "ldo"]
+    return all(revisions.get(part) == revision for part, revision in expected.items())
 
 
 def _tools_match(required_tools: list[str], called: set[str]) -> tuple[bool, list[str]]:
@@ -66,7 +74,7 @@ def _tools_match(required_tools: list[str], called: set[str]) -> tuple[bool, lis
     return len(missing) == 0, missing
 
 
-def grade_live_benchmark(
+def score_live_benchmark(
     repo_root: str | Path = DEFAULT_REPO_ROOT,
     bench_dir: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -127,7 +135,7 @@ def grade_live_benchmark(
             verdict_ok = actual_verdicts == c.expected_verdicts
             called = _normalize_tools(sub.get("tools_used"))
             tools_ok, missing_tools = _tools_match(c.required_tools, called)
-            rev_ok = _revisions_match(c.case_id, sub.get("datasheet_revisions"))
+            rev_ok = revisions_match(c.case_id, sub.get("datasheet_revisions"))
             case_passed = verdict_ok and tools_ok and rev_ok
 
             if case_passed:
@@ -182,22 +190,54 @@ def grade_live_benchmark(
         )
     )
 
+    groups: dict[str, list[str]] = {}
+    for row in vendor_rows:
+        vendor = "智谱" if row["vendor"] == "Zhipu" else row["vendor"]
+        groups.setdefault(row["repo_commit"], []).append(f"{vendor} {row['model']}")
+    commits = sorted(groups, key=lambda sha: (-len(groups[sha]), sha))
+    disclosure = "，".join(
+        f"{len(groups[sha])} 款记录于 {sha}" if len(groups[sha]) > 1
+        else f"{groups[sha][0]} 记录于 {sha}"
+        for sha in commits
+    )
+    diff_verified = False
+    if len(commits) > 1:
+        portable = Path(r"D:\workbuddy\versions\5.12.3\resources\vendor\PortableGit\cmd\git.exe")
+        git = shutil.which("git") or (str(portable) if portable.is_file() else None)
+        if git and all(re.fullmatch(r"[0-9a-f]{7,40}", sha) for sha in commits):
+            diff_verified = all(
+                subprocess.run(
+                    [git, "-C", str(repo), "diff", "--quiet", commits[0], sha, "--",
+                     "src/", "skills/", "datasheets/", "cases/"], capture_output=True, timeout=15,
+                ).returncode == 0 for sha in commits[1:]
+            )
+        disclosure += "（各提交的 src/、skills/、datasheets/、cases/ 零差异）" if diff_verified else "（尚未确认各提交的代码和数据一致）"
+
     summary = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "suite_version": "specguard-eda-v0.1.0-6cases",
-        "repo_commit": vendor_rows[0]["repo_commit"] if vendor_rows else "unknown",
+        "repo_commit": ", ".join(commits) or "unknown",
+        "repo_commit_counts": {sha: len(groups[sha]) for sha in commits},
+        "repo_commit_disclosure": disclosure,
+        "repo_commit_source_diff_verified": diff_verified,
         "vendor_count": len({r["vendor"] for r in vendor_rows}),
         "model_count": len(vendor_rows),
         "cases": [{"case_id": c.case_id, "title": c.title, "expected_verdicts": c.expected_verdicts} for c in cases],
         "vendor_summaries": vendor_rows,
         "results": detailed_results,
         "methodology_notes": [
-            "全部受测模型均在同一仓库版本（Commit bbaa115）与同一套 6 道标准用例（含 85°C 结温热失控陷阱与跨品类双路功率 MOSFET）上执行真实 SpecGuard-EDA 工具取证与签核。",
+            f"{disclosure}。全部受测模型均在同一套 6 道标准用例（含 85°C 结温热失控陷阱与跨品类双路功率 MOSFET）上执行真实 SpecGuard-EDA 工具取证与签核。",
             "每题必须同时满足三项确定性核验才计 PASS：① 逐位号三态结论与真值完全一致；② 真实调用了必选 PDF 取证与确定性签核工具；③ 输出了真实原厂 PDF 文档版本号（SBVS338H / SBVS320D / Rev 3.1 / S12-2336-Rev. D）。",
             "诚实披露：首波批次题包的 title 字段曾保留方向性短语（随后已脱敏为纯中性标题），但所有模型均经原始日志核验真实执行了 PDF 抽取与确定性签核引擎并产出精确小数位裕量（如 -61.684°C、+0.6279W）。",
         ],
     }
 
+    return summary
+
+
+def grade_live_benchmark(repo_root=DEFAULT_REPO_ROOT, bench_dir=None):
+    summary = score_live_benchmark(repo_root, bench_dir)
+    bdir = Path(bench_dir) if bench_dir else Path(repo_root) / "reports/benchmark_live"
     bdir.mkdir(parents=True, exist_ok=True)
     (bdir / "benchmark_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -209,7 +249,7 @@ def grade_live_benchmark(
 
 def render_live_markdown(summary: dict[str, Any]) -> str:
     lines = [
-        "# SpecGuard-EDA 跨厂商多模型同版同例实测横评报告（G5）",
+        "# SpecGuard-EDA 跨厂商多模型同例实测横评报告（G5）",
         "",
         f"> `#嘉立创EDA AI生态热身赛` ｜ 生成时间：`{summary['generated_at']}` ｜ 评测版本：Commit `{summary['repo_commit']}` ｜ 覆盖 **{summary['vendor_count']} 家全球厂商 · {summary['model_count']} 款真实模型**",
         "",
@@ -280,7 +320,7 @@ def render_live_html(summary: dict[str, Any]) -> str:
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>SpecGuard-EDA 多厂商模型同版同例横评报告</title>
+<title>SpecGuard-EDA 多厂商模型同例横评报告</title>
 <style>
 body{{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f4f7f5;color:#142824;margin:0;padding:32px;line-height:1.6}}
 .wrap{{max-width:1160px;margin:0 auto;background:#fff;border:1px solid #d5e2db;border-radius:12px;padding:28px 32px}}
@@ -299,8 +339,8 @@ footer{{margin-top:24px;padding-top:12px;border-top:1px solid #e1ebe5;font-size:
 </head>
 <body>
 <div class="wrap">
-<h1>SpecGuard-EDA 跨厂商多模型同版同例实测横评报告（G5）</h1>
-<div class="meta">生成时间：{html.escape(summary['generated_at'])} ｜ 仓库版本：<code>{html.escape(summary['repo_commit'])}</code> ｜ 覆盖 <strong>{summary['vendor_count']} 家全球厂商 · {summary['model_count']} 款真实模型</strong> · 6 道标准用例</div>
+<h1>SpecGuard-EDA 跨厂商多模型同例实测横评报告（G5）</h1>
+<div class="meta">生成时间：{html.escape(summary['generated_at'])} ｜ 记录提交：{html.escape(summary['repo_commit_disclosure'])} ｜ 覆盖 <strong>{summary['vendor_count']} 家全球厂商 · {summary['model_count']} 款真实模型</strong> · 6 道标准用例</div>
 <table>
 <thead><tr><th>厂商</th><th>模型</th><th>运行宿主</th><th>综合通过率</th><th>工具链核验</th><th>手册版本引证</th><th>耗时</th><th>原始日志</th></tr></thead>
 <tbody>{''.join(rows_html)}</tbody>

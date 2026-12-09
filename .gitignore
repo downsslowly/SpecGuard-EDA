@@ -19,3 +19,4 @@ reports/workbench/
 reports/*_sandbox/
 sandboxes/
 *.log
+/reports/demo/

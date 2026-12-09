@@ -43,7 +43,7 @@ flowchart LR
    - 关闭会话落盘后对全部 `.esch2` 与 `.epcb2` 执行原生 `lceda-pro format validate`，并在**全新客户端会话真实重开**核验四项硬断言（目标 BOM 拆分与料号/立创编号核对、100% `pad→net`、非目标布局布线零旁改、SCH Error/Warn + PCB `totalCount`/`state`/`failedItems` + 飞线全 0），输出标准化 **ECO 变更单（Markdown + HTML）**。
 5. **零额外依赖交互式 Web Workbench + 多厂商一键横向比选 + 标准 Skill + 多模型横评套件（`web_workbench.py` + `compare_engine.py` + `agent_runner.py` + `benchmark_models.py`）**：
    - 执行 `specguard ui --open-browser` 即可在本地启动零依赖浏览器控制台（交互式 PCB 画布透视、5 预设实时 `VIN/VDS/Ta` 滑块签核与 PDF `#page=N` 直跳、一键跨厂商候选矩阵比选 `/api/compare`、安全确认 ECO 沙箱、改前后板图并排对比画廊）；
-   - 执行 `specguard compare` 可在数秒内将多厂商真实 PDF（5 款 LDO / 2 款 MOSFET）对阵全板位号自动排序并输出单料通换 / 按位号拆 BOM 决策报告（[Case 1 五厂 LDO 横评](reports/showcase/multi_vendor_compare/case1_ldo_5vendors.md) · [Case 2 两厂 MOSFET 横评](reports/showcase/multi_vendor_compare/case2_mosfet_2vendors.md)）；
+   - 执行 `specguard compare` 可在数秒内将多厂商真实 PDF（**4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**）对阵全板位号自动排序并输出单料通换 / 按位号拆 BOM 决策报告（[Case 1 四厂五款 LDO 横评](reports/showcase/multi_vendor_compare/case1_ldo_5vendors.md) · [Case 2 两厂 MOSFET 横评](reports/showcase/multi_vendor_compare/case2_mosfet_2vendors.md)）；
    - 开放标准 OpenAI Tool-Calling 接口兼容多家全球主流大模型厂商，提供 6 用例同版本自动化横评并留存完整原始日志。
 
 ---
@@ -54,9 +54,9 @@ flowchart LR
 
 | 位号 / 场景 | 候选器件（厂商） | 核心判定依据与量化裕量 | 签核结论 | 活体 ECO 结果 |
 | :--- | :--- | :--- | :---: | :--- |
-| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐上限 `5.50 - 5.25 = +0.25 V`，压差/EN/有效电容全过 | **PASS** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `5ecc07febdf9` 零旁改，7/7 断言 PASS |
+| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐上限 `5.50 - 5.25 = +0.25 V`，压差/EN/有效电容全过 | **PASS** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `5ecc07febdf9` 零旁改，7/7 核验项（含 4 项重开硬断言） |
 | **U7 (`VIN≤5.80V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 虽 `< 6.0V` 绝对最大值，但违反推荐上限 `5.50 - 5.80 = -0.30 V` | **REJECT** | 拦截并保留 `U7` 原件 `TPS7A2033PDBVR`，原工程字节零改动 |
-| **U7 (`VIN≤5.80V`)** | `AP2112K-3.3TRG1` (Diodes, `DS39724`) | 经 PDF 原句门控核验推荐上限 `6.00 - 5.80 = +0.20 V`，SOT-23-5 脚位一致 | **PASS** | 证明同板越限位号可跨厂商择优替代 |
+| **U7 (`VIN≤5.80V`)** | `AP2112K-3.3TRG1` (Diodes, `DS39724`) | 经 PDF 原句门控核验推荐上限 `6.00 - 5.80 = +0.20 V`，SOT-23-5 脚位一致 | **MANUAL_REVIEW** | 缺少 `candidate.cout_min_uf`、`candidate.tj_min`、`candidate.tj_max`，保留 U7 原件待补证复核 |
 | **U7 (`VIN≤5.80V`)** | `RT9193-33GB` (Richtek, `DS9193-18`) | Pin 4 为 `BP`（噪声旁路）非 `NC` + 推荐上限 `5.50V` 越限 | **REJECT** | 双重拦截，自动输出 Pin 4 外围改版人工指引 |
 | **U3（缺 EN/有效电容）** | `TLV75533PDBVR` (TI) | 拒绝静默猜测，显式报告 `condition.en_high_min_v`、`cout_effective_uf` 缺证 | **MANUAL_REVIEW** | 禁止改版，反问工程师补证 |
 
@@ -66,7 +66,7 @@ flowchart LR
 | :--- | :---: | :--- | :--- |
 | [`cases/Case1_Industrial_DualLDO_Board`](cases/Case1_Industrial_DualLDO_Board) | 16 / 38 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline`（63 走线、4 过孔、1 铺铜） | `U3` 换 `TLV75533PDBVR (C404027)` 且保留第 4 脚 NC、`U7` 保留 `TPS7A2033PDBVR (C2862740)`，重开全 0：[Markdown](reports/showcase/case1_dual_ldo_eco/eco_audit_report.md) · [HTML](reports/showcase/case1_dual_ldo_eco/eco_audit_report.html) |
 | [`cases/Case2_Dual_MOSFET_LoadSwitch_Board`](cases/Case2_Dual_MOSFET_LoadSwitch_Board) | 12 / 28 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline`（45 走线、2 过孔、1 铺铜） | 原板 AOS `C20917`：`Q1` (12V) 换 Vishay `Si2302CDS-T1-GE3 (C10488)`、`Q2` (24V) 保留 `C20917`，重开全 0：[Markdown](reports/showcase/case2_dual_mosfet_eco/eco_audit_report.md) · [HTML](reports/showcase/case2_dual_mosfet_eco/eco_audit_report.html) |
-| [`cases/Case3_HeldOut_Domestic_LDO_Board`](cases/Case3_HeldOut_Domestic_LDO_Board) | 6 / 15 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline`（24 走线、2 过孔） | 留出国产微盟 `ME6211C33M5G-N (C82942)` → `TLV75533PDBVR (C404027)` 活体 ECO 重开全 0 + 独立三态签核：[ECO MD](reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.md) · [ECO HTML](reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.html) · [独立签核](reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.html) |
+| [`cases/Case3_HeldOut_Domestic_LDO_Board`](cases/Case3_HeldOut_Domestic_LDO_Board) | 6 / 15 | SCH `0 error / 0 warning`，PCB `passed / 0 violation / 0 ratline`（24 走线、2 过孔） | 留出国产微盟 `ME6211C33M5G-N (C82942)` → `TLV75533PDBVR (C404027)` 。通用事务因 U1 `270°→180°` 安全回滚。预指定旋角专项复验确认 5 个旧接点均落在同编号新铜焊盘内，客户端重开全 0。 [ECO MD](reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.md) · [ECO HTML](reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.html) · [独立签核](reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.html) |
 | 故障注入与全量验证汇总 | 81 焊盘全对齐 | 原生 PADS 网表 0 差异、逐文件 SHA-256 零改动 | [`final_verification.json`](reports/showcase/final_verification.json) · [`fault_injection_mid_sync_abort.json`](reports/showcase/fault_injection_mid_sync_abort.json) · [`DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) |
 
 ### 真实嘉立创EDA 4.1.126 原生改前 / 改后板图实证（节选，全部 12 张 4800px 高清图见 [`docs/assets/`](docs/assets/visual_evidence.json)）
@@ -83,12 +83,12 @@ flowchart LR
 
 | 位号 | 板卡工况 | 候选器件（Vishay `S12-2336-Rev. D`） | 定量裕量 | 签核结论 | 活体 ECO 结果 |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| **Q1** | `12V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `+8.00V`，ID `+1.40A`，Vth `+2.45V`，PD `+0.6279W` | **PASS** | 沙箱副本精准替换 `Q1`，BOM 拆分为 `1+1`，布线指纹 `08ab2631ffe3` 零旁改，7/7 断言 PASS |
+| **Q1** | `12V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `+8.00V`，ID `+1.40A`，Vth `+2.45V`，Q1 按 Vishay 手册 `57 mΩ @ VGS=4.5 V` 档计算，功耗 / 裕量为 `0.0821 W / +0.6279 W`。按 `2.5 V` 档 `75 mΩ` 估算，功耗为 `0.108 W`，相对 `0.71 W` 仍有 `+0.602 W` 裕量。 | **PASS** | 沙箱副本精准替换 `Q1`，BOM 拆分为 `1+1`，布线指纹 `08ab2631ffe3` 零旁改，7/7 核验项（含 4 项重开硬断言） |
 | **Q2** | `24V / 1.2A`，`VGS=3.3~5V` | `Si2302CDS-T1-GE3` (`C10488`, 20V/2.6A/57mΩ) | VDS `20 - 24 = -4.00 V` | **REJECT** | 拦截并保留 `Q2` 原件 `AO3400A` |
 
-### 案例 C：全球多厂商大模型同版同例实测横评（Commit `bbaa115` · 6 道标准用例，完整报告见 [`benchmark_matrix.md`](reports/benchmark_live/benchmark_matrix.md)）
+### 案例 C：全球多厂商大模型同例实测横评（6 道标准用例，完整报告见 [`benchmark_matrix.md`](reports/benchmark_live/benchmark_matrix.md)）
 
-全部模型均在同一仓库版本与同一套 6 道用例（LDO PASS / 6.0V 绝对最大值陷阱拦截 / 双位号拆 BOM / 缺证拒猜 / 85°C 结温热失控 / 双路 MOSFET）上真实调用 `SpecGuardToolSession` 抽取原厂 PDF 并由 [`scripts/grade_live_benchmark.py`](scripts/grade_live_benchmark.py) 确定性核验（结论 + 必选工具链 + 原厂手册版本引证）：
+10 款记录于 `bbaa115`，智谱 `glm-5.4` 记录于 `46e0304`。两提交的 `src/`、`skills/`、`datasheets/`、`cases/` 零差异。全部模型使用同一套 6 道用例（LDO PASS / 6.0V 绝对最大值陷阱拦截 / 双位号拆 BOM / 缺证拒猜 / 85°C 结温热失控 / 双路 MOSFET）上真实调用 `SpecGuardToolSession` 抽取原厂 PDF 并由 [`scripts/grade_live_benchmark.py`](scripts/grade_live_benchmark.py) 确定性核验（结论 + 必选工具链 + 原厂手册版本引证）：
 
 | 厂商 (Vendor) | 模型 (Model) | 运行宿主 | 通过率 | 工具链 / 手册版本核验 | 端到端耗时 | 原始日志 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -112,7 +112,7 @@ flowchart LR
 | **OpenAI** · `gpt-6.2-sol` | `0/6` | `200 °C/W` (`-13.5%`, `Tj` 偏低 `13.7°C`) | `0.692 W` (`+10.2%`) | **`0/6 (0%) → 6/6 (100%)`** |
 | **Google** · `gemini-4-carbon` | `0/6` | `230 °C/W` (`-0.5%`, 记忆猜测) | `0.59 W` (`-6.0%`) | **`0/6 (0%) → 6/6 (100%)`** |
 
-> 裸模型跨厂商热阻离散度高达 `40 °C/W`、MOSFET 功率裕量误差跨度近 2 倍且版本号溯源全为 `0/18`；接入 SpecGuard-EDA 后，8 家厂商 11 款模型以 **0.00% 方差**全部收敛至带 1-based 页码引文的精确确定性真值（`18/18` 100% 可审计）。
+> 11 款模型横评 66 条。消融限于其中 3 款配对模型，闭卷组与工具组各 18 条，可审计签核分别为 0/18 和 18/18。闭卷组 Q1 功耗裕量最高估值（1.15 W）约为最低估值（0.59 W）的 1.95 倍。
 
 ---
 
@@ -125,12 +125,15 @@ flowchart LR
 
 ```powershell
 # 克隆仓库并安装依赖
+git clone https://github.com/downsslowly/SpecGuard-EDA.git
 cd SpecGuard-EDA
 uv venv .venv --python 3.11
 uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
 ### 2. 运行全部自动化单元测试与一键离线提交验收（无需 API Key / 无需编辑器）
+
+离线验收解析三套工程和九份原厂 PDF，核对三板已归档的客户端重开结果、Case 3 双态、故障注入前后哈希及 12 张原生图的预期文件名、PNG 头宽度（4800px）和 SHA-256，并从原始日志复算横评与配对消融摘要，检查赛事标签、Skill 与 Git 提交数。
 ```powershell
 .\.venv\Scripts\pytest.exe -v
 .\.venv\Scripts\python.exe scripts/verify_submission.py
@@ -177,7 +180,7 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 .\.venv\Scripts\specguard.exe benchmark `
   --datasheets-dir datasheets `
   --providers providers.json `
-  --out-dir reports/benchmark_live
+  --out-dir reports/tmp/benchmark_live
 ```
 
 ---

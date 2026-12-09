@@ -1,6 +1,6 @@
 [project]
 name = "specguard-eda"
-version = "0.1.0"
+version = "1.0.0"
 description = "SpecGuard-EDA：面向嘉立创EDA专业版 .eprj3 工程的板级替代料适配审查与事务级 ECO 复验 Agent"
 readme = "README.md"
 requires-python = ">=3.11"

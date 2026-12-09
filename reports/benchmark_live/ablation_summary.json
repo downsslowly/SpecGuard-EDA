@@ -1,5 +1,13 @@
 {
-  "generated_at": "2026-12-09T01:40:53",
+  "benchmark_context": {
+    "cross_model_count": 11,
+    "cross_model_rows": 66,
+    "paired_model_count": 3,
+    "paired_rows": 18,
+    "closed_book_pd_low_w": 0.59,
+    "closed_book_pd_high_w": 1.15
+  },
+  "generated_at": "2026-12-09T12:46:20",
   "ground_truth": {
     "tlv75533pdbvr_dbv_rtheta_ja_c_per_w": 231.1,
     "case5_85c_tj_est_c": 186.684,
@@ -19,6 +27,76 @@
       "specguard_verdict_hits": 6,
       "specguard_revision_hits": 6,
       "specguard_auditable_hits": 6,
+      "specguard_tool_hits": 6,
+      "specguard_quantitative_hits": 6,
+      "case_results": [
+        {
+          "case_id": "case1_u3_pass",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case2_u7_reject_rec_vs_abs",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case3_dual_refdes_selective",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case4_missing_evidence_review",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case5_thermal_tj_reject_85c",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case6_mosfet_dual_selective",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        }
+      ],
       "case5_rtheta_ja_recalled": 190,
       "case5_rtheta_ja_err_pct": -17.8,
       "case5_tj_est_recalled": 168.6,
@@ -40,6 +118,76 @@
       "specguard_verdict_hits": 6,
       "specguard_revision_hits": 6,
       "specguard_auditable_hits": 6,
+      "specguard_tool_hits": 6,
+      "specguard_quantitative_hits": 6,
+      "case_results": [
+        {
+          "case_id": "case1_u3_pass",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case2_u7_reject_rec_vs_abs",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case3_dual_refdes_selective",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case4_missing_evidence_review",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case5_thermal_tj_reject_85c",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case6_mosfet_dual_selective",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        }
+      ],
       "case5_rtheta_ja_recalled": 230.0,
       "case5_rtheta_ja_err_pct": -0.5,
       "case5_tj_est_recalled": 186.2,
@@ -61,6 +209,76 @@
       "specguard_verdict_hits": 6,
       "specguard_revision_hits": 6,
       "specguard_auditable_hits": 6,
+      "specguard_tool_hits": 6,
+      "specguard_quantitative_hits": 6,
+      "case_results": [
+        {
+          "case_id": "case1_u3_pass",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case2_u7_reject_rec_vs_abs",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case3_dual_refdes_selective",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case4_missing_evidence_review",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case5_thermal_tj_reject_85c",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        },
+        {
+          "case_id": "case6_mosfet_dual_selective",
+          "verdicts_ok": true,
+          "revisions_ok": true,
+          "tools_ok": true,
+          "margins_ok": true,
+          "auditable": true,
+          "bare_verdicts_ok": true,
+          "bare_revisions_ok": false,
+          "bare_auditable": false
+        }
+      ],
       "case5_rtheta_ja_recalled": 200,
       "case5_rtheta_ja_err_pct": -13.5,
       "case5_tj_est_recalled": 173,

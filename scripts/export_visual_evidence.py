@@ -458,6 +458,7 @@ def export_images(bridge):
     with TemporaryDirectory(dir=ASSETS) as stage:
         staging = Path(stage)
         for case_id in CASES:
+            audit = SHOWCASE / CASES[case_id][1] / "eco_audit_report.json"
             for phase, source in zip(("before", "after_eco"), audited_pair(case_id, bridge)):
                 original_hashes = file_hashes(source)
                 snapshot = load_board_snapshot(source)
@@ -473,7 +474,7 @@ def export_images(bridge):
                             pdf, meta = native_pdf(bridge, sid, kind)
                             stats = render_evidence(pdf, staging / name, snapshot, case_id, kind)
                             images[name] = dict(source=source.relative_to(ROOT).as_posix(), source_sha256=source_digest,
-                                                native_export=meta, **stats)
+                                                audit_report=audit.relative_to(ROOT).as_posix(), native_export=meta, **stats)
                             print(f"{name} {stats['width']} x {stats['height']} | {stats['bytes']} bytes"
                                   f" | {stats['colors']} colors", flush=True)
                     finally:

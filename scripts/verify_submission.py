@@ -24,6 +24,8 @@ DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(DEFAULT_REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(DEFAULT_REPO_ROOT / "src"))
 
+from grade_ablation import score_ablation
+from grade_live_benchmark import score_live_benchmark
 from specguard_eda.datasheet_evidence import extract_datasheet  # noqa: E402
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context  # noqa: E402
 from specguard_eda.pdf_grounding import extract_mosfet_datasheet  # noqa: E402
@@ -186,6 +188,8 @@ def _check_g3(repo: Path) -> dict[str, Any]:
                 data.get("success") is True
                 and reopen.get("schDrcErrors") == 0
                 and reopen.get("schDrcWarnings") == 0
+                and reopen.get("schDrcTotal") == 0
+                and reopen.get("pcbViolationsCount") == 0
                 and reopen.get("pcbState") == "passed"
                 and reopen.get("pcbTotalCount") == 0
                 and reopen.get("pcbFailedItems") == 0
@@ -209,17 +213,31 @@ def _check_g3(repo: Path) -> dict[str, Any]:
     else:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         images = manifest.get("images") or {}
-        png_expected = len(images)
-        if png_expected < 12:
-            errors.append(f"视觉证据图数量不足 12 张，当前仅 {png_expected} 张")
-        for filename, meta in images.items():
+        expected_images = {
+            f"{label}_{view}_{state}.png": f"{directory}/eco_audit_report.json"
+            for label, directory in EXPECTED_ECO_CASES
+            for view in ("sch", "pcb") for state in ("before", "after_eco")
+        }
+        png_expected = len(expected_images)
+        if images.keys() != expected_images.keys():
+            errors.append(f"PNG 清单文件名不符: {sorted(images.keys() ^ expected_images.keys())}")
+        for filename, report in expected_images.items():
+            meta = images.get(filename, {})
+            if meta.get("audit_report") != report or not (repo / report).is_file():
+                errors.append(f"{filename} 对应的受控审计报告无效: {report}")
             img = repo / "docs/assets" / filename
             if not img.is_file():
                 errors.append(f"缺少视觉证据 PNG: docs/assets/{filename}")
                 continue
             actual_sha = _sha256_file(img)
-            if actual_sha != meta.get("sha256"):
-                errors.append(f"PNG SHA-256 不一致: {filename} (实测 {actual_sha[:12]} != 清单 {str(meta.get('sha256'))[:12]})")
+            with img.open("rb") as image_file:
+                header = image_file.read(24)
+            valid_header = header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+            width = int.from_bytes(header[16:20], "big") if valid_header else None
+            if width != 4800 or meta.get("width") != width:
+                errors.append(f"{filename}: PNG 头实测宽度 {width}，预期 4800px")
+            elif actual_sha != meta.get("sha256"):
+                errors.append(f"{filename}: PNG SHA-256 与归档清单不符")
             else:
                 png_verified += 1
 
@@ -232,6 +250,25 @@ def _check_g3(repo: Path) -> dict[str, Any]:
         "png_expected": png_expected,
         "errors": errors,
     }
+
+
+def _case3_contacts_ok(diffs):
+    # Case 3 的新铜焊盘为旋转 180° 的矩形，与原生导出坐标轴平行。
+    steps = diffs.get("cli_steps") or []
+    if len(steps) != 1 or steps[0].get("refdes") != "U1":
+        return False
+    result = steps[0]["result"]
+    old = result["native_pads_before"]["U1"]["pads"]
+    new = diffs["case3_evidence"]["reopened_native_pads"]["U1"]["pads"]
+    if set(old) != set(new) or set(old) != set("12345"):
+        return False
+    for pin, pad in new.items():
+        shape = pad["shape"]
+        if shape[0] != "RECT" or pad["rotation"] != 180 or pad["net"] != old[pin]["net"]:
+            return False
+        if abs(pad["x"] - old[pin]["x"]) > shape[1] / 2 or abs(pad["y"] - old[pin]["y"]) > shape[2] / 2:
+            return False
+    return True
 
 
 def _check_g4(repo: Path) -> dict[str, Any]:
@@ -262,11 +299,47 @@ def _check_g4(repo: Path) -> dict[str, Any]:
         if not (repo / rel).is_file():
             errors.append(f"缺少 G4 归档文件: {rel}")
 
+    index_path = repo / "reports/showcase/final_verification.json"
+    if index_path.is_file():
+        entries = json.loads(index_path.read_text(encoding="utf-8"))["eco"]
+        expected = {i: f"{directory}/eco_audit_report.json"
+                    for i, (_, directory) in enumerate(EXPECTED_ECO_CASES, 1)}
+        if len(entries) != len(expected) or {e["case"]: e["report"] for e in entries} != expected:
+            errors.append("final_verification.json 的三板 ECO 报告索引不符")
+
+    case3_dir = repo / "reports/showcase/case3_heldout_domestic_ldo"
+    signoff_path = case3_dir / "case3_signoff_report.json"
+    eco_path = case3_dir / "eco_audit_report.json"
+    case3_ok = False
+    if signoff_path.is_file() and eco_path.is_file():
+        signoffs = json.loads(signoff_path.read_text(encoding="utf-8"))
+        statuses = [entry.get("status") for entry in signoffs if isinstance(entry, dict)]
+        eco = json.loads(eco_path.read_text(encoding="utf-8"))
+        diffs = eco.get("diffs") or {}
+        stock = diffs.get("stock_transaction") or {}
+        reopen = diffs.get("reopen_native_audit") or {}
+        case3_ok = (
+            "PASS" in statuses and "REJECT" in statuses and "MANUAL_REVIEW" in statuses
+            and diffs.get("acceptance_basis") == "case3_predeclared_U1_placement_order"
+            and (diffs.get("placement_order") or {}).get("original_angle") == 270
+            and (diffs.get("placement_order") or {}).get("candidate_angle") == 180
+            and stock.get("success") is False and stock.get("rolled_back") is True
+            and eco.get("success") is True and eco.get("rolled_back") is False
+            and _case3_contacts_ok(diffs)
+            and (diffs.get("case3_evidence") or {}).get("all_files_byte_identical") is True
+            and reopen.get("schDrcErrors") == 0 and reopen.get("schDrcWarnings") == 0
+            and reopen.get("pcbState") == "passed" and reopen.get("pcbTotalCount") == 0
+            and reopen.get("pcbFailedItems") == 0 and reopen.get("ratlinesTotal") == 0
+        )
+    if not case3_ok:
+        errors.append("Case 3 dual-state report did not verify the transaction rollback, predeclared 270-to-180 degree rerun, and zero-count native reopen")
+
     return {
         "goal": "G4",
         "title": "异常故障注入原工程零改动与 Case 3 留出签核归档",
         "ok": len(errors) == 0,
         "fault_injection_verified": fault_ok,
+        "case3_dual_state_verified": case3_ok,
         "errors": errors,
     }
 
@@ -299,7 +372,7 @@ def _check_g5(repo: Path) -> dict[str, Any]:
             if not nm or not dm:
                 errors.append("SKILL.md YAML frontmatter 缺少 name 或 description")
 
-    for rel in ("README.md", "docs/DEMO_SCRIPT.md"):
+    for rel in ("README.md", "ACCEPTANCE.md", "docs/DEMO_SCRIPT.md", "docs/SUBMISSION_POST.md"):
         p = repo / rel
         if not p.is_file():
             errors.append(f"缺少文档: {rel}")
@@ -311,16 +384,52 @@ def _check_g5(repo: Path) -> dict[str, Any]:
             errors.append(f"缺少提交材料: {rel}")
 
     commit_count: int | None = None
+    git_error: str | None = None
     git_bin = _find_git()
     if git_bin and (repo / ".git").exists():
-        proc = subprocess.run(
-            [git_bin, "-C", str(repo), "rev-list", "--count", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        if proc.returncode == 0 and proc.stdout.strip().isdigit():
-            commit_count = int(proc.stdout.strip())
+        try:
+            proc = subprocess.run(
+                [git_bin, "-C", str(repo), "rev-list", "--count", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if proc.returncode == 0 and proc.stdout.strip().isdigit():
+                commit_count = int(proc.stdout.strip())
+            else:
+                git_error = proc.stderr.strip() or f"git rev-list exited {proc.returncode}"
+        except (OSError, subprocess.SubprocessError) as exc:
+            git_error = str(exc)
+    else:
+        git_error = "git executable or repository metadata unavailable"
+    if commit_count is None:
+        errors.append(f"Git commit count unavailable: {git_error}")
+
+    archive = repo / "reports/benchmark_live"
+    benchmark_ok = ablation_ok = False
+    try:
+        saved = json.loads((archive / "benchmark_summary.json").read_text(encoding="utf-8"))
+        scored = score_live_benchmark(repo)
+        # Shallow checkouts may not contain the two historical commit objects.
+        score_fields = ("cases", "model_count", "vendor_count", "vendor_summaries",
+                        "results", "repo_commit_counts", "suite_version")
+        benchmark_ok = (all(saved.get(k) == scored[k] for k in score_fields)
+                        and len({(r["vendor"], r["model"]) for r in scored["vendor_summaries"]}) == 11
+                        and len(scored["results"]) == 66 and all(r["passed"] for r in scored["results"]))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        errors.append(str(exc))
+    if not benchmark_ok:
+        errors.append("横评摘要与 11 款模型、66/66 条逐题原始记录不符")
+    try:
+        saved = json.loads((archive / "ablation_summary.json").read_text(encoding="utf-8"))
+        scored = score_ablation(repo)
+        ablation_ok = (all(saved.get(k) == v for k, v in scored.items() if k != "generated_at")
+                       and len(scored["models"]) == 3 and scored["benchmark_context"]["paired_rows"] == 18
+                       and all(r["specguard_auditable_hits"] == r["total_cases"] for r in scored["models"]))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(str(exc))
+    if not ablation_ok:
+        errors.append("配对消融摘要与三组配对原始记录不符")
 
     return {
         "goal": "G5",
@@ -329,19 +438,21 @@ def _check_g5(repo: Path) -> dict[str, Any]:
         "skill_name": skill_name,
         "required_tag": REQUIRED_TAG,
         "git_commits": commit_count,
+        "git_error": git_error,
+        "benchmark_11_models_66_rows_verified": benchmark_ok,
+        "ablation_3_paired_models_18_rows_verified": ablation_ok,
         "errors": errors,
     }
 
 
 def verify_submission(repo_root: str | Path = DEFAULT_REPO_ROOT) -> dict[str, Any]:
     repo = Path(repo_root).resolve()
-    checks = [
-        _check_g1(repo),
-        _check_g2(repo),
-        _check_g3(repo),
-        _check_g4(repo),
-        _check_g5(repo),
-    ]
+    checks = []
+    for index, check in enumerate((_check_g1, _check_g2, _check_g3, _check_g4, _check_g5), 1):
+        try:
+            checks.append(check(repo))
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            checks.append({"goal": f"G{index}", "title": "归档数据无效", "ok": False, "errors": [str(exc)]})
     all_ok = all(c["ok"] for c in checks)
     return {
         "repo_root": str(repo),
@@ -358,6 +469,10 @@ def _print_human_report(result: dict[str, Any]) -> None:
     for c in result["checks"]:
         badge = "[PASS]" if c["ok"] else "[FAIL]"
         print(f"{badge} {c['goal']} · {c['title']}")
+        if not c["ok"]:
+            for err in c["errors"]:
+                print(f"       ! {err}")
+            continue
         if c["goal"] == "G1":
             print(f"       已验证 3 套 .eprj3 工程，合计已接网焊盘 = {c['total_connected_pads']}")
         elif c["goal"] == "G2":
@@ -370,15 +485,17 @@ def _print_human_report(result: dict[str, Any]) -> None:
         elif c["goal"] == "G4":
             print(f"       同步中断故障注入原工程逐文件零改动 = {c['fault_injection_verified']}")
         elif c["goal"] == "G5":
-            print(f"       Skill = {c['skill_name']} | 强制标签齐全 | Git 提交数 = {c['git_commits']}")
-        for err in c["errors"]:
-            print(f"       ! 错误: {err}")
+            print(f"       Skill = {c['skill_name']} | 强制标签齐全 | Git 提交数 = {c['git_commits']} | 横评 66/66，消融每组 18 条")
+
     print("-" * 72)
     print("总体结论:", "ALL PASS (G1-G5 全部离线核验通过)" if result["all_ok"] else "FAILED (存在未通过项)")
     print("=" * 72)
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description="SpecGuard-EDA G1-G5 一键离线验收脚本")
     parser.add_argument("--repo-root", default=str(DEFAULT_REPO_ROOT), help="SpecGuard-EDA 仓库根目录")
     parser.add_argument("--json", action="store_true", help="以 JSON 格式输出核验结果")

@@ -19,7 +19,8 @@
       "bytes": 797764,
       "colors": 5650,
       "dominant_color_fraction": 0.756596,
-      "sha256": "4791b59b2afdf1373d81892378b16c382b69fe6e6408672da2ebdf5e39ea7468"
+      "sha256": "4791b59b2afdf1373d81892378b16c382b69fe6e6408672da2ebdf5e39ea7468",
+      "audit_report": "reports/showcase/case1_dual_ldo_eco/eco_audit_report.json"
     },
     "case1_pcb_before.png": {
       "source": "cases/Case1_Industrial_DualLDO_Board",
@@ -37,7 +38,8 @@
       "bytes": 396070,
       "colors": 256,
       "dominant_color_fraction": 0.879868,
-      "sha256": "d625b2c03dbd4c5ad4f119d4b0440a8ca83f7edfab96fa262be5a6c659b4ea09"
+      "sha256": "d625b2c03dbd4c5ad4f119d4b0440a8ca83f7edfab96fa262be5a6c659b4ea09",
+      "audit_report": "reports/showcase/case1_dual_ldo_eco/eco_audit_report.json"
     },
     "case1_sch_after_eco.png": {
       "source": "reports/tmp/verify_case1/Case1_Industrial_DualLDO_Board_eco_20261208_175823",
@@ -54,7 +56,8 @@
       "bytes": 802940,
       "colors": 5710,
       "dominant_color_fraction": 0.756522,
-      "sha256": "de06db79715cc807dd78eae4413a48663efe6f29ea6e5559c308857024b604d4"
+      "sha256": "de06db79715cc807dd78eae4413a48663efe6f29ea6e5559c308857024b604d4",
+      "audit_report": "reports/showcase/case1_dual_ldo_eco/eco_audit_report.json"
     },
     "case1_pcb_after_eco.png": {
       "source": "reports/tmp/verify_case1/Case1_Industrial_DualLDO_Board_eco_20261208_175823",
@@ -72,7 +75,8 @@
       "bytes": 396880,
       "colors": 256,
       "dominant_color_fraction": 0.879888,
-      "sha256": "e364c61bf9f981df9d71758b036437b837502f0f6e5b9603c75d4af1bb14c1ce"
+      "sha256": "e364c61bf9f981df9d71758b036437b837502f0f6e5b9603c75d4af1bb14c1ce",
+      "audit_report": "reports/showcase/case1_dual_ldo_eco/eco_audit_report.json"
     },
     "case2_sch_before.png": {
       "source": "cases/Case2_Dual_MOSFET_LoadSwitch_Board",
@@ -89,7 +93,8 @@
       "bytes": 781513,
       "colors": 5460,
       "dominant_color_fraction": 0.756338,
-      "sha256": "799216fa75bd37f3f978baf564da5be6ec07422e0771e581bbdeafe3b796852a"
+      "sha256": "799216fa75bd37f3f978baf564da5be6ec07422e0771e581bbdeafe3b796852a",
+      "audit_report": "reports/showcase/case2_dual_mosfet_eco/eco_audit_report.json"
     },
     "case2_pcb_before.png": {
       "source": "cases/Case2_Dual_MOSFET_LoadSwitch_Board",
@@ -107,7 +112,8 @@
       "bytes": 378292,
       "colors": 256,
       "dominant_color_fraction": 0.831051,
-      "sha256": "43cc6527819a5166bdd56e3ee754a9bf0ade854bd238bb36daa9e0bdaebed8a4"
+      "sha256": "43cc6527819a5166bdd56e3ee754a9bf0ade854bd238bb36daa9e0bdaebed8a4",
+      "audit_report": "reports/showcase/case2_dual_mosfet_eco/eco_audit_report.json"
     },
     "case2_sch_after_eco.png": {
       "source": "reports/tmp/verify_case2/Case2_Dual_MOSFET_LoadSwitch_Board_eco_20261208_175855",
@@ -124,7 +130,8 @@
       "bytes": 785018,
       "colors": 5445,
       "dominant_color_fraction": 0.756244,
-      "sha256": "af9a2af60fa8f8cb3eada6d8a075c22d21aa6b9ceeb91fe446aa4b492f74f4d1"
+      "sha256": "af9a2af60fa8f8cb3eada6d8a075c22d21aa6b9ceeb91fe446aa4b492f74f4d1",
+      "audit_report": "reports/showcase/case2_dual_mosfet_eco/eco_audit_report.json"
     },
     "case2_pcb_after_eco.png": {
       "source": "reports/tmp/verify_case2/Case2_Dual_MOSFET_LoadSwitch_Board_eco_20261208_175855",
@@ -142,7 +149,8 @@
       "bytes": 380136,
       "colors": 256,
       "dominant_color_fraction": 0.830734,
-      "sha256": "882bfa64594fd94faff9660b98c3844dc8a99e13eb11d727fcc40fe469ce9472"
+      "sha256": "882bfa64594fd94faff9660b98c3844dc8a99e13eb11d727fcc40fe469ce9472",
+      "audit_report": "reports/showcase/case2_dual_mosfet_eco/eco_audit_report.json"
     },
     "case3_sch_before.png": {
       "source": "cases/Case3_HeldOut_Domestic_LDO_Board",
@@ -159,7 +167,8 @@
       "bytes": 747381,
       "colors": 5076,
       "dominant_color_fraction": 0.75894,
-      "sha256": "0ab47f78ae11c3674f2f99d4a6ec2171e3761e103b808970630e4cd3334b053f"
+      "sha256": "0ab47f78ae11c3674f2f99d4a6ec2171e3761e103b808970630e4cd3334b053f",
+      "audit_report": "reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.json"
     },
     "case3_pcb_before.png": {
       "source": "cases/Case3_HeldOut_Domestic_LDO_Board",
@@ -177,7 +186,8 @@
       "bytes": 212079,
       "colors": 256,
       "dominant_color_fraction": 0.898232,
-      "sha256": "07e75b9c0c792a99c5a32c2be8c2fb113a6f9e6d0998728f58b73f30f19c45b2"
+      "sha256": "07e75b9c0c792a99c5a32c2be8c2fb113a6f9e6d0998728f58b73f30f19c45b2",
+      "audit_report": "reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.json"
     },
     "case3_sch_after_eco.png": {
       "source": "reports/tmp/verify_case3/Case3_HeldOut_Domestic_LDO_Board_eco_20261208_190246",
@@ -194,7 +204,8 @@
       "bytes": 750050,
       "colors": 5081,
       "dominant_color_fraction": 0.758816,
-      "sha256": "2d860c4d3565cb758443b42f11b673c902d212736acff3918b9cfb51f0cefc26"
+      "sha256": "2d860c4d3565cb758443b42f11b673c902d212736acff3918b9cfb51f0cefc26",
+      "audit_report": "reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.json"
     },
     "case3_pcb_after_eco.png": {
       "source": "reports/tmp/verify_case3/Case3_HeldOut_Domestic_LDO_Board_eco_20261208_190246",
@@ -212,7 +223,8 @@
       "bytes": 213174,
       "colors": 256,
       "dominant_color_fraction": 0.898045,
-      "sha256": "851988785c41dd35e0c907efd8e05bce594768ac607a402bea50230e3795e505"
+      "sha256": "851988785c41dd35e0c907efd8e05bce594768ac607a402bea50230e3795e505",
+      "audit_report": "reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.json"
     }
   }
 }

@@ -1,7 +1,13 @@
 {
-  "generated_at": "2026-12-09T01:28:15",
+  "generated_at": "2026-12-09T12:46:20",
   "suite_version": "specguard-eda-v0.1.0-6cases",
-  "repo_commit": "bbaa115",
+  "repo_commit": "bbaa115, 46e0304",
+  "repo_commit_counts": {
+    "bbaa115": 10,
+    "46e0304": 1
+  },
+  "repo_commit_disclosure": "10 款记录于 bbaa115，智谱 glm-5.4 记录于 46e0304（各提交的 src/、skills/、datasheets/、cases/ 零差异）",
+  "repo_commit_source_diff_verified": true,
   "vendor_count": 8,
   "model_count": 11,
   "cases": [
@@ -3614,7 +3620,7 @@
     }
   ],
   "methodology_notes": [
-    "全部受测模型均在同一仓库版本（Commit bbaa115）与同一套 6 道标准用例（含 85°C 结温热失控陷阱与跨品类双路功率 MOSFET）上执行真实 SpecGuard-EDA 工具取证与签核。",
+    "10 款记录于 bbaa115，智谱 glm-5.4 记录于 46e0304（各提交的 src/、skills/、datasheets/、cases/ 零差异）。全部受测模型均在同一套 6 道标准用例（含 85°C 结温热失控陷阱与跨品类双路功率 MOSFET）上执行真实 SpecGuard-EDA 工具取证与签核。",
     "每题必须同时满足三项确定性核验才计 PASS：① 逐位号三态结论与真值完全一致；② 真实调用了必选 PDF 取证与确定性签核工具；③ 输出了真实原厂 PDF 文档版本号（SBVS338H / SBVS320D / Rev 3.1 / S12-2336-Rev. D）。",
     "诚实披露：首波批次题包的 title 字段曾保留方向性短语（随后已脱敏为纯中性标题），但所有模型均经原始日志核验真实执行了 PDF 抽取与确定性签核引擎并产出精确小数位裕量（如 -61.684°C、+0.6279W）。"
   ]

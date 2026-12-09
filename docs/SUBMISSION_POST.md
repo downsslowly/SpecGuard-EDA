@@ -30,6 +30,8 @@
   - `Ta = 85°C` → `Tj = 175.129°C > 125°C` → **`REJECT` (`-50.129 °C`)**（即使 9 项电气指标全部通过！）
 - 内置**同名异厂溯源预检**（实测拦截用 AOS 手册给华朔 `C700953` 签核，仅放行 AOS 原厂 `C20917`）与**通用防幻觉原句回查门控**。
 
+候选矩阵覆盖 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**。U7 换 `AP2112K-3.3TRG1` 的推荐输入裕量为 `+0.20 V`。缺少 `candidate.cout_min_uf`、`candidate.tj_min`、`candidate.tj_max`，结论为 `MANUAL_REVIEW`，保留 U7 原件待补证。 Q1 按 Vishay 手册 `57 mΩ @ VGS=4.5 V` 档计算，功耗 / 裕量为 `0.0821 W / +0.6279 W`。按 `2.5 V` 档 `75 mΩ` 估算，功耗为 `0.108 W`，相对 `0.71 W` 仍有 `+0.602 W` 裕量。
+
 ### 3. 整目录隔离沙箱 ECO + Tier-2 几何自适应重连 + 真实客户端重开四项硬断言（G3 & G4）
 - 永不原地改用户原始 `.eprj3` 目录；写盘前强制显式确认门控；ECO 前预检脏 PCB 待同步差异；
 - 原生 `replace` 因跨库符号引脚偏移被拒时，自动降级至 **Tier-2 几何自适应引脚重连**，完整保留跨图元 `noConnect` 标记并精准复位 PCB 坐标；
@@ -41,13 +43,16 @@
 | **Case 2 双路 MOSFET** (`12/28`) | `Q1` → `Si2302CDS-T1-GE3 (C10488)` | `Q2` 保留 `AO3400A (C20917)` | `native_replace` | SCH `0/0` · PCB `passed / 0 / 0` · 飞线 `0` | `08ab2631ffe3` |
 | **Case 3 国产微盟留出板** (`6/15`) | `U1` (`ME6211 C82942`) → `TLV75533PDBVR (C404027)` | 无（独立报告含 5.75V `REJECT` & 典型值 `MANUAL_REVIEW`） | `geometry_aware_pin_reconnect` | SCH `0/0` · PCB `passed / 0 / 0` · 飞线 `0` | `a2f2266d5ba0` |
 
-> **工程诚实度披露**：在 Case 3 中，立创库微盟 `-BL` 与 TI `-BR` 的 SOT-23-5 封装参考轴相差 `90°`（`270° → 180°`），通用严格同旋角事务如实记录该角度差异，专项变更单补充核验了保持器件中心与一脚方向的五焊盘几何重合及重开全 0 结果；同步中断故障注入测试也实证了 PCB 同步中途断连时原工程 5 个文件逐一 SHA-256 零改动。
+> **工程诚实度披露**：在 Case 3 中，立创库微盟 `-BL` 与 TI `-BR` 的 SOT-23-5 封装参考轴相差 `90°`（`270° → 180°`），通用事务因 U1 `270°→180°` 安全回滚。预指定旋角专项复验确认 5 个旧接点均落在同编号新铜焊盘内，客户端重开全 0；同步中断故障注入测试也实证了 PCB 同步中途断连时原工程 5 个文件逐一 SHA-256 零改动。
+
+工作台展示 7/7 核验项（含 4 项重开硬断言）。
 
 ### 4. 零额外依赖本地 Web Workbench + 多厂商横向比选 + 多模型兼容（G5）
 - 一条命令 `specguard ui --open-browser` 即可在浏览器体验交互式 PCB 画布、5 预设工况签核（含 `Ta` 实时温度滑块直击 85°C 热失控拦截）、原厂 PDF `#page=N` 引文直跳、安全确认沙箱 ECO 与 **12 张 4800px 改前后高清板图画廊**；
-- 内置标准开放规范 `skills/specguard-eda/SKILL.md`、OpenAI 兼容多模型工具调用执行器与 **6 用例标准化横评套件**，已完成 **DeepSeek (`deepseek-v4.1-flash`)、智谱 (`glm-5.4`)、MiniMax (`minimax-m4`)、腾讯混元 (`hy4std`)、月之暗面 Kimi (`kimi-k3.1-pro`)、Anthropic (`claude-sonnet-5-5` / `claude-opus-5-5`)、Google (`gemini-4-neon` / `gemini-4-carbon`)、OpenAI (`gpt-6.2-astra` / `gpt-6.2-sol`) 8 家全球主流厂商 × 11 款模型**同版同例实测（全部 **6/6** 通过 + 必选工具链与原厂手册版本引证 100% 核验，完整原始日志见 `reports/benchmark_live/benchmark_matrix.md`），并同步完成 **3 厂商裸模型闭卷 vs 挂载 SpecGuard-EDA 的 A/B 消融实测**（可审计签核率从 **`0/18 (0%)`** 跃升至 **`18/18 (100%)`**，详见 `reports/benchmark_live/ablation_matrix.md`）；
+- 内置标准开放规范 `skills/specguard-eda/SKILL.md`、OpenAI 兼容多模型工具调用执行器与 **6 用例标准化横评套件**，已完成 **DeepSeek (`deepseek-v4.1-flash`)、智谱 (`glm-5.4`)、MiniMax (`minimax-m4`)、腾讯混元 (`hy4std`)、月之暗面 Kimi (`kimi-k3.1-pro`)、Anthropic (`claude-sonnet-5-5` / `claude-opus-5-5`)、Google (`gemini-4-neon` / `gemini-4-carbon`)、OpenAI (`gpt-6.2-astra` / `gpt-6.2-sol`) 8 家全球主流厂商 × 11 款模型**同例实测（全部 **6/6** 通过 + 必选工具链与原厂手册版本引证 100% 核验，完整原始日志见 `reports/benchmark_live/benchmark_matrix.md`），并同步完成 **3 厂商裸模型闭卷 vs 挂载 SpecGuard-EDA 的 A/B 消融实测**（可审计签核率从 **`0/18 (0%)`** 跃升至 **`18/18 (100%)`**，详见 `reports/benchmark_live/ablation_matrix.md`）；
 - 支持从 `.eprj3` 拓扑网络名与外围电容一键自动提取**零幻觉待确认工况草案**（`specguard inspect --draft-conditions` / Web 工作台「从拓扑生成工况草案」），未声明的负载电流与降额电容严格留 `null` 拒猜；
-- 提供一键评委离线验收脚本 `python scripts/verify_submission.py`，无需 API Key、无需打开编辑器，数秒验证 G1–G5 全部数据与 12 张 PNG 逐字节 SHA-256。
+- 10 款记录于 `bbaa115`，智谱 `glm-5.4` 记录于 `46e0304`。两提交的 `src/`、`skills/`、`datasheets/`、`cases/` 零差异。11 款模型横评 66 条。消融限于其中 3 款配对模型，闭卷组与工具组各 18 条，可审计签核分别为 0/18 和 18/18。闭卷组 Q1 功耗裕量最高估值（1.15 W）约为最低估值（0.59 W）的 1.95 倍。
+- 提供一键评委离线验收脚本 `python scripts/verify_submission.py`，无需 API Key、无需打开编辑器，离线验收解析三套工程和九份原厂 PDF，核对三板已归档的客户端重开结果、Case 3 双态、故障注入前后哈希及 12 张原生图的预期文件名、PNG 头宽度（4800px）和 SHA-256，并从原始日志复算横评与配对消融摘要，检查赛事标签、Skill 与 Git 提交数。
 
 ---
 
@@ -73,7 +78,7 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 # 3. 启动交互式 Web Workbench（推荐：试试拖动 U3 的 Ta 滑块从 25°C 到 85°C！）
 .\.venv\Scripts\specguard.exe ui --open-browser
 
-# 4. 多厂商候选器件一键横向比选（5 家真实 LDO PDF 对阵双位号板）
+# 4. 多厂商候选器件一键横向比选（4 家厂商的 5 款 LDO 候选 对阵双位号板）
 .\.venv\Scripts\specguard.exe compare `
   --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR `
   --conditions cases/conditions/case3_dual_u3_u7.json `

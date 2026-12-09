@@ -14,7 +14,7 @@
 | 01:02–01:27 | Case 1 的「ECO 沙箱」先点「运行 Dry-Run 预检」。展示计划后切到正式报告的「BOM 变更与同料拆分对比」，再放大改后原理图 U3 的第 4、5 脚。 | “原来同料两颗，现在 U3 单独换成 C404027，U7 继续用 C2862740，BOM 自动拆成一加一。两家库符号的画法有偏差时，第二级策略按引脚号和原网络补线。这里接回了第五脚的输出，第四脚继续明确标记为空脚。” |
 | 01:27–01:49 | 选「MOSFET 模式」与 Case 2。点 Q1 的 VDS、导通损耗，再点 Q2 的 VDS。切 Case 2 的 ECO 报告，圈出 `C10488` 和 `C20917`。 | “换成功率管，再看同一个问题。威世候选耐压二十伏，Q1 的十二伏轨剩八伏，Q2 的二十四伏轨超四伏。Q1 的损耗按电流平方乘导通电阻算，约八十二毫瓦。工程副本只换 Q1，Q2 保留万代原件。” |
 | 01:49–02:18 | 播放 Case 3 的真实命令和编辑器同步片段。在改前、改后 PNG 相同位置放大 U1，按报告显示四条重连网络、NC 和候选封装放置角。画面角落保留工况 `4.60–5.20 V / 3.3 V / 200 mA / EN 1.80、0.15 V / Ceff 1.4 µF`。 | “第三块板用此前留出的国产微盟。U1 输入最高五点二伏，推荐裕量正零点三伏。换用 TI 后，软件逐个接回输入、地、使能、输出四条线。两个库封装的基准轴相差九十度，我们保持板上中心，按一脚方向校正目标封装，在原走线接点逐脚复核。” |
-| 02:18–02:43 | 展示 Case 3 JSON 中的原生重开快照、原始事务状态和位号旋角，再切到布线指纹与逐文件比对。保留两种验收口径的屏幕文字。 | “关闭副本，再开一个编辑器会话。原理图零错、零警告，PCB 通过，违规和飞线都是零。十五个已接网焊盘全部对上，走线指纹相同。通用事务仍拦截目标旋角改变；专项复验单独列出 U1 的角度和五个焊盘的实际接点。” |
+| 02:18–02:43 | 展示 Case 3 JSON 中的原生重开快照、原始事务状态和位号旋角，再切到布线指纹与逐文件比对。保留两种验收口径的屏幕文字。 | “关闭副本，再开一个编辑器会话。原理图零错、零警告，PCB 通过，违规和飞线都是零。十五个已接网焊盘全部对上，走线指纹相同。通用事务因 U1 270°→180° 安全回滚。预指定旋角专项复验确认 5 个旧接点均落在同编号新铜焊盘内，客户端重开全 0。” |
 | 02:43–03:00 | 运行故障注入测试，展示归档的 `rolled_back` 和五组 SHA-256；最后停在三块板的证据画廊和话题标签。 | “最后在测试桥接层模拟 PCB 同步断连。事务回滚，原工程五个文件逐个校验，哈希全部相同。三套板的改前、改后图和原始审计记录都可以打开复查。” |
 
 ## 录制准备
@@ -100,7 +100,7 @@ $eco.diffs.case3_evidence | Select-Object connected_pads,physical_pads,tracks,vi
 & $py -B scripts/export_visual_evidence.py images
 ```
 
-屏幕实测为 `U1 PASS`、`5.5 - 5.2 = +0.30 V`，重开 `schDrcErrors=0`、`schDrcWarnings=0`、`pcbState=passed`、`pcbTotalCount=0`、`pcbFailedItems=0`、`ratlinesTotal=0`。U1 从 `ME6211C33M5G-N (C82942)` 换成 `TLV75533PDBVR (C404027)`。Case 3 共有 16 个实物焊盘，15 个接网，另一个是 U1.4 NC。两套目录的 PCB 布线 SHA-256 都以 `a2f2266d5ba0` 开头。通用事务的同角度断言保留了 `270° → 180°` 的原始差异，专项变更单记录目标封装方向和重开后的逐脚几何核验。[Case 3 ECO 变更单](../reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.html) · [独立三态签核报告](../reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.html) · [12 张 PNG 的来源与校验](assets/visual_evidence.json)
+屏幕实测为 `U1 PASS`、`5.5 - 5.2 = +0.30 V`，重开 `schDrcErrors=0`、`schDrcWarnings=0`、`pcbState=passed`、`pcbTotalCount=0`、`pcbFailedItems=0`、`ratlinesTotal=0`。U1 从 `ME6211C33M5G-N (C82942)` 换成 `TLV75533PDBVR (C404027)`。Case 3 共有 16 个实物焊盘，15 个接网，另一个是 U1.4 NC。两套目录的 PCB 布线 SHA-256 都以 `a2f2266d5ba0` 开头。通用事务因 U1 `270°→180°` 安全回滚。预指定旋角专项复验确认 5 个旧接点均落在同编号新铜焊盘内，客户端重开全 0。[Case 3 ECO 变更单](../reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.html) · [独立三态签核报告](../reports/showcase/case3_heldout_domestic_ldo/case3_signoff_report.html) · [12 张 PNG 的来源与校验](assets/visual_evidence.json)
 
 **02:43–03:00 · 故障拦截。** 运行一个有名称的同步中断测试。再按路径逐项比较归档中的哈希，保留对比结果和比赛话题同框。模拟故障与前三块板的实机操作在画面上分别标注。
 
@@ -114,3 +114,10 @@ $fault.per_file_sha256_before.PSObject.Properties | ForEach-Object {
 ```
 
 预期 `1 passed`，故障记录为 `False / True / True`，五行 `Same` 均为 `True`。片尾停在工作台「归档与证据」，显示 **#嘉立创EDA AI生态热身赛**。[同步中断原始归档](../reports/showcase/fault_injection_mid_sync_abort.json)
+
+### 备查字幕与评委复核
+
+- 比选范围为 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**。U7 换 `AP2112K-3.3TRG1` 的推荐输入裕量为 `+0.20 V`。缺少 `candidate.cout_min_uf`、`candidate.tj_min`、`candidate.tj_max`，结论为 `MANUAL_REVIEW`，保留 U7 原件待补证。
+- Q1 按 Vishay 手册 `57 mΩ @ VGS=4.5 V` 档计算，功耗 / 裕量为 `0.0821 W / +0.6279 W`。按 `2.5 V` 档 `75 mΩ` 估算，功耗为 `0.108 W`，相对 `0.71 W` 仍有 `+0.602 W` 裕量。
+- 10 款记录于 `bbaa115`，智谱 `glm-5.4` 记录于 `46e0304`。两提交的 `src/`、`skills/`、`datasheets/`、`cases/` 零差异。11 款模型横评 66 条。消融限于其中 3 款配对模型，闭卷组与工具组各 18 条，可审计签核分别为 0/18 和 18/18。闭卷组 Q1 功耗裕量最高估值（1.15 W）约为最低估值（0.59 W）的 1.95 倍。
+- 工作台展示 7/7 核验项（含 4 项重开硬断言）。运行 `python scripts/verify_submission.py`。离线验收解析三套工程和九份原厂 PDF，核对三板已归档的客户端重开结果、Case 3 双态、故障注入前后哈希及 12 张原生图的预期文件名、PNG 头宽度（4800px）和 SHA-256，并从原始日志复算横评与配对消融摘要，检查赛事标签、Skill 与 Git 提交数。

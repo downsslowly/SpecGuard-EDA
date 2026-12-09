@@ -122,7 +122,7 @@
   "eco": [
     {
       "case": 1,
-      "report": "reports/tmp/verify_case1/eco_audit_report.json",
+      "report": "reports/showcase/case1_dual_ldo_eco/eco_audit_report.json",
       "after": "reports\\tmp\\verify_case1\\Case1_Industrial_DualLDO_Board_eco_20261208_175823",
       "replaced": {
         "U3": "C404027"
@@ -154,7 +154,7 @@
     },
     {
       "case": 2,
-      "report": "reports/tmp/verify_case2/eco_audit_report.json",
+      "report": "reports/showcase/case2_dual_mosfet_eco/eco_audit_report.json",
       "after": "reports\\tmp\\verify_case2\\Case2_Dual_MOSFET_LoadSwitch_Board_eco_20261208_175855",
       "replaced": {
         "Q1": "C10488"
@@ -183,6 +183,10 @@
         "ratlinesTotal": 0
       },
       "independentReopen": "eco2_native_reopen.json"
+    },
+    {
+      "case": 3,
+      "report": "reports/showcase/case3_heldout_domestic_ldo/eco_audit_report.json"
     }
   ]
 }
