@@ -15,12 +15,23 @@ import subprocess
 from pathlib import Path
 from typing import Any, Optional
 
+from .eprj3_parser import select_pcb
+
 
 DEFAULT_CLI_CANDIDATES = (
     r"D:\LCEDA-Pro\lceda-pro.exe",
     r"C:\Program Files\lceda-pro\lceda-pro.exe",
     r"C:\Program Files (x86)\lceda-pro\lceda-pro.exe",
 )
+
+_OPEN_TARGET_JS = """
+async function openTarget(uuid) {
+  const tab = await eda.dmt_EditorControl.openDocument(uuid);
+  if (!tab || !(await eda.dmt_EditorControl.waitForDocumentReady(tab))) {
+    throw new Error('目标文档未就绪 ' + uuid);
+  }
+}
+"""
 
 
 def find_lceda_cli(explicit_path: Optional[str] = None) -> Optional[str]:
@@ -178,6 +189,39 @@ class LcedaCliBridge:
         """
         return self.invoke(session_id, js, {"query": lcsc_or_keyword})
 
+    def _resolve_documents(self, session_id: str, schematic_name: str, page_name: str,
+                           board_name: Optional[str], require_pcb: bool) -> dict[str, Any]:
+        inventory = self.invoke(session_id, """
+            if (eda.dmt_Project.waitForReady) await eda.dmt_Project.waitForReady();
+            let pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+            for (let retry = 0; __CLI__.args.requirePcb && !pcbs?.length && retry < 15; retry++) {
+              await new Promise(resolve => setTimeout(resolve, 500));
+              pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+            }
+            return {pcbs, schematics: await eda.dmt_Schematic.getAllSchematicsInfo(),
+                    pages: await eda.dmt_Schematic.getAllSchematicPagesInfo()};
+        """, {"requirePcb": require_pcb})
+        if not isinstance(inventory, dict) or any(not isinstance(inventory.get(k), list)
+                                                  for k in ("pcbs", "schematics", "pages")):
+            raise LcedaCliError("目标 PCB、原理图或图页的文档清单不可用")
+        pcbs = inventory["pcbs"]
+        try:
+            pcb = select_pcb(pcbs, board_name) if require_pcb or board_name is not None or pcbs else {}
+        except ValueError as exc:
+            raise LcedaCliError(str(exc)) from exc
+        owner = pcb.get("parentBoardName")
+        if len(pcbs) > 1 and not owner:
+            raise LcedaCliError("多 PCB 工程缺少目标 PCB 所属板名称，无法绑定原理图")
+        schs = [s for s in inventory["schematics"] if s.get("uuid") and s.get("name") == schematic_name
+                and (not owner or s.get("parentBoardName") == owner)]
+        if len(schs) != 1:
+            raise LcedaCliError(f"无法唯一定位目标原理图 {schematic_name!r}")
+        pages = [p for p in inventory["pages"] if p.get("uuid") and p.get("name") == page_name
+                 and p.get("parentSchematicUuid") == schs[0]["uuid"]]
+        if len(pages) != 1:
+            raise LcedaCliError(f"无法唯一定位原理图 {schematic_name!r} 的图页 {page_name!r}")
+        return {"pcbUuid": pcb.get("uuid"), "schObj": schs[0], "pageObj": pages[0]}
+
     def replace_component_and_sync(
         self,
         session_id: str,
@@ -191,6 +235,7 @@ class LcedaCliBridge:
         connected_pin_nets: Optional[dict[str, str]] = None,
         explicit_no_connect_pins: Optional[dict[str, str]] = None,
         allow_symbol_reconnect: bool = True,
+        board_name: Optional[str] = None,
     ) -> dict[str, Any]:
         """在当前会话的工程上按位号图元 ID 执行选择性器件替换并同步 PCB。
 
@@ -200,16 +245,13 @@ class LcedaCliBridge:
           `REPLACE_REJECTED` 时，自动执行 `remove + add` 保持原坐标与位号、按引脚精确补齐正交连线，并在 PCB 同步后
           将目标位号精准复位回原 `(x, y, rotation, layer)`，最后由重开四项硬断言严格核验。
         """
+        documents = self._resolve_documents(session_id, schematic_name, page_name, board_name, sync_pcb)
         js = r"""
         const a = __CLI__.args;
         const cur = await eda.dmt_Project.getCurrentProjectInfo();
         if (!cur || !cur.uuid) throw new Error('当前会话未打开有效工程');
 
-        const schs = await eda.dmt_Schematic.getAllSchematicsInfo();
-        const schObj = (schs || []).find(s => s.name === a.schematicName) || (schs && schs[0]);
-        const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
-        const pageObj = (pages || []).find(p => p.name === a.pageName) || (pages && pages[0]);
-        if (!schObj || !pageObj) throw new Error('未找到目标原理图页');
+        const {schObj, pageObj, pcbUuid} = a;
 
         // 0. 若需同步 PCB，先采集目标位号在改前的精确 PCB 坐标/层/角度及改前 PCB DRC / 飞线基线
         let prePcbPose = null;
@@ -217,10 +259,8 @@ class LcedaCliBridge:
         let pcbDrcBeforeViolations = 0;
         let pcbDrcBeforeFailedItems = 0;
         let ratlinesBefore = 0;
-        const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
-        if (a.syncPcb && pcbs && pcbs.length > 0) {
-          await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
-          await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
+        if (a.syncPcb) {
+          await openTarget(pcbUuid);
           await new Promise(r => setTimeout(r, 600));
           if (a.refdes) {
             const allPcbComps = await eda.pcb_PrimitiveComponent.getAll();
@@ -249,8 +289,7 @@ class LcedaCliBridge:
         }
 
         // 1. 激活目标原理图页并记录改前基线（DRC + 器件几何 + 引脚坐标 + 显式 noConnect 引脚）
-        await eda.dmt_EditorControl.openDocument(pageObj.uuid);
-        await eda.dmt_EditorControl.waitForDocumentReady(pageObj.uuid);
+        await openTarget(pageObj.uuid);
         await eda.sch_Document.waitForAllDocsConsistent();
         const drcBefore = await eda.sch_Drc.check(true, false, true);
 
@@ -463,11 +502,11 @@ class LcedaCliBridge:
         let pcbDrcAfterViolations = 0;
         let pcbDrcAfterFailedItems = 0;
         let ratlinesAfter = 0;
-        if (a.syncPcb && pcbs && pcbs.length > 0) {
-          await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
-          await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
+        if (a.syncPcb) {
+          await openTarget(pcbUuid);
           await new Promise(r => setTimeout(r, 1000));
           pcbImportOk = await eda.pcb_Document.importChanges(schObj.uuid, true);
+          if (!pcbImportOk) throw new Error('目标 PCB 导入失败 ' + pcbUuid);
           await new Promise(r => setTimeout(r, 1500));
 
           if (swapStrategy === 'geometry_aware_pin_reconnect' && prePcbPose && a.refdes) {
@@ -508,6 +547,7 @@ class LcedaCliBridge:
 
         return {
           replaced: true,
+          pcbUuid,
           swapStrategy,
           reconnectWires,
           restoredNoConnects,
@@ -532,10 +572,9 @@ class LcedaCliBridge:
         """
         return self.invoke(
             session_id,
-            js,
+            _OPEN_TARGET_JS + js,
             {
-                "schematicName": schematic_name,
-                "pageName": page_name,
+                **documents,
                 "primitiveId": primitive_id,
                 "targetLibraryUuid": target_library_uuid,
                 "targetDeviceName": target_device_name,
@@ -554,6 +593,7 @@ class LcedaCliBridge:
         schematic_name: str = "Schematic1",
         page_name: str = "P1",
         check_pcb: bool = True,
+        board_name: Optional[str] = None,
     ) -> dict[str, Any]:
         """在全新 CLI 会话中真实重开保存后的 `.eprj3`，复核 SCH 错误/警告、PCB DRC 与飞线。"""
         opened = self.open_project(eprj3_file, headless=False)
@@ -561,19 +601,12 @@ class LcedaCliBridge:
         if not sid:
             raise LcedaCliError(f"重开复验会话失败: {opened}")
         try:
+            documents = self._resolve_documents(sid, schematic_name, page_name, board_name, check_pcb)
             js = r"""
             const a = __CLI__.args;
-            const schs = await eda.dmt_Schematic.getAllSchematicsInfo();
-            const schObj = (schs || []).find(s => s.name === a.schematicName) || (schs && schs[0]);
-            const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
-            const pageObj = (pages || []).find(p => p.name === a.pageName) || (pages && pages[0]);
-            let schDrc = [];
-            if (pageObj) {
-              await eda.dmt_EditorControl.openDocument(pageObj.uuid);
-              await eda.dmt_EditorControl.waitForDocumentReady(pageObj.uuid);
-              await eda.sch_Document.waitForAllDocsConsistent();
-              schDrc = (await eda.sch_Drc.check(true, false, true)) || [];
-            }
+            await openTarget(a.pageObj.uuid);
+            await eda.sch_Document.waitForAllDocsConsistent();
+            const schDrc = (await eda.sch_Drc.check(true, false, true)) || [];
 
             let pcbTotalCount = 0;
             let pcbFailedItems = 0;
@@ -581,18 +614,7 @@ class LcedaCliBridge:
             let pcbViolations = [];
             let ratlinesTotal = 0;
             if (a.checkPcb) {
-              if (eda.dmt_Project && eda.dmt_Project.waitForReady) {
-                try { await eda.dmt_Project.waitForReady(); } catch (_e) {}
-              }
-              let pcbs = [];
-              for (let attempt = 0; attempt < 15; attempt++) {
-                pcbs = (await eda.dmt_Pcb.getAllPcbsInfo()) || [];
-                if (pcbs.length > 0) break;
-                await new Promise(r => setTimeout(r, 500));
-              }
-              if (pcbs.length > 0) {
-                await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
-                await eda.dmt_EditorControl.waitForDocumentReady(pcbs[0].uuid);
+                await openTarget(a.pcbUuid);
                 await new Promise(r => setTimeout(r, 1000));
                 if (eda.pcb_Drc && eda.pcb_Drc.checkDetailed) {
                   const pd = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
@@ -607,9 +629,6 @@ class LcedaCliBridge:
                   const rl = await eda.pcb_Document.getRatlines({ limit: 100 });
                   ratlinesTotal = (rl && typeof rl.total === 'number') ? rl.total : 0;
                 }
-              } else {
-                pcbState = 'missing_pcb';
-              }
             }
             const errOnly = (arr) => Array.isArray(arr)
               ? arr.filter(x => x && (x.type === 'error' || x.type === 'fatalError'))
@@ -618,6 +637,7 @@ class LcedaCliBridge:
               ? arr.filter(x => x && (x.type === 'warn' || x.type === 'warning'))
               : [];
             return {
+              pcbUuid: a.pcbUuid,
               schDrcErrors: errOnly(schDrc).length,
               schDrcWarnings: warnOnly(schDrc).length,
               schDrcTotal: Array.isArray(schDrc) ? schDrc.length : 0,
@@ -631,8 +651,8 @@ class LcedaCliBridge:
             """
             return self.invoke(
                 sid,
-                js,
-                {"schematicName": schematic_name, "pageName": page_name, "checkPcb": check_pcb},
+                _OPEN_TARGET_JS + js,
+                {**documents, "checkPcb": check_pcb},
                 timeout_ms=90000,
             )
         finally:

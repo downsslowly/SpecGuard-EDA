@@ -125,6 +125,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "original_part": {"type": "string", "description": "已通过 extract_datasheet_specs 抽取的原器件完整料号"},
+                    "require_thermal_check": {"type": "boolean", "description": "要求结温签核，缺 Ta 时转人工复核"},
                     "candidate_part": {"type": "string", "description": "已通过 extract_datasheet_specs 抽取的候选器件完整料号"},
                     "conditions": {
                         "type": "array",
@@ -292,6 +293,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                             "lcsc": {"type": ["string", "null"]}}, "required": ["pdf_path", "part_number"]},
                     },
                     "datasheets_dir": {"type": "string", "description": "默认候选 PDF 所在目录，默认为 datasheets"},
+                    "board_name": {"type": "string"},
+                    "require_thermal_check": {"type": "boolean"},
                     "project_dir": {"type": "string", "description": "可选，关联 .eprj3 工程目录"},
                 },
                 "required": ["category", "orig_pdf", "orig_part", "conditions"],
@@ -497,6 +500,7 @@ class SpecGuardToolSession:
             candidate=self.sheets[cand_key],
             conditions=conditions,
             contexts=contexts or None,
+            require_thermal_check=args.get("require_thermal_check", False),
         )
         return self._record_signoff_results(results)
 
@@ -563,6 +567,7 @@ class SpecGuardToolSession:
             "id_cont_max_a": compact_params.get("id_max", {}).get("value"),
             "vgs_th_max_v": compact_params.get("vgs_th_max", {}).get("value"),
             "rds_on_max_mohm": compact_params.get("rds_on_max", {}).get("value"),
+            "rds_on_tiers": [t.model_dump(mode="json") for t in sheet.rds_on_tiers],
             "pd_max_w": compact_params.get("pd_max", {}).get("value"),
             "missing_fields": sheet.missing_fields,
             "params": compact_params,
@@ -606,7 +611,8 @@ class SpecGuardToolSession:
         report = compare_candidates(
             args["category"], args["orig_pdf"], args["orig_part"], args["conditions"],
             candidates=args.get("candidates"), datasheets_dir=args.get("datasheets_dir", "datasheets"),
-            project_dir=args.get("project_dir"),
+            project_dir=args.get("project_dir"), board_name=args.get("board_name"),
+            require_thermal_check=args.get("require_thermal_check", False),
         )
         # Keep the ranking evidence small enough for a tool message. A comparison does
         # not register a single-candidate sign-off for the session's ECO transaction.

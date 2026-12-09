@@ -305,34 +305,39 @@ def _thermal_tj(candidate, condition):
     vin = c.board(condition, "vin_max_v")
     vout = c.board(condition, "vout_expected_v")
     load = c.board(condition, "iout_max_ma", nonnegative=True)
-    ambient = c.board(condition, "ambient_temp_max_c")
     metric = candidate.params.get("rtheta_ja")
     kind = _NOM if metric and metric.value_type == _NOM else _MAX
     theta = c.spec(candidate, "candidate", "rtheta_ja", kind, "°C/W", allow_typ=True)
     ceiling = c.spec(candidate, "candidate", "tj_max", _MAX, "°C", section=_REC)
-    if c.gaps:
-        return c.result("")
+    ambient = c.board(condition, "ambient_temp_max_c")
+    if None in (vin, vout, load, theta, ceiling):
+        return c.result(""), None
 
     with localcontext() as ctx:
         ctx.prec = 64  # retain products of three decimal-valued measurements before comparison
-        vin, vout, load, ambient, theta, ceiling = (Decimal(str(v)) for v in
-                                                   (vin, vout, load, ambient, theta, ceiling))
+        vin, vout, load, theta, ceiling = (Decimal(str(v)) for v in (vin, vout, load, theta, ceiling))
         power = max(Decimal(0), vin - vout) * (load / 1000)
+        safe_ambient = float(round(ceiling - power * theta, 2))
+        c.formulas.append(f"Pd = max(0, {vin:g} - {vout:g}) × ({load:g} / 1000) = {power.normalize():f} W")
+        c.formulas.append(f"Ta_max = Tj_max - Pd × RθJA = {ceiling:g} - {power.normalize():f} × {theta:g} ≈ {safe_ambient:.2f} °C")
+        if ambient is None:
+            return c.result(""), safe_ambient
+        ambient = Decimal(str(ambient))
         junction = ambient + power * theta
         margin = ceiling - junction
         c.formulas.extend((
-            f"Pd = max(0, {vin:g} - {vout:g}) × ({load:g} / 1000) = {power.normalize():f} W",
             f"Tj_est = {ambient:g} °C + {power.normalize():f} W × {theta:g} °C/W = {junction.normalize():f} °C",
             f"tj_max - Tj_est = {ceiling:g} - {junction.normalize():f} = {_signed(margin)} °C",
         ))
         c.margins.append(float(margin))
         if margin < 0:
             c.failures.append("稳态估算结温超过手册推荐工作结温上限")
-    return c.result("稳态估算结温满足手册推荐工作结温上限")
+    return c.result("稳态估算结温满足手册推荐工作结温上限"), safe_ambient
 
 
 def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSheet,
-                              condition: OperatingCondition, context: Optional[RefdesContext] = None
+                              condition: OperatingCondition, context: Optional[RefdesContext] = None,
+                              *, require_thermal_check: bool = False
                               ) -> RefdesSignOffResult:
     """Evaluate independent constraints and retain all known violations and evidence gaps."""
     checks = [
@@ -343,8 +348,17 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
         _dropout(candidate, condition), _enable(candidate, condition), _capacitor(candidate, condition),
         _sources(original, candidate, condition, context),
     ]
-    if condition.ambient_temp_max_c is not None:
-        checks.append(_thermal_tj(candidate, condition))
+    thermal, safe_ambient = _thermal_tj(candidate, condition)
+    thermal_evaluated = thermal.margin is not None
+    warnings = []
+    if condition.ambient_temp_max_c is None:
+        detail = (f"按手册热阻反推最高允许环温仅 {safe_ambient:.2f} °C" if safe_ambient is not None
+                  else "缺少反推允许环温所需的工况或手册参数")
+        warnings.append(f"未填环境温度上限，仅完成 9 项电气初筛。{detail}，量产前必须补齐板级最高环温。")
+    elif not thermal_evaluated:
+        warnings.append(f"结温热裕量尚未验证。{thermal.reason}")
+    if condition.ambient_temp_max_c is not None or require_thermal_check:
+        checks.append(thermal)
     rejected = [c.check_id for c in checks if c.status == SignOffStatus.REJECT]
     review = [c.check_id for c in checks if c.status == SignOffStatus.MANUAL_REVIEW]
     status = SignOffStatus.REJECT if rejected else SignOffStatus.MANUAL_REVIEW if review else SignOffStatus.PASS
@@ -357,7 +371,9 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
     return RefdesSignOffResult(
         refdes=condition.refdes, original_part=original.part_number, candidate_part=candidate.part_number,
         original_manufacturer=original.manufacturer, candidate_manufacturer=candidate.manufacturer,
-        status=status, summary="。".join(notes) if notes else "该位号的全部核验项通过",
+        status=status, summary="。".join(notes) if notes else ("电气与结温核验通过" if thermal_evaluated else "9 项电气初筛通过，结温待核验"),
+        thermal_evaluated=thermal_evaluated, max_safe_ambient_c=safe_ambient, warnings=warnings,
+        signoff_scope="electrical_and_thermal" if thermal_evaluated else "electrical_only_thermal_unverified",
         checks=checks, condition=condition, supply_net=ctx.supply_net if ctx else None,
         output_net=ctx.output_net if ctx else None, en_net=ctx.en_net if ctx else None,
         gnd_net=ctx.gnd_net if ctx else None,
@@ -366,8 +382,10 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
 
 
 def evaluate_multi_refdes(original: DeviceSpecSheet, candidate: DeviceSpecSheet,
-                          conditions: list[OperatingCondition], contexts: Optional[dict[str, RefdesContext]] = None
+                          conditions: list[OperatingCondition], contexts: Optional[dict[str, RefdesContext]] = None,
+                          *, require_thermal_check: bool = False
                           ) -> list[RefdesSignOffResult]:
     """Evaluate in input order. Board conditions always belong to one reference designator."""
-    return [evaluate_ldo_substitution(original, candidate, c, (contexts or {}).get(c.refdes)) for c in conditions]
+    return [evaluate_ldo_substitution(original, candidate, c, (contexts or {}).get(c.refdes),
+                                      require_thermal_check=require_thermal_check) for c in conditions]
 

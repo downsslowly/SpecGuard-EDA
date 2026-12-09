@@ -155,6 +155,11 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 
 def cmd_extract_pdf(args: argparse.Namespace) -> int:
     sheet = _load_sheet(args.pdf_path, args.part_number, evidence_json=args.evidence_json)
+    if (Path(args.pdf_path).suffix.lower() == ".pdf" and not args.evidence_json
+            and not sheet.params and "datasheet_file" not in sheet.missing_fields):
+        mosfet = extract_mosfet_datasheet(args.pdf_path, args.part_number)
+        if "part_number" not in mosfet.missing_fields and "channel" in mosfet.params and mosfet.rds_on_tiers:
+            sheet = mosfet
     if args.out:
         Path(args.out).write_text(sheet.model_dump_json(indent=2), encoding="utf-8")
         console.print(f"[green]已保存结构化手册证据至[/green] {args.out}")
@@ -173,6 +178,14 @@ def cmd_extract_pdf(args: argparse.Namespace) -> int:
             else f"{p.value} {p.unit}"
         )
         tbl.add_row(k, val_s, p.value_type.value, p.condition or "-", f"{p.evidence.section} P.{p.evidence.page}")
+    for tier in sheet.rds_on_tiers:
+        gate = f"VGS={tier.vgs_test_v:g} V"
+        source = f"{tier.section} P.{tier.page}"
+        tbl.add_row("RDS(on)_max", f"{tier.rds_on_max_mohm:g} mΩ", tier.rating_basis.value,
+                    " · ".join(filter(None, (gate, tier.temperature_condition))), source)
+        for hot in tier.temperature_limits:
+            tbl.add_row("RDS(on)_max", f"{hot.rds_on_max_mohm:g} mΩ", tier.rating_basis.value,
+                        f"{gate} · TJ={hot.tj_c:g} °C", source)
     console.print(tbl)
     if sheet.missing_fields:
         console.print(f"[yellow]缺证字段[/yellow]: {', '.join(sheet.missing_fields)}")
@@ -191,7 +204,8 @@ def _run_signoff_core(args: argparse.Namespace):
             if cond.refdes in snap.components:
                 contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
 
-    results = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None)
+    results = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None,
+                                    require_thermal_check=args.require_thermal_check)
     return results
 
 
@@ -208,7 +222,8 @@ def _print_signoff_summary(results) -> None:
     }
     for r in results:
         c = color_map[r.status]
-        tbl.add_row(r.refdes, f"{r.original_part} → {r.candidate_part}", f"[{c}]{r.status.value}[/{c}]", r.summary)
+        tbl.add_row(r.refdes, f"{r.original_part} → {r.candidate_part}", f"[{c}]{r.status.value}[/{c}]",
+                    "\n".join([r.summary, *r.warnings]))
     console.print(tbl)
 
 
@@ -312,6 +327,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             raw.get("conditions") if isinstance(raw, dict) else raw,
             candidates=args.candidate, datasheets_dir=args.datasheets_dir,
             project_dir=args.project, board_name=args.board,
+            require_thermal_check=args.require_thermal_check,
         )
         outputs = [(args.out_json, lambda r: json.dumps(r, ensure_ascii=False, indent=2)),
                    (args.out_md, render_compare_markdown), (args.out_html, render_compare_html)]
@@ -329,10 +345,13 @@ def cmd_compare(args: argparse.Namespace) -> int:
     matrix = Table(title="多厂商候选 × 位号矩阵")
     for label in ["排名", "厂商", "候选料号", *refs, "通过位号最小裕量"]:
         matrix.add_column(Text(label))
+    if report["category"] == "mosfet":
+        matrix.add_column("待复核位号已通过电气项裕量")
     for row in report["ranking"]:
         statuses = [row["per_refdes"][ref]["status"] for ref in refs]
         matrix.add_row(str(row["rank"]), Text(row["manufacturer"] or "待核实"), Text(row["part_number"]),
-                       *(Text(state, style=colors[state]) for state in statuses), Text(row["pass_margin_summary"]))
+                       *(Text(state, style=colors[state]) for state in statuses), Text(row["pass_margin_summary"]),
+                       *([Text(row["review_margin_summary"])] if report["category"] == "mosfet" else []))
     console.print(matrix)
     decisions = Table(title="逐位号推荐")
     for label in ("位号", "动作", "料号", "工程依据"):
@@ -501,7 +520,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ins = sub.add_parser("inspect", help="解析 .eprj3 整目录工程并定位目标位号拓扑")
     p_ins.add_argument("project_dir", help=".eprj3 工程目录路径")
-    p_ins.add_argument("--board", help="指定 Board 名称")
+    p_ins.add_argument("--board", help="精确匹配板名、标题或 UUID，多 PCB 工程必填")
     p_ins.add_argument("--refdes", nargs="*", help="待定位的位号列表，例如 U3 U7")
     p_ins.add_argument("--draft-conditions", action="store_true", help="从目标位号拓扑生成待确认工况草案")
     p_ins.add_argument("--json", action="store_true", help="输出原始 JSON")
@@ -523,7 +542,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--cand-evidence-json", help="候选器件可选补充证据 JSON")
         sp.add_argument("--conditions", required=True, help="逐位号工况 JSON 文件路径")
         sp.add_argument("--project", help="关联 .eprj3 工程目录")
-        sp.add_argument("--board", help="指定 Board 名称")
+        sp.add_argument("--board", help="精确匹配板名、标题或 UUID，多 PCB 工程必填")
+        sp.add_argument("--require-thermal-check", action="store_true", help="要求结温核验，缺少 Ta 时转人工复核")
 
     p_so = sub.add_parser("signoff", help="执行确定性跨手册逐位号三态签核")
     _add_signoff_args(p_so)
@@ -538,7 +558,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--orig-part", required=True, help="原器件完整订货料号")
     p_cmp.add_argument("--conditions", required=True, help="逐位号工况 JSON 文件路径")
     p_cmp.add_argument("--project", help="关联 .eprj3 工程目录")
-    p_cmp.add_argument("--board", help="指定 Board 名称")
+    p_cmp.add_argument("--board", help="精确匹配板名、标题或 UUID，多 PCB 工程必填")
+    p_cmp.add_argument("--require-thermal-check", action="store_true", help="要求 LDO 结温核验")
     p_cmp.add_argument("--candidate", action="append", type=_compare_candidate, metavar="PDF::PART[::LCSC]",
                        help="可重复指定候选 PDF 路径、完整订货料号和可选立创编号")
     p_cmp.add_argument("--datasheets-dir", default="datasheets", help="默认候选目录的 PDF 所在路径")

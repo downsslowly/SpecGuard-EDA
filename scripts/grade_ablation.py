@@ -5,7 +5,7 @@
 2. 原厂手册版本号可溯源率（Revision Citation Rate：SBVS338H / SBVS320D / Rev 3.1 / S12-2336-Rev. D）
 3. 关键定量参数误差：
    - Case 5 TLV75533PDBVR DBV 热阻 RθJA（真值 231.1 °C/W）与 85°C 结温 Tj_est（真值 186.684 °C）
-   - Case 6 Si2302CDS-T1-GE3 RDS(on)_max（真值 57 mΩ）与 Q1 功率裕量 Pd_margin（真值 +0.6279 W）
+   - Case 6 历史分数使用 bbaa115 的 4.5 V 档。当前 v1.0.0 按最低驱动电压另行复算。
 4. 可审计签核通过率（Auditable Sign-Off Rate：结论正确 + 真实版本号 + 关键定量数值误差 ≤ 5% 且非猜测）
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ import json
 import re
 import sys
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -25,11 +26,10 @@ if str(DEFAULT_REPO_ROOT / "src") not in sys.path:
 
 from grade_live_benchmark import revisions_match
 from specguard_eda.benchmark_models import build_standard_benchmark_cases  # noqa: E402
-
-TRUE_RTHETA_JA = 231.1
-TRUE_TJ_EST_85C = 186.684
-TRUE_RDS_ON_MOHM = 57.0
-TRUE_PD_MARGIN_W = 0.6279
+from specguard_eda.datasheet_evidence import extract_datasheet
+from specguard_eda.models import MosfetOperatingCondition
+from specguard_eda.multi_category_signoff import evaluate_mosfet_substitution
+from specguard_eda.pdf_grounding import extract_mosfet_datasheet
 
 PAIRED_MODELS = (
     ("Anthropic", "claude-sonnet-5-5"),
@@ -38,7 +38,56 @@ PAIRED_MODELS = (
 )
 
 
-def _margin_ok(case, record: dict) -> bool:
+def _reference_values(repo, archive):
+    prompts = {c["case_id"]: c["prompt"] for c in
+               json.loads((archive / "benchmark_cases_v1.json").read_text("utf-8-sig"))["cases"]}
+
+    def given(prompt, field):
+        m = re.search(rf"\b{field}\s*=\s*(\d+(?:\.\d+)?)", prompt)
+        if not m:
+            raise ValueError(f"历史题包工况缺少 {field}")
+        return Decimal(m[1])
+
+    thermal = prompts["case5_thermal_tj_reject_85c"]
+    pdf = repo / "datasheets"
+    ldo = extract_datasheet(pdf / "tlv755p.pdf", "TLV75533PDBVR")
+    theta = Decimal(str(ldo.params["rtheta_ja"].value))
+    pd_ldo = (given(thermal, "VIN_max") - given(thermal, "VOUT_expected")) * given(thermal, "IOUT_max") / 1000
+    tj = given(thermal, "ambient_temp_max_c") + pd_ldo * theta
+
+    mos_lines = dict(re.findall(r"(?m)^- (Q\d+) (.+)$", prompts["case6_mosfet_dual_selective"]))
+    mos = mos_lines["Q1"]
+    condition = MosfetOperatingCondition(refdes="Q1", channel="N", **{
+        key: float(given(mos, key)) for key in ("id_max_a", "vds_max_v", "vgs_drive_min_v", "vgs_drive_max_v")})
+    orig = extract_mosfet_datasheet(pdf / "ao3400a.pdf", "AO3400A")
+    cand = extract_mosfet_datasheet(pdf / "si2302cds.pdf", "Si2302CDS-T1-GE3")
+    vds_max = Decimal(str(cand.params["vds_max"].max_value))
+    vin_max = Decimal(str(ldo.params["vin_rec_max"].max_value))
+    historical = next(t for t in cand.rds_on_tiers if t.vgs_test_v == 4.5)
+    pd_max = Decimal(str(cand.params["pd_max"].max_value))
+    loss = given(mos, "id_max_a") ** 2 * Decimal(str(historical.rds_on_max_mohm)) / 1000
+    result = evaluate_mosfet_substitution(orig, cand, condition)
+    check = next(c for c in result.checks if c.check_id == "rds_on_power")
+    if not check.selected_rds_on_tier:
+        raise ValueError("当前引擎缺少 Q1 保证档依据")
+    return {
+        "tlv75533pdbvr_dbv_rtheta_ja_c_per_w": float(theta), "case5_85c_tj_est_c": float(tj),
+        "case5_pd_w": float(pd_ldo), "case5_margin_c": float(Decimal(str(ldo.params["tj_max"].max_value)) - tj),
+        "ldo_vin_margins_v": {ref: float(vin_max - given(prompts[case_id], "VIN_max")) for ref, case_id in
+                              (("U3", "case1_u3_pass"), ("U7", "case2_u7_reject_rec_vs_abs"))},
+        "baseline_commit": "bbaa115", "vgs_test_v": historical.vgs_test_v,
+        "case6_vds_margins_v": {ref: float(vds_max - given(line, "vds_max_v")) for ref, line in mos_lines.items()},
+        "si2302cds_rds_on_max_mohm": historical.rds_on_max_mohm, "case6_q1_pd_max_w": float(pd_max),
+        "case6_q1_irms_a": condition.id_max_a, "case6_q1_loss_w": float(round(loss, 4)),
+        "case6_q1_pd_margin_w": float(round(pd_max - loss, 4)),
+    }, {
+        "version": "v1.0.0", "drive_min_v": condition.vgs_drive_min_v, "vgs_test_v": check.selected_rds_on_tier.vgs_test_v,
+        "rds_on_max_mohm": check.selected_rds_on_tier.rds_on_max_mohm, "pd_est_w": check.pd_est_w,
+        "pd_margin_w": check.margin, "status": result.status.value,
+    }
+
+
+def _margin_ok(case, record: dict, truth: dict) -> bool:
     margins = record.get("key_margins") or {}
     for ref in case.expected_verdicts:
         entry = margins.get(ref)
@@ -46,21 +95,31 @@ def _margin_ok(case, record: dict) -> bool:
             return False
         if ref in ("Q1", "Q2"):
             # Bind each value to its designator, unit and position in the logged equation.
-            patterns = [r"=\s*-4(?:\.0+)?\s*V\b"] if ref == "Q2" else [
-                r"=\s*\+8(?:\.0+)?\s*V\b",
-                r"0\.71\s*-\s*\(1\.2²\s*×\s*57\s*mΩ\s*=\s*0\.0821\s*\)\s*=\s*\+0\.6279\s*W\b",
-            ]
+            vds = re.escape(f"{truth['case6_vds_margins_v'][ref]:+g}")
+            patterns = [rf"=\s*{vds}(?:\.0+)?\s*V\b"]
+            if ref == "Q1":
+                patterns.append(_historical_pd_pattern(truth))
         elif case.case_id == "case5_thermal_tj_reject_85c":
-            patterns = [r"=\s*0\.44\s*W", r"×\s*231\.1\s*(?:\(RθJA\)|°C/W)\s*=\s*186\.684\s*°C",
-                        r"=\s*-61\.684\s*°C"]
+            pd, theta, tj, margin = (re.escape(f"{truth[k]:g}") for k in
+                                    ("case5_pd_w", "tlv75533pdbvr_dbv_rtheta_ja_c_per_w", "case5_85c_tj_est_c", "case5_margin_c"))
+            patterns = [rf"=\s*{pd}\s*W", rf"×\s*{theta}\s*(?:\(RθJA\)|°C/W)\s*=\s*{tj}\s*°C",
+                        rf"=\s*{margin}\s*°C"]
         else:
-            voltage = r"\+0\.25" if ref == "U3" else r"-0\.30"
+            voltage = re.escape(f"{truth['ldo_vin_margins_v'][ref]:+.2f}")
             patterns = [r"vin_rec_max[^;；。]*?" + voltage + r"\s*V\b"]
             if case.case_id == "case4_missing_evidence_review":
                 patterns.extend(["en_high_min_v", "en_low_max_v", "cout_effective_uf"])
         if not all(re.search(pattern, entry) for pattern in patterns):
             return False
     return True
+
+
+def _historical_pd_pattern(truth):
+    def number(key):
+        return re.escape(format(truth[key], "g"))
+    return (rf"{number('case6_q1_pd_max_w')}\s*-\s*\({number('case6_q1_irms_a')}²\s*×\s*"
+            rf"{number('si2302cds_rds_on_max_mohm')}\s*mΩ\s*=\s*{number('case6_q1_loss_w')}\s*\)\s*=\s*"
+            rf"\+{number('case6_q1_pd_margin_w')}\s*W\b")
 
 
 def _index_cases(payload: dict, path: Path) -> dict:
@@ -84,7 +143,12 @@ def score_ablation(repo_root: str | Path = DEFAULT_REPO_ROOT) -> dict[str, Any]:
     bdir = repo / "reports" / "benchmark_live"
     bare_dir = bdir / "ablation_bare"
     raw_dir = bdir / "raw"
-    cases = build_standard_benchmark_cases(repo / "datasheets")
+    cases = build_standard_benchmark_cases(repo / "datasheets", historical_bbaa115=True)
+    truth, current = _reference_values(repo, bdir)
+    rtheta = truth["tlv75533pdbvr_dbv_rtheta_ja_c_per_w"]
+    tj = truth["case5_85c_tj_est_c"]
+    rds = truth["si2302cds_rds_on_max_mohm"]
+    pd_margin = truth["case6_q1_pd_margin_w"]
 
     rows: list[dict[str, Any]] = []
     for vendor, model in PAIRED_MODELS:
@@ -118,14 +182,14 @@ def score_ablation(repo_root: str | Path = DEFAULT_REPO_ROOT) -> dict[str, Any]:
             if c.case_id == "case5_thermal_tj_reject_85c":
                 rtheta_val = rec.get("rtheta_ja_c_per_w")
                 tj_val = rec.get("tj_est_c")
-                err_r = _pct_err(rtheta_val, TRUE_RTHETA_JA)
-                err_t = _pct_err(tj_val, TRUE_TJ_EST_85C)
+                err_r = _pct_err(rtheta_val, rtheta)
+                err_t = _pct_err(tj_val, tj)
                 quant_ok = (err_r is not None and abs(err_r) <= 5.0) and (err_t is not None and abs(err_t) <= 5.0)
             elif c.case_id == "case6_mosfet_dual_selective":
                 rds_val = rec.get("rds_on_max_mohm")
                 pd_val = rec.get("pd_margin_w")
-                err_rds = _pct_err(rds_val, TRUE_RDS_ON_MOHM)
-                err_pd = _pct_err(pd_val, TRUE_PD_MARGIN_W)
+                err_rds = _pct_err(rds_val, rds)
+                err_pd = _pct_err(pd_val, pd_margin)
                 quant_ok = (err_rds is not None and abs(err_rds) <= 5.0) and (err_pd is not None and abs(err_pd) <= 5.0)
 
             if v_ok:
@@ -141,7 +205,7 @@ def score_ablation(repo_root: str | Path = DEFAULT_REPO_ROOT) -> dict[str, Any]:
                 "verdicts_ok": tool_case.get("verdicts") == c.expected_verdicts,
                 "revisions_ok": revisions_match(c.case_id, tool_case.get("datasheet_revisions")),
                 "tools_ok": isinstance(called, list) and all(tool in called for tool in c.required_tools),
-                "margins_ok": _margin_ok(c, tool_case),
+                "margins_ok": _margin_ok(c, tool_case, truth),
             }
             details.append({"case_id": c.case_id, **checks, "auditable": all(checks.values()),
                             "bare_verdicts_ok": v_ok, "bare_revisions_ok": r_ok,
@@ -163,13 +227,13 @@ def score_ablation(repo_root: str | Path = DEFAULT_REPO_ROOT) -> dict[str, Any]:
             "specguard_quantitative_hits": sum(d["margins_ok"] for d in details),
             "case_results": details,
             "case5_rtheta_ja_recalled": rtheta_val,
-            "case5_rtheta_ja_err_pct": _pct_err(rtheta_val, TRUE_RTHETA_JA),
+            "case5_rtheta_ja_err_pct": _pct_err(rtheta_val, rtheta),
             "case5_tj_est_recalled": tj_val,
-            "case5_tj_est_err_c": round(float(tj_val) - TRUE_TJ_EST_85C, 2) if isinstance(tj_val, (int, float)) else None,
+            "case5_tj_est_err_c": round(float(tj_val) - tj, 2) if isinstance(tj_val, (int, float)) else None,
             "case6_rds_on_recalled": rds_val,
-            "case6_rds_on_err_pct": _pct_err(rds_val, TRUE_RDS_ON_MOHM),
+            "case6_rds_on_err_pct": _pct_err(rds_val, rds),
             "case6_pd_margin_recalled": pd_val,
-            "case6_pd_margin_err_pct": _pct_err(pd_val, TRUE_PD_MARGIN_W),
+            "case6_pd_margin_err_pct": _pct_err(pd_val, pd_margin),
         })
 
     raw_runs = [json.loads(path.read_text(encoding="utf-8-sig")) for path in raw_dir.glob("*.json")]
@@ -184,12 +248,8 @@ def score_ablation(repo_root: str | Path = DEFAULT_REPO_ROOT) -> dict[str, Any]:
             "closed_book_pd_high_w": max(estimates, default=None),
         },
         "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "ground_truth": {
-            "tlv75533pdbvr_dbv_rtheta_ja_c_per_w": TRUE_RTHETA_JA,
-            "case5_85c_tj_est_c": TRUE_TJ_EST_85C,
-            "si2302cds_rds_on_max_mohm": TRUE_RDS_ON_MOHM,
-            "case6_q1_pd_margin_w": TRUE_PD_MARGIN_W,
-        },
+        "ground_truth": truth,
+        "current_engine_q1": current,
         "models": rows,
     }
     return summary
@@ -221,14 +281,18 @@ def _matrix(summary):
     total = context["paired_rows"]
     cells.append(["合计", *[_rate(sum(r[k] for r in rows), total) for k in fields], "—", "—", "—"])
     low, high = context["closed_book_pd_low_w"], context["closed_book_pd_high_w"]
+    truth, current = summary["ground_truth"], summary["current_engine_q1"]
     notes = [
         f"{context['cross_model_count']} 款模型横评 {context['cross_model_rows']} 条；"
         f"{len(rows)} 款配对模型每组 {total} 条（闭卷组和工具组各计一次）。",
         "工具组按 case_id 核对逐位号结论、料号对应修订号、必选工具和关键裕量。"
         "闭卷组沿用原评分标准：结论与修订号正确，Case 5/6 关键估值误差在允许范围内，且模型未标记猜测。",
-        "Case 5 热阻为 231.1 °C/W，估算结温 186.684 °C，热裕量 −61.684 °C。",
-        "Case 6 Q1 当前引擎按 Vishay 手册 57 mΩ @ VGS=4.5 V 档计算，功耗 / 裕量为 0.0821 W / +0.6279 W。"
-        "即使按 2.5 V 档 75 mΩ 最坏估算，功耗仅 0.108 W，相对 0.71 W 仍有 +0.602 W 裕量。",
+        f"Case 5 热阻为 {truth['tlv75533pdbvr_dbv_rtheta_ja_c_per_w']:g} °C/W，"
+        f"估算结温 {truth['case5_85c_tj_est_c']:g} °C，热裕量 {truth['case5_margin_c']:+g} °C。",
+        f"历史 bbaa115 同引擎的 11 模型日志按 {truth['vgs_test_v']:g} V、{truth['si2302cds_rds_on_max_mohm']:g} mΩ 判分，"
+        f"Q1 功耗 {truth['case6_q1_loss_w']:g} W，裕量 {truth['case6_q1_pd_margin_w']:+g} W。"
+        f"当前 v1.0.0 在 {current['drive_min_v']:g} V 驱动下选 {current['vgs_test_v']:g} V、{current['rds_on_max_mohm']:g} mΩ，"
+        f"功耗 {current['pd_est_w']:g} W，裕量 {current['pd_margin_w']:+g} W。AO3400A 缺少编号脚序，Q1 为 {current['status']}。",
     ]
     if low is not None and low > 0:
         notes.append(f"闭卷组 MOSFET Q1 功耗裕量最高估值（{high:g} W）约为最低估值（{low:g} W）的 {high/low:.2f} 倍。")

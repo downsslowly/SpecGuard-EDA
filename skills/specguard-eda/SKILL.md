@@ -29,11 +29,14 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
 2. **严禁混淆额定值等级**：
    - `Absolute Maximum Ratings`（绝对最大值）**绝不可**当作 `Recommended Operating Conditions`（推荐工作条件）；
    - `Typical`（典型值）**绝不可**当作 `Guaranteed Min/Max`（保证上下限）。
-3. **结温热裕量防烧片（第 10 项 `thermal_tj`）**：给出环境温度上限 `ambient_temp_max_c` 时，强制按 `Tj_est = Ta + (VIN_max - VOUT)·IOUT·RθJA ≤ TJ_max` 复核；即使 9 项电气边界全部通过，结温越限仍强制 `REJECT`。
+3. **结温热裕量防烧片（第 10 项 `thermal_tj`）**：给出环境温度上限 `ambient_temp_max_c` 时，强制按 `Tj_est = Ta + (VIN_max - VOUT)·IOUT·RθJA ≤ TJ_max` 复核，越限输出 `REJECT`。缺 Ta 时标明 `electrical_only_thermal_unverified`，报告 `max_safe_ambient_c` 和待补板级环温。使用 `--require-thermal-check` 将缺 Ta 的第十项标为 `MANUAL_REVIEW`。
 4. **同名异厂溯源拦截**：ECO 前校验板上器件制造商/立创编号与原件手册厂商一致性（如拦截用 AOS 手册给华朔 `C700953` 签核，仅放行原厂 AOS `C20917`）。
 5. **严禁凭记忆填补参数或猜测工况**：缺失 `VIN_min/max`、`IOUT_max`、`EN_high/low`、`COUT_effective` 或 MOSFET `VDS/ID/VGS` 时必须传 `null`，无硬指标越限时判 `MANUAL_REVIEW`。
 6. **同料多位号逐位号独立签核 + 用户显式确认闸门**：仅替换 `PASS` 位号，严格保留 `REJECT`/`MANUAL_REVIEW` 位号并输出人工改版指引；写盘 ECO 前必须经用户显式确认（CLI `--yes` / 交互 `y`，Agent `user_confirmed=true`，Web UI 严格布尔 `confirmed=true`）。
 7. **严禁在脏 PCB 上盲目全量导入**：ECO 前必须预检原理图与 PCB 是否存在未同步脏差异；支持 Tier-1 原生 `replace` 与 Tier-2 几何自适应引脚重连（含跨图元 `noConnect` 保留与 PCB 坐标复位）。
+
+8. MOSFET 只用满足 `VGS_test <= VGS_drive_min` 的最近 `GUARANTEED_MAX` 档计算 `I²R`，同时引用 `PD_max` 的散热测试条件。缺少适用档则人工复核。`VGS(th)` 只证明小电流开启。按原厂手册核实逐脚编号，缺证转人工，已证实的脚序冲突拒换。
+9. Generic IC 的 `constraints` 为空时返回 `MANUAL_REVIEW`。多 PCB 工程必须通过 `--board` 唯一选中板名、标题或 UUID，事务绑定同一 PCB UUID 直至重开核验。
 
 ## 标准工作流与 CLI 命令（与 `cli.py` 严格一致）
 
@@ -56,6 +59,7 @@ specguard inspect cases/Case2_Dual_MOSFET_LoadSwitch_Board --refdes Q1 Q2 --draf
 ```powershell
 specguard extract-pdf datasheets/tps7a20.pdf TPS7A2033PDBVR
 specguard extract-pdf datasheets/tlv755p.pdf TLV75533PDBVR
+specguard extract-pdf datasheets/si2302cds.pdf Si2302CDS-T1-GE3
 specguard pdf-search datasheets/ap2112.pdf --max-pages 5
 ```
 
@@ -94,7 +98,7 @@ specguard eco `
   --out-dir reports/eco_audit `
   --yes
 
-# MOSFET 选择性 ECO（仅替换 Q1，保留 Q2 原件 AOS C20917）
+# 当前 v1.0.0 预检：Q1 缺原件编号脚序，Q2 耐压超限，均保留 AOS C20917
 specguard mosfet-eco `
   --orig-pdf datasheets/ao3400a.pdf --orig-part AO3400A `
   --cand-pdf datasheets/si2302cds.pdf --cand-part Si2302CDS-T1-GE3 `
@@ -103,8 +107,10 @@ specguard mosfet-eco `
   --candidate-lcsc C10488 `
   --sandbox-root reports/sandboxes `
   --out-dir reports/mosfet_eco_audit `
-  --yes
+  --dry-run
 ```
+
+Case 2 的历史真机 ECO 记录了 Q1 换 C10488。历史 `bbaa115` 模型日志按 `4.5 V` 档判分。当前 `3.3 V` 驱动按 `2.5 V` 档复算，Vishay 为 `75 mΩ / +0.602 W`，Diodes 为 `120 mΩ / +0.6272 W`。量产前补齐 AO3400A 的编号脚序证据。
 
 #### Step 5：多厂商横向比选、多模型 6 用例横评与一键离线提交验收
 ```powershell
@@ -115,7 +121,7 @@ specguard compare `
   --project cases/Case1_Industrial_DualLDO_Board `
   --datasheets-dir datasheets
 specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_selftest --offline-selftest
-python scripts/verify_submission.py
+.\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
 最终必须核验保存重开后的全部硬断言为 `PASS`：

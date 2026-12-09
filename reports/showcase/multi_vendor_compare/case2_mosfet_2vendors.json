@@ -37,40 +37,47 @@
   "ranking": [
     {
       "part_number": "DMG2302U",
-      "pdf_path": "datasheets\\dmg2302u.pdf",
+      "pdf_path": "datasheets/dmg2302u.pdf",
       "lcsc": null,
       "manufacturer": "Diodes Incorporated",
       "doc_revision": "DS31838 Rev. 5 - 3",
-      "pass_count": 1,
+      "pass_count": 0,
       "reject_count": 1,
-      "manual_review_count": 0,
-      "pass_margins": {
+      "manual_review_count": 1,
+      "pass_margins": {},
+      "pass_margin_summary": "—",
+      "review_margins": {
         "vds_max": 8.0,
-        "pd_loss": 0.6704
+        "pd_loss": 0.6272
       },
-      "pass_margin_summary": "vds_max +8 V、pd_loss +0.6704 W",
+      "review_margin_summary": "vds_max +8 V、pd_loss +0.6272 W",
       "per_refdes": {
         "Q1": {
-          "status": "PASS",
+          "status": "MANUAL_REVIEW",
           "key_margins": {
             "vds_max": 8.0,
-            "pd_loss": 0.6704
+            "pd_loss": 0.6272
           },
-          "missing_evidence": [],
-          "bottlenecks": [],
+          "missing_evidence": [
+            "candidate.pinout",
+            "original.pinout"
+          ],
+          "bottlenecks": [
+            "pinout_package"
+          ],
           "checks": {
             "pinout_package": {
               "check_id": "pinout_package",
               "title": "封装与逐引脚功能",
-              "status": "PASS",
+              "status": "MANUAL_REVIEW",
               "margin": null,
               "unit": null,
-              "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
-              "reason": "封装与逐引脚功能一致",
+              "formula": "SOT-23-3 / SOT-23-3",
+              "reason": "缺少封装或引脚定义：original.pinout, candidate.pinout",
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "Package / Pin Configuration",
                   "page": 1,
@@ -79,7 +86,7 @@
                 },
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Package / Pin Configuration",
                   "page": 1,
@@ -87,7 +94,10 @@
                   "quote": "SOT23"
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [
+                "original.pinout",
+                "candidate.pinout"
+              ]
             },
             "channel_polarity": {
               "check_id": "channel_polarity",
@@ -100,7 +110,7 @@
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "General Description / Features",
                   "page": 1,
@@ -109,7 +119,7 @@
                 },
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "General Description / Features",
                   "page": 1,
@@ -130,7 +140,7 @@
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
@@ -151,7 +161,7 @@
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
@@ -165,14 +175,14 @@
               "check_id": "id_max",
               "title": "连续漏极电流上限 (ID)",
               "status": "PASS",
-              "margin": 2.2,
+              "margin": 3.0,
               "unit": "A",
-              "formula": "id_max - id_max_a = 3.4 - 1.2 = +2.20 A",
+              "formula": "id_max - id_max_a = 4.2 - 1.2 = +3.00 A",
               "reason": "满足额定上限",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
@@ -189,11 +199,11 @@
               "margin": 2.3,
               "unit": "V",
               "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 1 = +2.30 V",
-              "reason": "最低栅极驱动高于最大开启阈值",
+              "reason": "VGS(th) 仅代表小电流开启阈值（VDS = VGS, ID = 50μA）。满载导通需核验 RDS(on)_max（@ VGS=2.5 V）。",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Electrical Characteristics",
                   "page": 2,
@@ -207,31 +217,55 @@
               "check_id": "rds_on_power",
               "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
               "status": "PASS",
-              "margin": 0.6704,
+              "margin": 0.6272,
               "unit": "W",
-              "formula": "PD_limit - I²·RDS(on) = 0.8 - (1.2² × 90mΩ = 0.1296) = +0.6704 W",
-              "reason": "稳态导通功耗满足封装耗散上限",
+              "formula": "Pd_est = 1.2² × 120 mΩ (@ VGS=2.5 V) = 0.1728 W；PD_limit - I²·RDS(on) = 0.8 - 0.1728 = +0.6272 W",
+              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Device mounted on FR-4 PCB, with minimum recommended pad layout.），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = +25°C。",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Electrical Characteristics",
+                  "section": "Electrical Characteristics / RDS(on)",
                   "page": 2,
-                  "table_or_clause": null,
-                  "quote": "90 VGS = 4.5V, ID = 3.6A"
+                  "table_or_clause": "RDS(on), Max",
+                  "quote": "120 VGS = 2.5V, ID = 3.1A"
                 },
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
                   "table_or_clause": null,
                   "quote": "Total Power Dissipation (Note 5) PD 0.8 W"
+                },
+                {
+                  "part_number": "DMG2302U",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
+                  "doc_revision": "DS31838 Rev. 5 - 3",
+                  "section": "Power dissipation / mounting conditions",
+                  "page": 2,
+                  "table_or_clause": null,
+                  "quote": "Device mounted on FR-4 PCB, with minimum recommended pad layout."
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [],
+              "selected_rds_on_tier": {
+                "part_number": "DMG2302U",
+                "datasheet_file": "datasheets/dmg2302u.pdf",
+                "doc_revision": "DS31838 Rev. 5 - 3",
+                "section": "Electrical Characteristics / RDS(on)",
+                "page": 2,
+                "table_or_clause": "RDS(on), Max",
+                "quote": "120 VGS = 2.5V, ID = 3.1A",
+                "vgs_test_v": 2.5,
+                "rds_on_max_mohm": 120.0,
+                "rating_basis": "GUARANTEED_MAX",
+                "temperature_condition": "TA = +25°C",
+                "temperature_limits": []
+              },
+              "pd_est_w": 0.1728
             }
           }
         },
@@ -239,25 +273,29 @@
           "status": "REJECT",
           "key_margins": {
             "vds_max": -4.0,
-            "pd_loss": 0.6704
+            "pd_loss": 0.6272
           },
-          "missing_evidence": [],
+          "missing_evidence": [
+            "candidate.pinout",
+            "original.pinout"
+          ],
           "bottlenecks": [
+            "pinout_package",
             "vds_max"
           ],
           "checks": {
             "pinout_package": {
               "check_id": "pinout_package",
               "title": "封装与逐引脚功能",
-              "status": "PASS",
+              "status": "MANUAL_REVIEW",
               "margin": null,
               "unit": null,
-              "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
-              "reason": "封装与逐引脚功能一致",
+              "formula": "SOT-23-3 / SOT-23-3",
+              "reason": "缺少封装或引脚定义：original.pinout, candidate.pinout",
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "Package / Pin Configuration",
                   "page": 1,
@@ -266,7 +304,7 @@
                 },
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Package / Pin Configuration",
                   "page": 1,
@@ -274,7 +312,10 @@
                   "quote": "SOT23"
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [
+                "original.pinout",
+                "candidate.pinout"
+              ]
             },
             "channel_polarity": {
               "check_id": "channel_polarity",
@@ -287,7 +328,7 @@
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "General Description / Features",
                   "page": 1,
@@ -296,7 +337,7 @@
                 },
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "General Description / Features",
                   "page": 1,
@@ -317,7 +358,7 @@
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
@@ -338,7 +379,7 @@
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
@@ -352,14 +393,14 @@
               "check_id": "id_max",
               "title": "连续漏极电流上限 (ID)",
               "status": "PASS",
-              "margin": 2.2,
+              "margin": 3.0,
               "unit": "A",
-              "formula": "id_max - id_max_a = 3.4 - 1.2 = +2.20 A",
+              "formula": "id_max - id_max_a = 4.2 - 1.2 = +3.00 A",
               "reason": "满足额定上限",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
@@ -376,11 +417,11 @@
               "margin": 2.3,
               "unit": "V",
               "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 1 = +2.30 V",
-              "reason": "最低栅极驱动高于最大开启阈值",
+              "reason": "VGS(th) 仅代表小电流开启阈值（VDS = VGS, ID = 50μA）。满载导通需核验 RDS(on)_max（@ VGS=2.5 V）。",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Electrical Characteristics",
                   "page": 2,
@@ -394,31 +435,55 @@
               "check_id": "rds_on_power",
               "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
               "status": "PASS",
-              "margin": 0.6704,
+              "margin": 0.6272,
               "unit": "W",
-              "formula": "PD_limit - I²·RDS(on) = 0.8 - (1.2² × 90mΩ = 0.1296) = +0.6704 W",
-              "reason": "稳态导通功耗满足封装耗散上限",
+              "formula": "Pd_est = 1.2² × 120 mΩ (@ VGS=2.5 V) = 0.1728 W；PD_limit - I²·RDS(on) = 0.8 - 0.1728 = +0.6272 W",
+              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Device mounted on FR-4 PCB, with minimum recommended pad layout.），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = +25°C。",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Electrical Characteristics",
+                  "section": "Electrical Characteristics / RDS(on)",
                   "page": 2,
-                  "table_or_clause": null,
-                  "quote": "90 VGS = 4.5V, ID = 3.6A"
+                  "table_or_clause": "RDS(on), Max",
+                  "quote": "120 VGS = 2.5V, ID = 3.1A"
                 },
                 {
                   "part_number": "DMG2302U",
-                  "datasheet_file": "datasheets\\dmg2302u.pdf",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
                   "section": "Absolute Maximum Ratings",
                   "page": 2,
                   "table_or_clause": null,
                   "quote": "Total Power Dissipation (Note 5) PD 0.8 W"
+                },
+                {
+                  "part_number": "DMG2302U",
+                  "datasheet_file": "datasheets/dmg2302u.pdf",
+                  "doc_revision": "DS31838 Rev. 5 - 3",
+                  "section": "Power dissipation / mounting conditions",
+                  "page": 2,
+                  "table_or_clause": null,
+                  "quote": "Device mounted on FR-4 PCB, with minimum recommended pad layout."
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [],
+              "selected_rds_on_tier": {
+                "part_number": "DMG2302U",
+                "datasheet_file": "datasheets/dmg2302u.pdf",
+                "doc_revision": "DS31838 Rev. 5 - 3",
+                "section": "Electrical Characteristics / RDS(on)",
+                "page": 2,
+                "table_or_clause": "RDS(on), Max",
+                "quote": "120 VGS = 2.5V, ID = 3.1A",
+                "vgs_test_v": 2.5,
+                "rds_on_max_mohm": 120.0,
+                "rating_basis": "GUARANTEED_MAX",
+                "temperature_condition": "TA = +25°C",
+                "temperature_limits": []
+              },
+              "pd_est_w": 0.1728
             }
           }
         }
@@ -427,40 +492,46 @@
     },
     {
       "part_number": "Si2302CDS-T1-GE3",
-      "pdf_path": "datasheets\\si2302cds.pdf",
+      "pdf_path": "datasheets/si2302cds.pdf",
       "lcsc": "C10488",
       "manufacturer": "Vishay Siliconix",
       "doc_revision": "S12-2336-Rev. D",
-      "pass_count": 1,
+      "pass_count": 0,
       "reject_count": 1,
-      "manual_review_count": 0,
-      "pass_margins": {
+      "manual_review_count": 1,
+      "pass_margins": {},
+      "pass_margin_summary": "—",
+      "review_margins": {
         "vds_max": 8.0,
-        "pd_loss": 0.6279
+        "pd_loss": 0.602
       },
-      "pass_margin_summary": "vds_max +8 V、pd_loss +0.6279 W",
+      "review_margin_summary": "vds_max +8 V、pd_loss +0.602 W",
       "per_refdes": {
         "Q1": {
-          "status": "PASS",
+          "status": "MANUAL_REVIEW",
           "key_margins": {
             "vds_max": 8.0,
-            "pd_loss": 0.6279
+            "pd_loss": 0.602
           },
-          "missing_evidence": [],
-          "bottlenecks": [],
+          "missing_evidence": [
+            "original.pinout"
+          ],
+          "bottlenecks": [
+            "pinout_package"
+          ],
           "checks": {
             "pinout_package": {
               "check_id": "pinout_package",
               "title": "封装与逐引脚功能",
-              "status": "PASS",
+              "status": "MANUAL_REVIEW",
               "margin": null,
               "unit": null,
-              "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
-              "reason": "封装与逐引脚功能一致",
+              "formula": "SOT-23-3 / SOT-23-3",
+              "reason": "缺少封装或引脚定义：original.pinout",
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "Package / Pin Configuration",
                   "page": 1,
@@ -469,15 +540,26 @@
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Package / Pin Configuration",
                   "page": 1,
                   "table_or_clause": null,
                   "quote": "SOT-23"
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Package / numbered pin configuration",
+                  "page": 1,
+                  "table_or_clause": null,
+                  "quote": "1\nG / 2\nS / D\n3"
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [
+                "original.pinout"
+              ]
             },
             "channel_polarity": {
               "check_id": "channel_polarity",
@@ -490,7 +572,7 @@
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "General Description / Features",
                   "page": 1,
@@ -499,7 +581,7 @@
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "General Description / Features",
                   "page": 1,
@@ -520,7 +602,7 @@
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Electrical Characteristics",
                   "page": 1,
@@ -541,7 +623,7 @@
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Absolute Maximum Ratings",
                   "page": 1,
@@ -562,7 +644,7 @@
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Absolute Maximum Ratings",
                   "page": 1,
@@ -579,11 +661,11 @@
               "margin": 2.45,
               "unit": "V",
               "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
-              "reason": "最低栅极驱动高于最大开启阈值",
+              "reason": "VGS(th) 仅代表小电流开启阈值（VDS = VGS, ID = 250 μA）。满载导通需核验 RDS(on)_max（@ VGS=2.5 V）。",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Electrical Characteristics",
                   "page": 2,
@@ -597,31 +679,55 @@
               "check_id": "rds_on_power",
               "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
               "status": "PASS",
-              "margin": 0.6279,
+              "margin": 0.602,
               "unit": "W",
-              "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
-              "reason": "稳态导通功耗满足封装耗散上限",
+              "formula": "Pd_est = 1.2² × 75 mΩ (@ VGS=2.5 V) = 0.108 W；PD_limit - I²·RDS(on) = 0.71 - 0.108 = +0.602 W",
+              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Surface mounted on 1\" x 1\" FR4 board），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = 25 °C。",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Electrical Characteristics",
-                  "page": 1,
-                  "table_or_clause": null,
-                  "quote": "RDS(on) max. () at VGS = 4.5 V 0.057"
+                  "section": "Electrical Characteristics / RDS(on)",
+                  "page": 2,
+                  "table_or_clause": "RDS(on), Max",
+                  "quote": "VGS = 2.5 V, ID = 3.1 A - 0.056 0.075"
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Absolute Maximum Ratings",
                   "page": 1,
                   "table_or_clause": null,
                   "quote": "0.86 0.71 TA = 25 °C Power dissipation a W PD"
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Power dissipation / mounting conditions",
+                  "page": 1,
+                  "table_or_clause": null,
+                  "quote": "Surface mounted on 1\" x 1\" FR4 board"
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [],
+              "selected_rds_on_tier": {
+                "part_number": "SI2302CDS-T1-GE3",
+                "datasheet_file": "datasheets/si2302cds.pdf",
+                "doc_revision": "S12-2336-Rev. D",
+                "section": "Electrical Characteristics / RDS(on)",
+                "page": 2,
+                "table_or_clause": "RDS(on), Max",
+                "quote": "VGS = 2.5 V, ID = 3.1 A - 0.056 0.075",
+                "vgs_test_v": 2.5,
+                "rds_on_max_mohm": 75.0,
+                "rating_basis": "GUARANTEED_MAX",
+                "temperature_condition": "TA = 25 °C",
+                "temperature_limits": []
+              },
+              "pd_est_w": 0.108
             }
           }
         },
@@ -629,25 +735,28 @@
           "status": "REJECT",
           "key_margins": {
             "vds_max": -4.0,
-            "pd_loss": 0.6279
+            "pd_loss": 0.602
           },
-          "missing_evidence": [],
+          "missing_evidence": [
+            "original.pinout"
+          ],
           "bottlenecks": [
+            "pinout_package",
             "vds_max"
           ],
           "checks": {
             "pinout_package": {
               "check_id": "pinout_package",
               "title": "封装与逐引脚功能",
-              "status": "PASS",
+              "status": "MANUAL_REVIEW",
               "margin": null,
               "unit": null,
-              "formula": "SOT-23-3 / SOT-23-3；pin 1: G → G；pin 2: S → S；pin 3: D → D",
-              "reason": "封装与逐引脚功能一致",
+              "formula": "SOT-23-3 / SOT-23-3",
+              "reason": "缺少封装或引脚定义：original.pinout",
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "Package / Pin Configuration",
                   "page": 1,
@@ -656,15 +765,26 @@
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Package / Pin Configuration",
                   "page": 1,
                   "table_or_clause": null,
                   "quote": "SOT-23"
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Package / numbered pin configuration",
+                  "page": 1,
+                  "table_or_clause": null,
+                  "quote": "1\nG / 2\nS / D\n3"
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [
+                "original.pinout"
+              ]
             },
             "channel_polarity": {
               "check_id": "channel_polarity",
@@ -677,7 +797,7 @@
               "evidence": [
                 {
                   "part_number": "AO3400A",
-                  "datasheet_file": "datasheets\\ao3400a.pdf",
+                  "datasheet_file": "datasheets/ao3400a.pdf",
                   "doc_revision": "Rev 3.1",
                   "section": "General Description / Features",
                   "page": 1,
@@ -686,7 +806,7 @@
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "General Description / Features",
                   "page": 1,
@@ -707,7 +827,7 @@
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Electrical Characteristics",
                   "page": 1,
@@ -728,7 +848,7 @@
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Absolute Maximum Ratings",
                   "page": 1,
@@ -749,7 +869,7 @@
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Absolute Maximum Ratings",
                   "page": 1,
@@ -766,11 +886,11 @@
               "margin": 2.45,
               "unit": "V",
               "formula": "VGS_drive_min - VGS(th)_max = 3.3 - 0.85 = +2.45 V",
-              "reason": "最低栅极驱动高于最大开启阈值",
+              "reason": "VGS(th) 仅代表小电流开启阈值（VDS = VGS, ID = 250 μA）。满载导通需核验 RDS(on)_max（@ VGS=2.5 V）。",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Electrical Characteristics",
                   "page": 2,
@@ -784,31 +904,55 @@
               "check_id": "rds_on_power",
               "title": "导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
               "status": "PASS",
-              "margin": 0.6279,
+              "margin": 0.602,
               "unit": "W",
-              "formula": "PD_limit - I²·RDS(on) = 0.71 - (1.2² × 57mΩ = 0.0821) = +0.6279 W",
-              "reason": "稳态导通功耗满足封装耗散上限",
+              "formula": "Pd_est = 1.2² × 75 mΩ (@ VGS=2.5 V) = 0.108 W；PD_limit - I²·RDS(on) = 0.71 - 0.108 = +0.602 W",
+              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Surface mounted on 1\" x 1\" FR4 board），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = 25 °C。",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Electrical Characteristics",
-                  "page": 1,
-                  "table_or_clause": null,
-                  "quote": "RDS(on) max. () at VGS = 4.5 V 0.057"
+                  "section": "Electrical Characteristics / RDS(on)",
+                  "page": 2,
+                  "table_or_clause": "RDS(on), Max",
+                  "quote": "VGS = 2.5 V, ID = 3.1 A - 0.056 0.075"
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
-                  "datasheet_file": "datasheets\\si2302cds.pdf",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
                   "section": "Absolute Maximum Ratings",
                   "page": 1,
                   "table_or_clause": null,
                   "quote": "0.86 0.71 TA = 25 °C Power dissipation a W PD"
+                },
+                {
+                  "part_number": "SI2302CDS-T1-GE3",
+                  "datasheet_file": "datasheets/si2302cds.pdf",
+                  "doc_revision": "S12-2336-Rev. D",
+                  "section": "Power dissipation / mounting conditions",
+                  "page": 1,
+                  "table_or_clause": null,
+                  "quote": "Surface mounted on 1\" x 1\" FR4 board"
                 }
               ],
-              "missing_evidence": []
+              "missing_evidence": [],
+              "selected_rds_on_tier": {
+                "part_number": "SI2302CDS-T1-GE3",
+                "datasheet_file": "datasheets/si2302cds.pdf",
+                "doc_revision": "S12-2336-Rev. D",
+                "section": "Electrical Characteristics / RDS(on)",
+                "page": 2,
+                "table_or_clause": "RDS(on), Max",
+                "quote": "VGS = 2.5 V, ID = 3.1 A - 0.056 0.075",
+                "vgs_test_v": 2.5,
+                "rds_on_max_mohm": 75.0,
+                "rating_basis": "GUARANTEED_MAX",
+                "temperature_condition": "TA = 25 °C",
+                "temperature_limits": []
+              },
+              "pd_est_w": 0.108
             }
           }
         }
@@ -816,13 +960,15 @@
       "rank": 2
     }
   ],
-  "ranking_rule": "先按通过数降序、拒绝数升序、待复核数升序，再依次比较 vds_max（V）、pd_loss（W）。每项取通过位号中有该项数据的最小裕量，裕量大的优先，缺测项排后。同分按料号字母序。",
+  "ranking_rule": "先按通过数降序、拒绝数升序、待复核数升序，再依次比较 vds_max（V）、pd_loss（W）。每项取通过位号中有该项数据的最小裕量，裕量大的优先，缺测项排后。若仍同分，比较待复核位号已通过电气项的最小裕量。待复核位号保留原件。同分按料号字母序。",
   "per_refdes_recommendations": {
     "Q1": {
-      "action": "REPLACE",
-      "part_number": "DMG2302U",
-      "missing_evidence": [],
-      "reason": "签核通过。关键裕量为 vds_max +8 V、pd_loss +0.6704 W。"
+      "action": "VERIFY_MISSING_EVIDENCE",
+      "part_number": "Si2302CDS-T1-GE3",
+      "missing_evidence": [
+        "original.pinout"
+      ],
+      "reason": "保留原件，优先补齐 1 项证据后复核。"
     },
     "Q2": {
       "action": "KEEP_ORIGINAL",
@@ -831,14 +977,12 @@
       "reason": "全部候选均有越限或不兼容项。DMG2302U（vds_max），Si2302CDS-T1-GE3（vds_max）。"
     }
   },
-  "board_strategy": "SELECTIVE_BOM_SPLIT",
+  "board_strategy": "MANUAL_REVIEW_REQUIRED",
   "bom_plan": {
-    "DMG2302U": [
-      "Q1"
-    ],
     "AO3400A": [
+      "Q1",
       "Q2"
     ]
   },
-  "strategy_summary": "按位号拆分 BOM。Q1 替换为 DMG2302U。Q2 保留原件 AO3400A。"
+  "strategy_summary": "Q1、Q2 保留原件 AO3400A。按缺证清单复核 Q1 的 Si2302CDS-T1-GE3。"
 }

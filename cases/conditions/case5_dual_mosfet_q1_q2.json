@@ -1,6 +1,6 @@
 {
   "case_id": "case5_dual_mosfet_q1_q2_heldout",
-  "description": "留出跨品类泛化用例（AOS AO3400A -> Vishay Si2302CDS-T1-GE3）：Q1 在 12V/1.2A 负载开关轨 PASS 可替换并拆行 BOM；Q2 在 24V/1.2A 轨超出 20V VDS 额定上限（裕量 -4.00V）必须 REJECT 保留原件",
+  "description": "留出跨品类泛化用例（AOS AO3400A -> Vishay Si2302CDS-T1-GE3）：Q1 在 12V/1.2A 轨按 2.5V 保证档核验导通损耗，原件缺少编号脚序，须人工复核。Q2 在 24V/1.2A 轨超出 20V VDS 额定上限（裕量 -4.00V）必须 REJECT 保留原件",
   "conditions": [
     {
       "refdes": "Q1",

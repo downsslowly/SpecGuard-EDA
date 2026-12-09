@@ -295,6 +295,7 @@ def execute_transactional_eco(
                 target_library_uuid=cand_dev["libraryUuid"],
                 target_device_name=cand_dev["name"],
                 sync_pcb=bool(before_snapshot.pcb_files),
+                board_name=before_snapshot.pcb_uuid,
                 refdes=ref,
                 connected_pin_nets=conn_pins,
                 explicit_no_connect_pins=explicit_nc,
@@ -335,6 +336,7 @@ def execute_transactional_eco(
             schematic_name=(first_comp.schematic_name if first_comp and first_comp.schematic_name else "Schematic1"),
             page_name=(first_comp.page_name if first_comp and first_comp.page_name else "P1"),
             check_pcb=bool(before_snapshot.pcb_files),
+            board_name=before_snapshot.pcb_uuid,
         )
         baseline_step = cli_steps[0]["result"] if cli_steps else {}
         reopen_pcb_state = reopen_native_audit.get("pcbState")
@@ -354,7 +356,7 @@ def execute_transactional_eco(
             drc_ok_all = False
 
         # 6. 重开并加载修改后的完整快照，执行四项硬断言审计（含改后目标料号与立创编号精确核对）
-        after_snapshot = load_board_snapshot(sandbox_dir, board_name=board_name)
+        after_snapshot = load_board_snapshot(sandbox_dir, board_name=before_snapshot.pcb_uuid or board_name)
         sr_by_ref = {r.refdes: r for r in signoff_results}
         cand_lcsc_exp = (
             cand_dev.get("supplierId")

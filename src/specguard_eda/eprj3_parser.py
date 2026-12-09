@@ -34,12 +34,15 @@ PCB_ROUTING_TYPES = frozenset({
 NON_BOM_TAGS = frozenset({"特殊器件", "Drawing", "NetFlag", "NetPort"})
 
 
-def parse_v3_log_file(path: Path) -> dict[tuple[str, str], dict[tuple[str, str], tuple[int, Any, Any]]]:
+V3Documents = dict[tuple[str, str], dict[tuple[str, str], tuple[int, Any, Any]]]
+
+
+def parse_v3_log_file(path: Path) -> V3Documents:
     """解析 V3 `.esch2` / `.epcb2` / `.epan2` 日志文件，按最终一致性归并每个内嵌文档的最新记录。
 
     返回: {(docType, docUuid): {(recordType, serializedId): (ticket, rawId, body_or_None)}}
     """
-    docs: dict[tuple[str, str], dict[tuple[str, str], tuple[int, Any, Any]]] = {}
+    docs: V3Documents = {}
     deleted_docs: set[tuple[str, str]] = set()
     cur_doc: Optional[tuple[str, str]] = None
 
@@ -144,13 +147,11 @@ class _UnionFind:
 
 
 def _extract_schematic_page(
-    esch_path: Path,
+    docs: V3Documents,
     schematic_name: str,
     page_name: str,
 ) -> tuple[dict[str, ComponentInstance], dict[str, list[str]]]:
     """解析单个 `.esch2` 图页，返回真实器件实例（按 Refdes）与页面级网络表。"""
-    docs = parse_v3_log_file(esch_path)
-
     # 1. 索引内嵌 DEVICE、FOOTPRINT、SYMBOL 定义（仅用于继承元数据与引脚几何，绝不计作板上实例）
     device_meta: dict[str, dict[str, Any]] = {}
     symbol_pins: dict[str, list[dict[str, Any]]] = {}
@@ -358,11 +359,9 @@ def _extract_schematic_page(
 
 
 def _extract_pcb_file(
-    epcb_path: Path,
+    docs: V3Documents,
 ) -> tuple[dict[str, PcbComponentSnapshot], int, int, int, str]:
     """解析单个 `.epcb2` 文件，提取所有器件的坐标、封装、权威 `pad→net` 映射及布线几何指纹。"""
-    docs = parse_v3_log_file(epcb_path)
-
     device_meta: dict[str, dict[str, Any]] = {}
     footprint_titles: dict[str, str] = {}
     for (doc_type, doc_uuid), recs in docs.items():
@@ -473,6 +472,27 @@ def _extract_pcb_file(
     return pcb_comps, track_count, via_count, copper_count, digest
 
 
+def select_pcb(pcbs: list[dict[str, Any]], board_name: Optional[str] = None) -> dict[str, Any]:
+    """Resolve one PCB by exact PCB/owner identity in the index or editor inventory."""
+    if board_name is not None and not board_name.strip():
+        raise ValueError("目标 PCB 名称或 UUID 不能为空")
+    matches = []
+    for pcb in pcbs:
+        identifiers = [pcb.get(k) for k in ("uuid", "name", "title", "parentBoardName", "boardName", "boardUuid")]
+        board = pcb.get("board")
+        if isinstance(board, dict):
+            identifiers.extend(board.get(k) for k in ("uuid", "name", "title"))
+        else:
+            identifiers.append(board)
+        if board_name is None or board_name in identifiers:
+            matches.append(pcb)
+    if not matches:
+        raise ValueError(f"未找到目标 PCB（board_name={board_name!r}）")
+    if len(matches) != 1 or not matches[0].get("uuid"):
+        raise ValueError(f"PCB 选择存在歧义或缺少 UUID，请指定唯一名称或 UUID（board_name={board_name!r}）")
+    return matches[0]
+
+
 def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = None) -> BoardSnapshot:
     """加载整个 `.eprj3` 目录中选定 Board 的原理图、PCB、BOM 与焊盘网络快照。"""
     pdir = Path(project_dir)
@@ -482,73 +502,94 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
     eprj3_files = list(pdir.glob("*.eprj3"))
     if not eprj3_files:
         raise FileNotFoundError(f"目录下未找到 .eprj3 索引文件: {pdir}")
+    if len(eprj3_files) != 1:
+        raise ValueError(f"工程目录含多个 .eprj3 索引，无法唯一定位目标 PCB: {pdir}")
 
     index_data = json.loads(eprj3_files[0].read_text(encoding="utf-8"))
     project_name = str(index_data.get("name") or pdir.name)
     profile = index_data.get("profile") if isinstance(index_data.get("profile"), dict) else {}
 
     boards_map = profile.get("boards") or {}
-    selected_board_uuid: Optional[str] = None
-    selected_board_title = board_name or "Board1"
+    pcb_files = sorted((pdir / "pcb").glob("*.epcb2"))
+    if not board_name and len(pcb_files) > 1:
+        raise ValueError("多 PCB 工程必须指定唯一 board_name 或 PCB UUID")
+    pcb_index = []
+    for uuid, info in (profile.get("pcbs") or {}).items():
+        owner = info.get("board")
+        board = boards_map.get(owner, {})
+        pcb_index.append({**info, "uuid": info.get("uuid") or uuid,
+                          "board": {**board, "uuid": owner}})
+    if not pcb_index:
+        if len(pcb_files) > 1:
+            raise ValueError("多 PCB 工程缺少 PCB 与 Board 的索引关系")
+        # A legacy single-file project can still bind its real document UUID.
+        for file in pcb_files:
+            pcb_index.extend({"uuid": uid, "title": file.stem} for kind, uid in parse_v3_log_file(file) if kind == "PCB")
+    pcb = select_pcb(pcb_index, board_name) if pcb_index or board_name is not None else {}
+    pcb_uuid = pcb.get("uuid")
+    board = pcb.get("board") or {}
+    selected_board_uuid = board.get("uuid")
+    selected_board_title = board.get("title") or board.get("name") or pcb.get("title") or "Board1"
 
-    for buuid, binfo in boards_map.items():
-        if not isinstance(binfo, dict):
-            continue
-        btitle = str(binfo.get("title") or binfo.get("name") or buuid)
-        if board_name is None or btitle == board_name:
-            selected_board_uuid = str(buuid)
-            selected_board_title = btitle
-            break
-
-    # 筛选属于该 Board 的原理图与 PCB 名称（兼容索引缺失时按目录兜底）
-    target_sch_names: set[str] = set()
-    for _, sinfo in (profile.get("schematics") or {}).items():
-        if isinstance(sinfo, dict):
-            if selected_board_uuid is None or sinfo.get("board") == selected_board_uuid:
-                if sinfo.get("name"):
-                    target_sch_names.add(str(sinfo["name"]))
-
-    target_pcb_names: set[str] = set()
-    for _, pinfo in (profile.get("pcbs") or {}).items():
-        if isinstance(pinfo, dict):
-            if selected_board_uuid is None or pinfo.get("board") == selected_board_uuid:
-                t = pinfo.get("title") or pinfo.get("name")
-                if t:
-                    target_pcb_names.add(str(t).lower())
+    target_schematics = {
+        info.get("uuid") or uid: info["name"] for uid, info in (profile.get("schematics") or {}).items()
+        if info.get("name") and (selected_board_uuid is None or info.get("board") == selected_board_uuid)
+    }
+    multi_pcb = len(pcb_files) > 1 or len(pcb_index) > 1
+    target_pages = {
+        info.get("uuid") or uid: (target_schematics[info["schematic_uuid"]], info.get("title") or info.get("name"))
+        for uid, info in (profile.get("sheets") or {}).items() if info.get("schematic_uuid") in target_schematics
+    }
+    if multi_pcb and (not selected_board_uuid or not target_pages):
+        raise ValueError("多 PCB 工程缺少目标 Board 的原理图或图页 UUID 绑定")
 
     all_components: dict[str, ComponentInstance] = {}
     all_nets: dict[str, list[str]] = {}
     sch_files_rel: list[str] = []
+    seen_pages: set[str] = set()
 
     sch_root = pdir / "sch"
     if sch_root.is_dir():
         for esch in sorted(sch_root.rglob("*.esch2")):
             sch_folder = esch.parent.name
-            if target_sch_names and sch_folder not in target_sch_names:
+            page_name = esch.stem
+            if not multi_pcb and target_schematics and sch_folder not in target_schematics.values():
                 continue
+            docs = parse_v3_log_file(esch)
+            if multi_pcb:
+                page_ids = {uid for kind, uid in docs if kind == "SCH_PAGE"}
+                if not page_ids.intersection(target_pages):
+                    continue
+                if len(page_ids) != 1 or seen_pages.intersection(page_ids):
+                    raise ValueError("目标 PCB 的原理图页 UUID 在源文件中存在歧义")
+                page_id = next(iter(page_ids))
+                seen_pages.add(page_id)
+                sch_folder, title = target_pages[page_id]
+                page_name = title or page_name
             sch_files_rel.append(str(esch.relative_to(pdir)))
-            comps, page_nets = _extract_schematic_page(esch, sch_folder, esch.stem)
+            comps, page_nets = _extract_schematic_page(docs, sch_folder, page_name)
             all_components.update(comps)
             for net_name, endpoints in page_nets.items():
                 all_nets.setdefault(net_name, []).extend(endpoints)
+    if multi_pcb and seen_pages != set(target_pages):
+        raise ValueError("未找到目标 PCB 绑定的全部原理图页源文件")
 
     all_pcb_comps: dict[str, PcbComponentSnapshot] = {}
     pcb_files_rel: list[str] = []
     total_tracks = total_vias = total_copper = 0
     pcb_digests: list[str] = []
 
-    pcb_root = pdir / "pcb"
-    if pcb_root.is_dir():
-        for epcb in sorted(pcb_root.glob("*.epcb2")):
-            if target_pcb_names and epcb.stem.lower() not in target_pcb_names:
-                continue
-            pcb_files_rel.append(str(epcb.relative_to(pdir)))
-            pcomps, tc, vc, cc, dg = _extract_pcb_file(epcb)
-            all_pcb_comps.update(pcomps)
-            total_tracks += tc
-            total_vias += vc
-            total_copper += cc
-            pcb_digests.append(f"{epcb.name}:{dg}")
+    for epcb in pcb_files:
+        docs = parse_v3_log_file(epcb)
+        if ("PCB", pcb_uuid) not in docs:
+            continue
+        if pcb_files_rel or sum(kind == "PCB" for kind, _ in docs) != 1:
+            raise ValueError(f"PCB 源文件中的文档 UUID 绑定存在歧义（{pcb_uuid}）")
+        pcb_files_rel.append(str(epcb.relative_to(pdir)))
+        all_pcb_comps, total_tracks, total_vias, total_copper, dg = _extract_pcb_file(docs)
+        pcb_digests.append(f"{epcb.name}:{dg}")
+    if pcb_uuid and not pcb_files_rel:
+        raise ValueError(f"未找到索引指定的 PCB 源文件（{pcb_uuid}）")
 
     # 若原理图某器件 pin_nets 缺失而 PCB PAD_NET 有权威网络，回填补齐
     for refdes, comp in all_components.items():
@@ -576,6 +617,7 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
         project_dir=str(pdir),
         project_name=project_name,
         board_name=selected_board_title,
+        pcb_uuid=pcb_uuid,
         schematic_files=sch_files_rel,
         pcb_files=pcb_files_rel,
         components=all_components,

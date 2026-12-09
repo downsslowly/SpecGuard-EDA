@@ -41,7 +41,7 @@
   "ranking": [
     {
       "part_number": "TLV75533PDBVR",
-      "pdf_path": "datasheets\\tlv755p.pdf",
+      "pdf_path": "datasheets/tlv755p.pdf",
       "lcsc": "C404027",
       "manufacturer": "Texas Instruments",
       "doc_revision": "SBVS320D",
@@ -55,6 +55,12 @@
       "per_refdes": {
         "U3": {
           "status": "PASS",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": 25.86,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 25.86 °C，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.25
           },
@@ -72,7 +78,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -81,7 +87,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -90,7 +96,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 28,
@@ -99,7 +105,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "4 Pin Configuration and Functions",
                   "page": 3,
@@ -120,7 +126,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -129,7 +135,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 23,
@@ -150,7 +156,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -171,7 +177,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -192,7 +198,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -213,7 +219,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.5 Electrical Characteristics (continued)",
                   "page": 6,
@@ -222,7 +228,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -243,7 +249,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.5 Electrical Characteristics (continued)",
                   "page": 6,
@@ -252,7 +258,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.5 Electrical Characteristics (continued)",
                   "page": 6,
@@ -273,7 +279,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "4 Pin Configuration and Functions",
                   "page": 3,
@@ -282,7 +288,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -303,7 +309,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.1 Absolute Maximum Ratings",
                   "page": 4,
@@ -312,7 +318,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -326,6 +332,12 @@
         },
         "U7": {
           "status": "REJECT",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": -2.1,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 -2.10 °C，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": -0.3
           },
@@ -345,7 +357,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -354,7 +366,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -363,7 +375,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 28,
@@ -372,7 +384,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "4 Pin Configuration and Functions",
                   "page": 3,
@@ -393,7 +405,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -402,7 +414,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 23,
@@ -423,7 +435,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -432,7 +444,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.1 Absolute Maximum Ratings",
                   "page": 4,
@@ -453,7 +465,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -474,7 +486,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -495,7 +507,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.5 Electrical Characteristics (continued)",
                   "page": 6,
@@ -504,7 +516,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -525,7 +537,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.5 Electrical Characteristics (continued)",
                   "page": 6,
@@ -534,7 +546,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.5 Electrical Characteristics (continued)",
                   "page": 6,
@@ -555,7 +567,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "4 Pin Configuration and Functions",
                   "page": 3,
@@ -564,7 +576,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -585,7 +597,7 @@
               "evidence": [
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.1 Absolute Maximum Ratings",
                   "page": 4,
@@ -594,7 +606,7 @@
                 },
                 {
                   "part_number": "TLV75533PDBVR",
-                  "datasheet_file": "datasheets\\tlv755p.pdf",
+                  "datasheet_file": "datasheets/tlv755p.pdf",
                   "doc_revision": "SBVS320D",
                   "section": "5.3 Recommended Operating Conditions",
                   "page": 4,
@@ -611,7 +623,7 @@
     },
     {
       "part_number": "AP2112K-3.3TRG1",
-      "pdf_path": "datasheets\\ap2112.pdf",
+      "pdf_path": "datasheets/ap2112.pdf",
       "lcsc": null,
       "manufacturer": "Diodes Incorporated",
       "doc_revision": "DS39724 Rev. 2 - 2",
@@ -623,6 +635,12 @@
       "per_refdes": {
         "U3": {
           "status": "MANUAL_REVIEW",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": null,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。缺少反推允许环温所需的工况或手册参数，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.75
           },
@@ -647,7 +665,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -656,7 +674,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -665,7 +683,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Ordering Information",
                   "page": 12,
@@ -674,7 +692,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Pin Assignments",
                   "page": 1,
@@ -695,7 +713,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -704,7 +722,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Ordering Information",
                   "page": 12,
@@ -725,7 +743,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Recommended Operating Conditions",
                   "page": 3,
@@ -746,7 +764,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Recommended Operating Conditions",
                   "page": 3,
@@ -767,7 +785,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Description",
                   "page": 1,
@@ -788,7 +806,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Electrical Characteristics (Cont.)",
                   "page": 8,
@@ -809,7 +827,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Electrical Characteristics (Cont.)",
                   "page": 8,
@@ -818,7 +836,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Electrical Characteristics (Cont.)",
                   "page": 8,
@@ -852,7 +870,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Absolute Maximum Ratings (Note 5)",
                   "page": 3,
@@ -869,6 +887,12 @@
         },
         "U7": {
           "status": "MANUAL_REVIEW",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": null,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。缺少反推允许环温所需的工况或手册参数，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.2
           },
@@ -893,7 +917,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -902,7 +926,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -911,7 +935,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Ordering Information",
                   "page": 12,
@@ -920,7 +944,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Pin Assignments",
                   "page": 1,
@@ -941,7 +965,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -950,7 +974,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Ordering Information",
                   "page": 12,
@@ -971,7 +995,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Recommended Operating Conditions",
                   "page": 3,
@@ -992,7 +1016,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Recommended Operating Conditions",
                   "page": 3,
@@ -1013,7 +1037,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Description",
                   "page": 1,
@@ -1034,7 +1058,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Electrical Characteristics (Cont.)",
                   "page": 8,
@@ -1055,7 +1079,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Electrical Characteristics (Cont.)",
                   "page": 8,
@@ -1064,7 +1088,7 @@
                 },
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Electrical Characteristics (Cont.)",
                   "page": 8,
@@ -1098,7 +1122,7 @@
               "evidence": [
                 {
                   "part_number": "AP2112K-3.3TRG1",
-                  "datasheet_file": "datasheets\\ap2112.pdf",
+                  "datasheet_file": "datasheets/ap2112.pdf",
                   "doc_revision": "DS39724 Rev. 2 - 2",
                   "section": "Absolute Maximum Ratings (Note 5)",
                   "page": 3,
@@ -1118,7 +1142,7 @@
     },
     {
       "part_number": "ME6211C33M5G-N",
-      "pdf_path": "datasheets\\me6211.pdf",
+      "pdf_path": "datasheets/me6211.pdf",
       "lcsc": "C82942",
       "manufacturer": "Microne",
       "doc_revision": "V14",
@@ -1130,6 +1154,12 @@
       "per_refdes": {
         "U3": {
           "status": "MANUAL_REVIEW",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": null,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。缺少反推允许环温所需的工况或手册参数，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.75
           },
@@ -1160,7 +1190,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -1169,7 +1199,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -1178,7 +1208,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Selection Guide",
                   "page": 3,
@@ -1187,7 +1217,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Pin Assignment",
                   "page": 4,
@@ -1208,7 +1238,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -1217,7 +1247,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Selection Guide",
                   "page": 3,
@@ -1238,7 +1268,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Features",
                   "page": 1,
@@ -1259,7 +1289,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Features",
                   "page": 1,
@@ -1280,7 +1310,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 8,
@@ -1303,7 +1333,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 8,
@@ -1330,7 +1360,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 8,
@@ -1339,7 +1369,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 9,
@@ -1373,7 +1403,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Absolute Maximum Ratings",
                   "page": 5,
@@ -1390,6 +1420,12 @@
         },
         "U7": {
           "status": "MANUAL_REVIEW",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": null,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。缺少反推允许环温所需的工况或手册参数，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.2
           },
@@ -1420,7 +1456,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -1429,7 +1465,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -1438,7 +1474,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Selection Guide",
                   "page": 3,
@@ -1447,7 +1483,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Pin Assignment",
                   "page": 4,
@@ -1468,7 +1504,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -1477,7 +1513,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Selection Guide",
                   "page": 3,
@@ -1498,7 +1534,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Features",
                   "page": 1,
@@ -1519,7 +1555,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Features",
                   "page": 1,
@@ -1540,7 +1576,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 8,
@@ -1563,7 +1599,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 8,
@@ -1590,7 +1626,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 8,
@@ -1599,7 +1635,7 @@
                 },
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Electrical Characteristics",
                   "page": 9,
@@ -1633,7 +1669,7 @@
               "evidence": [
                 {
                   "part_number": "ME6211C33M5G-N",
-                  "datasheet_file": "datasheets\\me6211.pdf",
+                  "datasheet_file": "datasheets/me6211.pdf",
                   "doc_revision": "V14",
                   "section": "Absolute Maximum Ratings",
                   "page": 5,
@@ -1653,7 +1689,7 @@
     },
     {
       "part_number": "RT9193-33GB",
-      "pdf_path": "datasheets\\rt9193.pdf",
+      "pdf_path": "datasheets/rt9193.pdf",
       "lcsc": null,
       "manufacturer": "Richtek",
       "doc_revision": "DS9193-18",
@@ -1665,6 +1701,12 @@
       "per_refdes": {
         "U3": {
           "status": "REJECT",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": 17.75,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 17.75 °C，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.25
           },
@@ -1689,7 +1731,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -1698,7 +1740,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -1707,7 +1749,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Ordering Information",
                   "page": 1,
@@ -1716,7 +1758,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Pin Configuration",
                   "page": 2,
@@ -1737,7 +1779,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -1746,7 +1788,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Ordering Information",
                   "page": 1,
@@ -1767,7 +1809,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -1788,7 +1830,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -1809,7 +1851,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "300mA, Ultra-Low Noise, Ultra-Fast CMOS LDO Regulator",
                   "page": 1,
@@ -1830,7 +1872,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Electrical Characteristics",
                   "page": 3,
@@ -1839,7 +1881,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -1862,7 +1904,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Electrical Characteristics",
                   "page": 4,
@@ -1871,7 +1913,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Electrical Characteristics",
                   "page": 4,
@@ -1892,7 +1934,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Features",
                   "page": 1,
@@ -1915,7 +1957,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Absolute Maximum Ratings (Note 1)",
                   "page": 3,
@@ -1924,7 +1966,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -1938,6 +1980,12 @@
         },
         "U7": {
           "status": "REJECT",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": -12.5,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 -12.50 °C，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": -0.3
           },
@@ -1963,7 +2011,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -1972,7 +2020,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -1981,7 +2029,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Ordering Information",
                   "page": 1,
@@ -1990,7 +2038,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Pin Configuration",
                   "page": 2,
@@ -2011,7 +2059,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -2020,7 +2068,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Ordering Information",
                   "page": 1,
@@ -2041,7 +2089,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -2050,7 +2098,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Absolute Maximum Ratings (Note 1)",
                   "page": 3,
@@ -2071,7 +2119,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -2092,7 +2140,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "300mA, Ultra-Low Noise, Ultra-Fast CMOS LDO Regulator",
                   "page": 1,
@@ -2113,7 +2161,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Electrical Characteristics",
                   "page": 3,
@@ -2122,7 +2170,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -2145,7 +2193,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Electrical Characteristics",
                   "page": 4,
@@ -2154,7 +2202,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Electrical Characteristics",
                   "page": 4,
@@ -2175,7 +2223,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Features",
                   "page": 1,
@@ -2198,7 +2246,7 @@
               "evidence": [
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Absolute Maximum Ratings (Note 1)",
                   "page": 3,
@@ -2207,7 +2255,7 @@
                 },
                 {
                   "part_number": "RT9193-33GB",
-                  "datasheet_file": "datasheets\\rt9193.pdf",
+                  "datasheet_file": "datasheets/rt9193.pdf",
                   "doc_revision": "DS9193-18",
                   "section": "Recommended Operating Conditions (Note 4)",
                   "page": 3,
@@ -2224,7 +2272,7 @@
     },
     {
       "part_number": "TPS7A0233PDBVR",
-      "pdf_path": "datasheets\\tps7a02.pdf",
+      "pdf_path": "datasheets/tps7a02.pdf",
       "lcsc": null,
       "manufacturer": "Texas Instruments",
       "doc_revision": "SBVS277C",
@@ -2236,6 +2284,12 @@
       "per_refdes": {
         "U3": {
           "status": "REJECT",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": 46.96,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 46.96 °C，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.75
           },
@@ -2258,7 +2312,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -2267,7 +2321,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -2276,7 +2330,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 32,
@@ -2285,7 +2339,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "5 Pin Configuration and Functions",
                   "page": 3,
@@ -2306,7 +2360,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -2315,7 +2369,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "9.1.1 Device Nomenclature",
                   "page": 29,
@@ -2336,7 +2390,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2357,7 +2411,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2378,7 +2432,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2399,7 +2453,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.5 Electrical Characteristics",
                   "page": 6,
@@ -2408,7 +2462,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2431,7 +2485,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.5 Electrical Characteristics (continued)",
                   "page": 7,
@@ -2440,7 +2494,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.5 Electrical Characteristics (continued)",
                   "page": 7,
@@ -2461,7 +2515,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2470,7 +2524,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2491,7 +2545,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.1 Absolute Maximum Ratings",
                   "page": 4,
@@ -2500,7 +2554,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2514,6 +2568,12 @@
         },
         "U7": {
           "status": "REJECT",
+          "thermal_evaluated": false,
+          "signoff_scope": "electrical_only_thermal_unverified",
+          "max_safe_ambient_c": 24.96,
+          "warnings": [
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 24.96 °C，量产前必须补齐板级最高环温。"
+          ],
           "key_margins": {
             "vin_rec_max": 0.2
           },
@@ -2536,7 +2596,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 45,
@@ -2545,7 +2605,7 @@
                 },
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "4 Pin Configuration and Functions",
                   "page": 4,
@@ -2554,7 +2614,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "PACKAGE OPTION ADDENDUM",
                   "page": 32,
@@ -2563,7 +2623,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "5 Pin Configuration and Functions",
                   "page": 3,
@@ -2584,7 +2644,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A2033PDBVR",
-                  "datasheet_file": "datasheets\\tps7a20.pdf",
+                  "datasheet_file": "datasheets/tps7a20.pdf",
                   "doc_revision": "SBVS338H",
                   "section": "8.1.1 Device Nomenclature",
                   "page": 33,
@@ -2593,7 +2653,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "9.1.1 Device Nomenclature",
                   "page": 29,
@@ -2614,7 +2674,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2635,7 +2695,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2656,7 +2716,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2677,7 +2737,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.5 Electrical Characteristics",
                   "page": 6,
@@ -2686,7 +2746,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2709,7 +2769,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.5 Electrical Characteristics (continued)",
                   "page": 7,
@@ -2718,7 +2778,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.5 Electrical Characteristics (continued)",
                   "page": 7,
@@ -2739,7 +2799,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2748,7 +2808,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,
@@ -2769,7 +2829,7 @@
               "evidence": [
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.1 Absolute Maximum Ratings",
                   "page": 4,
@@ -2778,7 +2838,7 @@
                 },
                 {
                   "part_number": "TPS7A0233PDBVR",
-                  "datasheet_file": "datasheets\\tps7a02.pdf",
+                  "datasheet_file": "datasheets/tps7a02.pdf",
                   "doc_revision": "SBVS277C",
                   "section": "6.3 Recommended Operating Conditions",
                   "page": 5,

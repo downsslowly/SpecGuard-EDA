@@ -240,6 +240,7 @@ def render_signoff_markdown(
         lines.extend([
             f"## 位号 `{r.refdes}`：`{r.original_part}` → `{r.candidate_part}` —— **{r.status.value}**",
             f"- **摘要**：{r.summary}",
+            *(f"- **热核验提示**　{warning}" for warning in r.warnings),
             f"- **工况来源**：`{r.condition.source_note}`",
             f"- **关联网络**：供电 `{r.supply_net}` ｜ 输出 `{r.output_net}` ｜ 使能 `{r.en_net}` ｜ 地 `{r.gnd_net}`",
             f"- **关联电容**：`{', '.join(r.associated_caps) or '未识别/未提供工程'}`",
@@ -349,6 +350,7 @@ def render_audit_html(
             {_status_badge_html(r.status)}
           </div>
           <p class="summary">{html.escape(r.summary)}</p>
+          {''.join('<p class="gap">' + html.escape(w) + '</p>' for w in r.warnings)}
           <div class="meta-grid">
             <div><span class="label">工况来源</span><code>{html.escape(r.condition.source_note)}</code></div>
             <div><span class="label">供电 / 输出网络</span><code>{html.escape(str(r.supply_net))} / {html.escape(str(r.output_net))}</code></div>

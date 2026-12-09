@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 from pathlib import Path
+import shutil
 
 import pytest
 
+from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.eprj3_parser import (
     diff_board_snapshots,
     load_board_snapshot,
@@ -25,6 +28,116 @@ from specguard_eda.models import (
 
 SAMPLE_555_DIR = Path(r"D:\Backup\Documents\LCEDA-Pro\projects\锂电TypeC-555呼吸灯板")
 OFFICIAL_EXAMPLE_DIR = Path(r"D:\JLC-AI-Competition\skills\easyeda-eprj3\example\eprj3-example")
+
+
+class RecordingBridge(LcedaCliBridge):
+    """Same page names on both boards, with the nontarget PCB listed first."""
+    def __init__(self):
+        self.operations = []
+        self.closed = []
+        self.pcbs = [{"uuid": "pa", "name": "MainPCB", "title": "Main layout", "parentBoardName": "Main"},
+                     {"uuid": "pb", "name": "AuxPCB", "title": "Aux layout", "parentBoardName": "Aux"}]
+
+    def open_project(self, *_args, **_kwargs):
+        return {"sessionId": "reopened"}
+
+    def close_session(self, session_id, destroy=True):
+        self.closed.append(session_id)
+
+    def invoke(self, session_id, code, args_obj=None, timeout_ms=60000):
+        if "getAllPcbsInfo" in code:
+            return {"pcbs": self.pcbs, "schematics": [
+                {"uuid": "sa", "name": "Control", "parentBoardName": "Main"},
+                {"uuid": "sb", "name": "Control", "parentBoardName": "Aux"}],
+                "pages": [{"uuid": "page-a", "name": "P1", "parentSchematicUuid": "sa"},
+                          {"uuid": "page-b", "name": "P1", "parentSchematicUuid": "sb"}]}
+        self.operations.append((session_id, args_obj["pcbUuid"], args_obj["schObj"]["uuid"], args_obj["pageObj"]["uuid"]))
+        return {"pcbUuid": args_obj["pcbUuid"]}
+
+
+@pytest.mark.parametrize("selector", ["Aux", "AuxPCB", "Aux layout", "pb"])
+def test_cli_selects_exact_board_before_writes_and_after_reopen(selector):
+    bridge = RecordingBridge()
+    bridge.replace_component_and_sync("editing", "Control", "P1", "comp", "lib", "part", board_name=selector)
+    bridge.pcbs.reverse()
+    bridge.audit_reopened_project("project.eprj3", "Control", "P1", board_name=selector)
+    assert bridge.operations == [("editing", "pb", "sb", "page-b"), ("reopened", "pb", "sb", "page-b")]
+    assert bridge.closed == ["reopened"]
+
+
+@pytest.mark.parametrize("selector", [None, "", "Au", "aux", "duplicate"])
+def test_cli_missing_or_ambiguous_board_stops_before_document_open(selector):
+    bridge = RecordingBridge()
+    for pcb in bridge.pcbs:
+        pcb["title"] = "duplicate"
+    with pytest.raises(LcedaCliError, match="PCB"):
+        bridge.replace_component_and_sync("editing", "Control", "P1", "comp", "lib", "part", board_name=selector)
+    with pytest.raises(LcedaCliError, match="PCB"):
+        bridge.audit_reopened_project("project.eprj3", "Control", "P1", board_name=selector)
+    assert not bridge.operations and bridge.closed == ["reopened"]
+
+
+def test_two_board_index_binds_snapshot_transaction_and_reopen_to_same_pcb(tmp_path):
+    case_dir = Path(__file__).resolve().parents[1] / "cases"
+    first = case_dir / "Case2_Dual_MOSFET_LoadSwitch_Board"
+    second = case_dir / "Case1_Industrial_DualLDO_Board"
+    project = tmp_path / "two_boards"
+    shutil.copytree(first, project)
+    index = next(project.glob("*.eprj3"))
+    combined = json.loads(index.read_text("utf-8"))
+    extra = json.loads(next(second.glob("*.eprj3")).read_text("utf-8"))["profile"]
+    board_id, owner = next(iter(extra["boards"].items()))
+    pcb_id, pcb = next(iter(extra["pcbs"].items()))
+    owner["title"], pcb["title"] = "Regulators", "LayoutB"
+    # Both boards have native Schematic1/P1 names. Disk folder names are not editor identities.
+    for key in ("boards", "schematics", "sheets", "pcbs"):
+        combined["profile"][key].update(extra[key])
+    index.write_text(json.dumps(combined), encoding="utf-8")
+    shutil.copytree(second / "sch/Schematic1", project / "sch/SchematicB")
+    shutil.copy2(second / "pcb/PCB1.epcb2", project / "pcb/LayoutB.epcb2")
+    for selector in ("Regulators", board_id, "LayoutB", pcb_id):
+        snapshot = load_board_snapshot(project, selector)
+        assert snapshot.pcb_uuid == pcb_id and snapshot.board_name == "Regulators"
+        assert set(snapshot.components) == set(snapshot.pcb_components)
+        assert "U3" in snapshot.components and "Q1" not in snapshot.components
+    for selector in (None, "MissingBoard"):
+        with pytest.raises(ValueError, match="PCB"):
+            execute_transactional_eco(project, [], "part", tmp_path / "eco", board_name=selector)
+    assert not (tmp_path / "eco").exists()
+
+    bound = []
+    class TransactionBridge(RecordingBridge):
+        def doctor(self):
+            return {"ok": True, "value": {"connected": True}}
+
+        def lookup_lcsc_device(self, *_):
+            return {"libraryUuid": "lib", "name": "TLV75533PDBVR", "supplierId": "C404027"}
+
+        def replace_component_and_sync(self, **kw):
+            bound.append((kw["board_name"], kw["schematic_name"]))
+            return {"replaced": True}
+
+        def format_validate(self, _):
+            return {"ok": True, "value": {"ok": True}}
+
+        def audit_reopened_project(self, _, **kw):
+            bound.append((kw["board_name"], kw["schematic_name"]))
+            return {"pcbState": "passed"}
+
+    result = RefdesSignOffResult(refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="TLV75533PDBVR",
+                                 status=SignOffStatus.PASS, summary="fixture", condition=OperatingCondition(refdes="U3"))
+    audit = execute_transactional_eco(project, [result], "C404027", tmp_path / "eco",
+                                      board_name="Regulators", cli_bridge=TransactionBridge())
+    assert bound == [(pcb_id, "Schematic1"), (pcb_id, "Schematic1")]
+    assert audit.rolled_back and audit.diffs["original_digest_unchanged"]  # mock never performed the replacement
+
+
+def test_multiple_pcbs_without_native_parent_cannot_bind_an_unrelated_schematic():
+    bridge = RecordingBridge()
+    del bridge.pcbs[1]["parentBoardName"]
+    with pytest.raises(LcedaCliError, match="所属板"):
+        bridge.replace_component_and_sync("editing", "Control", "P1", "comp", "lib", "part", board_name="pb")
+    assert not bridge.operations
 
 
 @pytest.mark.skipif(not SAMPLE_555_DIR.is_dir(), reason="本地 555 样板工程不存在")

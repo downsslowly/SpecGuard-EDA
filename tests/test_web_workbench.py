@@ -208,7 +208,7 @@ def test_extract_vendor_pdf_and_open_cited_page(client, repo, category, file, pa
 
 @pytest.mark.parametrize(("preset", "expected"), [
     ("case1", {"U3": "PASS", "U7": "REJECT"}),
-    ("case2", {"Q1": "PASS", "Q2": "REJECT"}),
+    ("case2", {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"}),
     ("case4", {"U3": "MANUAL_REVIEW"}),
 ])
 def test_engine_results_and_manual_guidance(client, preset, expected):
@@ -235,7 +235,7 @@ def test_per_refdes_slider_recalculates_and_preserves_inputs(client, repo, prese
     rows[0][field], rows[1][field] = high, low
     rows[0]["ambient_temp_max_c"] = 25
     data = ok(client.post("/api/signoff", json={"preset": preset, "conditions": rows}))
-    assert statuses(data) == {rows[0]["refdes"]: "REJECT", rows[1]["refdes"]: "PASS"}
+    assert statuses(data) == {rows[0]["refdes"]: "REJECT", rows[1]["refdes"]: "PASS" if preset == "case1" else "MANUAL_REVIEW"}
     assert data["conditions"][0][field] == high and data["conditions"][0]["ambient_temp_max_c"] == 25
 
 
@@ -244,7 +244,7 @@ def test_explicit_inputs_and_condition_file(client):
         "category": "mosfet", "project": MOS, "orig_pdf": "datasheets/ao3400a.pdf", "orig_part": "AO3400A",
         "cand_pdf": "datasheets/si2302cds.pdf", "cand_part": "Si2302CDS-T1-GE3", "conditions": MOS_INPUT,
     }))
-    assert statuses(data) == {"Q1": "PASS", "Q2": "REJECT"}
+    assert statuses(data) == {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"}
 
 
 def test_inline_edits_take_precedence_over_preset_file(client):
@@ -252,6 +252,26 @@ def test_inline_edits_take_precedence_over_preset_file(client):
     assert "conditions_path" in preset
     preset["conditions"][0]["vin_max_v"] = 5.8
     assert statuses(ok(client.post("/api/signoff", json=preset))) == {"U3": "REJECT", "U7": "REJECT"}
+
+
+def test_workbench_signoff_and_eco_honor_strict_thermal_scope(client):
+    payload = {"preset": "case1", "require_thermal_check": True}
+    result = ok(client.post("/api/signoff", json=payload))["results"][0]
+    assert result["status"] == "MANUAL_REVIEW" and result["max_safe_ambient_c"] == 25.86
+    assert result["thermal_evaluated"] is False and "25.86 °C" in result["warnings"][0]
+    plan = ok(client.post("/api/eco", json=payload))["plan"]
+    assert plan == {"replace": [], "preserve": ["U3", "U7"]}
+    page = client.get("/").text
+    assert 'id="strict-thermal"' in page and 'class="thermal-warning" role="note"' in page
+
+
+def test_current_mosfet_missing_pinout_prevents_eco_before_editor_dispatch(client, monkeypatch):
+    def unexpected_editor():
+        pytest.fail("工程在签核阶段已拦截，无需启动编辑器")
+    monkeypatch.setattr(eco_transaction, "LcedaCliBridge", unexpected_editor)
+    data = ok(client.post("/api/eco", json={"preset": "case2", "dry_run": False, "confirmed": True}))
+    assert data["plan"] == {"replace": [], "preserve": ["Q1", "Q2"]}
+    assert data["report"]["rolled_back"] and data["report"]["sandbox_project_dir"] is None
 
 
 @pytest.mark.parametrize("confirmed", [None, False, 1, "true"])
@@ -294,13 +314,13 @@ def test_confirmed_dispatch_uses_engine_with_disconnected_test_bridge(client, re
             return {"ok": True, "value": {"connected": False}}
 
     monkeypatch.setattr(eco_transaction, "LcedaCliBridge", Disconnected)
-    before = eco_transaction.directory_digest(repo / MOS)
-    data = ok(client.post("/api/eco", json={"preset": "case2", "dry_run": False, "confirmed": True}))
+    before = eco_transaction.directory_digest(repo / LDO)
+    data = ok(client.post("/api/eco", json={"preset": "case1", "dry_run": False, "confirmed": True}))
     assert calls == [True]
     assert data["report"]["rolled_back"] and data["report"]["errors"]
     assert "doctor.connected=false" in data["html"] and data["bom_after"] is None
-    assert data["plan"] == {"replace": ["Q1"], "preserve": ["Q2"]}
-    assert eco_transaction.directory_digest(repo / MOS) == before
+    assert data["plan"] == {"replace": ["U3"], "preserve": ["U7"]}
+    assert eco_transaction.directory_digest(repo / LDO) == before
 
 
 def test_completed_eco_presents_all_seven_measurements_from_archive(client, repo, monkeypatch):

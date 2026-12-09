@@ -7,12 +7,36 @@
     "closed_book_pd_low_w": 0.59,
     "closed_book_pd_high_w": 1.15
   },
-  "generated_at": "2026-12-09T12:46:20",
+  "generated_at": "2026-12-09T13:41:14",
   "ground_truth": {
     "tlv75533pdbvr_dbv_rtheta_ja_c_per_w": 231.1,
     "case5_85c_tj_est_c": 186.684,
+    "case5_pd_w": 0.44,
+    "case5_margin_c": -61.684,
+    "ldo_vin_margins_v": {
+      "U3": 0.25,
+      "U7": -0.3
+    },
+    "baseline_commit": "bbaa115",
+    "vgs_test_v": 4.5,
+    "case6_vds_margins_v": {
+      "Q1": 8.0,
+      "Q2": -4.0
+    },
     "si2302cds_rds_on_max_mohm": 57.0,
+    "case6_q1_pd_max_w": 0.71,
+    "case6_q1_irms_a": 1.2,
+    "case6_q1_loss_w": 0.0821,
     "case6_q1_pd_margin_w": 0.6279
+  },
+  "current_engine_q1": {
+    "version": "v1.0.0",
+    "drive_min_v": 3.3,
+    "vgs_test_v": 2.5,
+    "rds_on_max_mohm": 75.0,
+    "pd_est_w": 0.108,
+    "pd_margin_w": 0.602,
+    "status": "MANUAL_REVIEW"
   },
   "models": [
     {

@@ -169,7 +169,7 @@ def _draft_conditions(root, body):
     category = body.get("category", "auto")
     if category not in ("auto", "ldo", "mosfet"):
         raise _RequestError("category 需要为 auto、ldo 或 mosfet")
-    snapshot = load_board_snapshot(project)
+    snapshot = load_board_snapshot(project, board_name=body.get("board", body.get("board_name")))
     refs = body.get("refdes", sorted(r for r in snapshot.components if r.upper().startswith(("U", "Q"))))
     if not isinstance(refs, list) or not all(isinstance(r, str) and r in snapshot.components for r in refs):
         raise _RequestError("refdes 需要为板上位号列表")
@@ -267,6 +267,8 @@ def _arguments(body):
     for alias, key in aliases.items():
         if key not in body and alias in body:
             args[key] = body[alias]
+    if not isinstance(args.get("require_thermal_check", False), bool):
+        raise _RequestError("require_thermal_check 必须是 JSON 布尔值")
     return args
 
 
@@ -278,15 +280,18 @@ def _signoff(root, args, for_eco=False):
     contexts = {}
     if for_eco or args.get("project") is not None:
         project = _project(root, args.get("project"))
-        snapshot = load_board_snapshot(project)
+        snapshot = load_board_snapshot(project, board_name=args.get("board", args.get("board_name")))
         for ref in refs:
             if ref not in snapshot.components:
                 raise _RequestError(f"工程中没有位号 {ref}")
             contexts[ref] = locate_refdes_context(snapshot, ref)
     original = _sheet(root, category, args.get("orig_pdf"), args.get("orig_part"))
     candidate = _sheet(root, category, args.get("cand_pdf"), args.get("cand_part"))
-    evaluate = evaluate_multi_refdes if category == "ldo" else evaluate_multi_mosfet
-    results = evaluate(original, candidate, conditions, contexts=contexts)
+    if category == "ldo":
+        results = evaluate_multi_refdes(original, candidate, conditions, contexts,
+                                        require_thermal_check=args.get("require_thermal_check", False))
+    else:
+        results = evaluate_multi_mosfet(original, candidate, conditions, contexts)
     if for_eco and any(r.status == SignOffStatus.PASS for r in results):
         for sheet in (original, candidate):
             if "part_number" in sheet.missing_fields:
@@ -322,7 +327,8 @@ def _compare(root, body):
         candidates.append((path, part, lcsc))
     with _PDF_LOCK:
         report = compare_candidates(category, original, orig_part, rows, candidates=candidates,
-                                    project_dir=project, board_name=args.get("board", args.get("board_name")))
+                                    project_dir=project, board_name=args.get("board", args.get("board_name")),
+                                    require_thermal_check=args.get("require_thermal_check", False))
     report["orig_pdf"] = original.relative_to(root).as_posix()
     report["project_dir"] = project.relative_to(root).as_posix() if project else None
     for row in report["ranking"]:
@@ -376,6 +382,7 @@ def _eco(root, body, lock):
         report = execute_transactional_eco(
             original_project_dir=snapshot.project_dir, signoff_results=results,
             candidate_lcsc_or_name=target, sandbox_root=sandbox, dry_run=dry,
+            board_name=args.get("board", args.get("board_name")),
         )
     planned = {part: [r for r in refs if r not in replace] for part, refs in snapshot.bom_groups.items()}
     if replace:
@@ -455,7 +462,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(_overview(root, params.get("check_cli") == ["1"]))
         elif path == "/api/inspect":
             project = _project(root, params.get("project", [None])[0])
-            snapshot = load_board_snapshot(project)
+            snapshot = load_board_snapshot(project, board_name=params.get("board", params.get("board_name", [None]))[0])
             contexts = {}
             for refs in params.get("refdes", []):
                 for ref in (r.strip() for r in refs.split(",")):
@@ -649,6 +656,7 @@ tbody tr:hover{background:#f7faf7}.empty{padding:16px 0;font-size:14px}.error{co
 .condition details{margin-top:11px}.condition details[open] summary,.settings[open]>summary{margin-bottom:11px}
 .badge{border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap;padding:3px 7px;border:1px solid #c4d1cb;background:#eef3ef;color:#475e55}
 .badge.pass{color:#126645;background:#e0f5e7;border-color:#abd7ba}.badge.reject,.badge.fail{color:#9a2f21;background:#fff0eb;border-color:#efc2b5}
+.thermal-warning{padding:8px 12px;background:#fff2c3;border-left:4px solid #b07800;color:#684100;font-weight:650;border-radius:4px}
 .badge.manual_review{color:#855214;background:#fff4d9;border-color:#edd597}.count{font-size:12px;color:var(--muted);white-space:nowrap}
 #lab-results[aria-busy=true]{opacity:.65}
 .compare-panel{margin-bottom:17px}.compare-panel .card-head h2{margin-bottom:3px}
@@ -697,7 +705,7 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <div id="compare-results" class="padded stack" hidden></div></article>
 <div class="lab-layout"><div class="stack"><article class="card"><div class="padded stack"><div class="row"><label class="field" style="flex:1">预设场景<select id="preset"></select></label><button class="button" style="align-self:end" id="restore-preset">还原预设</button></div><label class="field">签核工程<select id="lab-project"></select></label></div>
 <details class="settings" id="sheet-settings"><summary>原件与候选手册</summary><div id="sheet-inputs" class="stack"></div></details><p id="part-pair" class="settings meta"></p></article>
-<article class="card"><div class="card-head split"><h2>位号工况</h2><div class="row"><button id="draft-from-topology" class="button">从拓扑生成工况草案</button><button id="add-ref" class="button">添加位号</button></div></div><div id="draft-sources" aria-live="polite"></div><div id="conditions"></div></article></div>
+<article class="card"><div class="card-head split"><h2>位号工况</h2><div class="row"><label id="thermal-policy"><input type="checkbox" id="strict-thermal"> 要求结温签核</label><button id="draft-from-topology" class="button">从拓扑生成工况草案</button><button id="add-ref" class="button">添加位号</button></div></div><div id="draft-sources" aria-live="polite"></div><div id="conditions"></div></article></div>
 <div class="stack"><div class="split"><h2>逐位号签核结果</h2><span class="count" id="lab-state" role="status"></span></div><div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div></section>
 
 <section id="eco" hidden><div class="section-head"><div><h1>事务级 ECO 沙箱</h1><p>核对本次签核的替换范围，预检后在独立工程副本执行。</p></div><a class="link-button" href="#lab">编辑签核工况 ↗</a></div>
@@ -903,6 +911,8 @@ function projectOptions() {
 }
 function selectMode(mode, key) {
     $("draft-sources").replaceChildren();
+    $("thermal-policy").hidden=mode!=="ldo";
+    $("strict-thermal").checked=false;
     const presets = manifest.presets.filter(p=>p.category===mode);
     const preset = presets.find(p=>p.id===key) || presets[0];
     draft = preset ? JSON.parse(JSON.stringify(preset)) : {
@@ -949,6 +959,9 @@ async function extractSheet(role) {
             return [mono(name),`${mono(`${value} ${p.unit}`)}<div class="sub">${esc(p.value_type)}</div>
                 <details><summary>条件与引文</summary>${esc(p.condition || "")}${sourceEvidence(p.evidence)}</details>`];
         });
+        for (const tier of sheet.rds_on_tiers || []) {
+            rows.push([mono(`RDS(on)_max @ VGS=${tier.vgs_test_v} V`),`${mono(`${tier.rds_on_max_mohm} mΩ`)}${sourceEvidence(tier)}`]);
+        }
         const pins=Object.entries(sheet.pinout).map(([n,key])=>`${n}=${key}`).join(" · ");
         const thermal=[];
         if (sheet.rtheta_ja_c_per_w!=null) thermal.push(`RθJA ${sheet.rtheta_ja_c_per_w} °C/W`);
@@ -970,7 +983,7 @@ function renderConditions() {
         }).join("");
         const max=Math.max(ldo?8:40,Number(c[main]) || 0);
         const taMax=Math.max(105,Number(c.ambient_temp_max_c) || 0);
-        const taControl=ldo ? `<div class="field gap">Ta 环境温度上限 · °C（留空不启热检查）<div class="slider-line">
+        const taControl=ldo ? `<div class="field gap">Ta 环境温度上限 · °C（留空时结温待核验）<div class="slider-line">
             <input data-range="ambient_temp_max_c" type="range" min="0" max="${taMax}" step="5" value="${esc(c.ambient_temp_max_c ?? 25)}" aria-label="${esc(c.refdes)} 环境温度 Ta 滑块">
             <input data-field="ambient_temp_max_c" type="number" step="any" placeholder="未启用" value="${esc(c.ambient_temp_max_c)}" aria-label="${esc(c.refdes)} 环境温度 Ta 精确值"></div></div>` : "";
         return `<div class="condition" data-index="${i}"><div class="split">
@@ -984,11 +997,14 @@ function renderConditions() {
 }
 function signPayload() {
     const {category,project,orig_pdf,orig_part,cand_pdf,cand_part,conditions}=draft;
-    return {category,project,orig_pdf,orig_part,cand_pdf,cand_part,conditions};
+    return {category,project,orig_pdf,orig_part,cand_pdf,cand_part,conditions,
+            require_thermal_check:category==="ldo" && $("strict-thermal").checked};
 }
 function renderComparison() {
     const {ranking,refdes,per_refdes_recommendations:recommendations}=comparison;
     const actions={REPLACE:"替换",VERIFY_MISSING_EVIDENCE:"保留原件并补证",KEEP_ORIGINAL:"保留原件"};
+    const columns=["排名","厂商","候选料号",...refdes,"通过位号最小裕量"];
+    if (comparison.category==="mosfet") columns.push("待复核位号已通过电气项裕量");
     const rows=ranking.map((row,index)=>{
         const active=draft.cand_part.toUpperCase()===row.part_number.toUpperCase() && draft.cand_pdf===row.pdf_path;
         const select=`<button type="button" class="ref" data-candidate="${index}" aria-pressed="${active}"
@@ -996,9 +1012,14 @@ function renderComparison() {
         const cells=refdes.map(ref=>{
             const cell=row.per_refdes[ref];
             const limits=cell.bottlenecks.map(id=>cell.checks[id].title);
+            const power=cell.checks.rds_on_power;
+            if (power?.selected_rds_on_tier) limits.push(`RDS(on) @ VGS=${power.selected_rds_on_tier.vgs_test_v} V · ${power.margin ?? "—"} W 裕量`);
+            for (const warning of cell.warnings || []) limits.push(warning);
             return badge(cell.status)+(limits.length?`<span class="sub">${esc(limits.join("、"))}</span>`:"");
         });
-        return [mono(row.rank),esc(row.manufacturer || "待核实"),select,...cells,mono(row.pass_margin_summary)];
+        const values=[mono(row.rank),esc(row.manufacturer || "待核实"),select,...cells,mono(row.pass_margin_summary)];
+        if (comparison.category==="mosfet") values.push(mono(row.review_margin_summary));
+        return values;
     });
     const decisions=refdes.map(ref=>{
         const rec=recommendations[ref];
@@ -1016,7 +1037,7 @@ function renderComparison() {
     const target=$("compare-results");
     target.innerHTML=`<p><strong>全板 BOM 策略</strong>　${esc(comparison.strategy_summary)}</p>
         <p class="sub">${esc(comparison.ranking_rule)} 点击候选行可切换签核料号。</p>
-        <div id="compare-matrix">${table(["排名","厂商","候选料号",...refdes,"通过位号最小裕量"],rows)}</div>
+        <div id="compare-matrix">${table(columns,rows)}</div>
         <h3>逐位号推荐</h3>${table(["位号","动作","料号","依据","待补证项"],decisions)}
         ${details.length?`<details><summary>瓶颈原因与缺证明细</summary>${table(["候选料号","位号","核验项","状态","工程依据"],details)}</details>`:""}`;
     target.hidden=false;
@@ -1033,11 +1054,11 @@ $("run-compare").onclick=async()=>{
     if (!draft || ecoBusy) return;
     clearComparison();
     const version=compareVersion;
-    const {category,project,orig_pdf,orig_part,conditions}=draft;
+    const {project}=draft;
     $("run-compare").disabled=true;
     notice("compare-state","正在读取候选手册并逐位号签核…");
     try {
-        const response=await api("/api/compare",{category,project:project || undefined,orig_pdf,orig_part,conditions});
+        const response=await api("/api/compare",{...signPayload(),project:project || undefined});
         if (version!==compareVersion) return;
         comparison=response;
         renderComparison();
@@ -1093,7 +1114,7 @@ function renderResults() {
     }).join("");
     $("lab-results").innerHTML=live.results.map((r,index)=>{
         const checks=r.checks.map(c=>{
-            const open=c.status!=="PASS" || ["vin_rec_max","vds_max","thermal_tj"].includes(c.check_id);
+            const open=c.status!=="PASS" || ["vin_rec_max","vds_max","thermal_tj","rds_on_power"].includes(c.check_id);
             return `<details class="check" ${open?"open":""}><summary>${esc(c.title)} ${badge(c.status)}</summary>
                 ${c.formula?`<code class="formula">${esc(c.formula)}</code>`:""}<p class="sub">${esc(c.reason)}</p>
                 ${c.missing_evidence.length?`<p class="sub">待补证 ${esc(c.missing_evidence.join("、"))}</p>`:""}
@@ -1101,12 +1122,14 @@ function renderResults() {
         }).join("");
         return `<article id="result-${index}" tabindex="-1" class="card result ${statuses.includes(r.status)?r.status.toLowerCase():""}"><div class="card-head">
             <div class="split"><h3>${esc(r.refdes)}</h3>${badge(r.status)}</div>
+            ${r.thermal_evaluated===false ? r.warnings.map(w=>`<p class="thermal-warning" role="note">${esc(w)}</p>`).join("") : ""}
             <p class="sub">${esc([r.supply_net,r.output_net].filter(Boolean).join(" → "))}</p><p>${esc(r.summary)}</p></div>${checks}</article>`;
     }).join("");
     const guidance=live.manual_rework_guidance;
     $("guidance").innerHTML=guidance.length?`<article class="card padded"><h2>人工改版指引</h2>${guidance.map(g=>
         `<div class="guidance"><strong>${esc(g.refdes)} · ${esc(g.issue)}</strong><p>${esc(g.action)}</p></div>`).join("")}</article>`:"";
 }
+$("strict-thermal").onchange=()=>scheduleSignoff();
 $("mode-ldo").onclick=()=>selectMode("ldo"); $("mode-mosfet").onclick=()=>selectMode("mosfet");
 $("preset").onchange=e=>selectMode(draft.category,e.target.value);
 $("restore-preset").onclick=()=>selectMode(draft.category,$("preset").value);
@@ -1227,7 +1250,7 @@ async function runEco(dry) {
 $("dry-run").onclick=()=>runEco(true); $("confirm").onchange=ecoActions; $("commit").onclick=()=>runEco(false);
 const archiveNames = {
     case1_dual_ldo_eco:"Case 1 · 双 LDO",
-    case2_dual_mosfet_eco:"Case 2 · 双 MOSFET",
+    case2_dual_mosfet_eco:"Case 2 · 双 MOSFET · 历史真机",
     case3_heldout_domestic_ldo:"Case 3 · 国产 LDO"
 };
 function archiveTitle(report) {

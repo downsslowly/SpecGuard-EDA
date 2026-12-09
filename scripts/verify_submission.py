@@ -26,9 +26,12 @@ if str(DEFAULT_REPO_ROOT / "src") not in sys.path:
 
 from grade_ablation import score_ablation
 from grade_live_benchmark import score_live_benchmark
+from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown
 from specguard_eda.datasheet_evidence import extract_datasheet  # noqa: E402
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context  # noqa: E402
 from specguard_eda.pdf_grounding import extract_mosfet_datasheet  # noqa: E402
+from specguard_eda.models import OperatingCondition
+from specguard_eda.signoff_engine import evaluate_ldo_substitution
 
 REQUIRED_TAG = "#嘉立创EDA AI生态热身赛"
 
@@ -112,6 +115,29 @@ def _check_g1(repo: Path) -> dict[str, Any]:
     }
 
 
+def _check_compare_archive(repo, category, name, original, part, condition_file, project):
+    conditions = json.loads((repo / "cases/conditions" / condition_file).read_text("utf-8"))["conditions"]
+    current = compare_candidates(category, repo / "datasheets" / original, part, conditions,
+                                 datasheets_dir=repo / "datasheets", project_dir=repo / project)
+    # Compare portable repository-relative paths, including all nested evidence and selected tiers.
+    def relative(obj):
+        if isinstance(obj, list):
+            return [relative(value) for value in obj]
+        if isinstance(obj, dict):
+            return {k: (Path(v).relative_to(repo).as_posix() if k in
+                        {"project_dir", "orig_pdf", "pdf_path", "datasheet_file"} else relative(v))
+                    for k, v in obj.items()}
+        return obj
+
+    current = relative(current)
+    path = repo / "reports/showcase/multi_vendor_compare" / name
+    saved = json.loads(path.with_suffix(".json").read_text("utf-8"))
+    if (saved != current or path.with_suffix(".md").read_text("utf-8") != render_compare_markdown(current)
+            or path.with_suffix(".html").read_text("utf-8") != render_compare_html(current)):
+        raise ValueError(f"最新比选归档与原厂 PDF 复算不一致 {name}")
+    return current
+
+
 def _check_g2(repo: Path) -> dict[str, Any]:
     details: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -155,18 +181,48 @@ def _check_g2(repo: Path) -> dict[str, Any]:
             errors.append(f"{part} 未抽取到带页码引用的参数")
         details.append({
             "category": "mosfet",
+            "rds_on_tiers": [(t.vgs_test_v, t.rds_on_max_mohm, t.page) for t in sheet.rds_on_tiers],
+            "numbered_pinout": sheet.pinout,
             "pdf": rel,
             "part_number": sheet.part_number,
             "doc_revision": sheet.doc_revision,
             "cited_param_count": len(cited),
         })
 
+    ldo = _check_compare_archive(repo, "ldo", "case1_ldo_5vendors", "tps7a20.pdf", "TPS7A2033PDBVR",
+                                 "case3_dual_u3_u7.json", EXPECTED_BOARDS[0][0])
+    mos = _check_compare_archive(repo, "mosfet", "case2_mosfet_2vendors", "ao3400a.pdf", "AO3400A",
+                                 "case5_dual_mosfet_q1_q2.json", EXPECTED_BOARDS[1][0])
+    u3 = ldo["ranking"][0]["per_refdes"]["U3"]
+    if not (u3["thermal_evaluated"] is False and u3["signoff_scope"] == "electrical_only_thermal_unverified"
+            and u3["max_safe_ambient_c"] == 25.86 and len(u3["checks"]) == 9 and u3["warnings"]):
+        errors.append("U3 缺 Ta 电气初筛或允许环温异常")
+    strict = evaluate_ldo_substitution(
+        extract_datasheet(repo / "datasheets/tps7a20.pdf", "TPS7A2033PDBVR"),
+        extract_datasheet(repo / "datasheets/tlv755p.pdf", "TLV75533PDBVR"), OperatingCondition(**ldo["conditions"][0]),
+        require_thermal_check=True)
+    if strict.status.value != "MANUAL_REVIEW" or "condition.ambient_temp_max_c" not in strict.checks[-1].missing_evidence:
+        errors.append("U3 严格热核验未识别缺证")
+    power = {}
+    for entry in mos["ranking"]:
+        q1, q2 = (entry["per_refdes"][ref] for ref in ("Q1", "Q2"))
+        c = q1["checks"]["rds_on_power"]
+        t = c.get("selected_rds_on_tier")
+        if not (q1["status"] == "MANUAL_REVIEW" and "original.pinout" in q1["missing_evidence"]
+                and q2["status"] == "REJECT" and q2["key_margins"]["vds_max"] == -4 and t):
+            errors.append(f"{entry['part_number']} 编号脚序、测试档或耐压判定异常")
+            continue
+        power[entry["part_number"]] = (t["vgs_test_v"], t["rds_on_max_mohm"], c["margin"])
+    if list(power.items()) != [("DMG2302U", (2.5, 120, 0.6272)), ("Si2302CDS-T1-GE3", (2.5, 75, 0.602))]:
+        errors.append("Q1 候选顺序或导通损耗裕量与手册不符")
     return {
         "goal": "G2",
         "title": "6 家原厂 9 份真实 PDF 零配置离线抽取（含热阻 RθJA）",
         "ok": len(errors) == 0,
         "datasheet_count": len(details),
         "datasheets": details,
+        "case1_max_safe_ambient_c": u3["max_safe_ambient_c"],
+        "current_case2_q1": power,
         "errors": errors,
     }
 
@@ -243,7 +299,7 @@ def _check_g3(repo: Path) -> dict[str, Any]:
 
     return {
         "goal": "G3",
-        "title": "3 套板活体 ECO 重开全 0 归档与 12 张 4800px 原生图 SHA-256 校验",
+        "title": "3 套板历史真机 ECO 重开归档与 12 张 4800px 原生图 SHA-256 校验",
         "ok": len(errors) == 0,
         "eco_cases": eco_summary,
         "png_verified": png_verified,
@@ -477,6 +533,8 @@ def _print_human_report(result: dict[str, Any]) -> None:
             print(f"       已验证 3 套 .eprj3 工程，合计已接网焊盘 = {c['total_connected_pads']}")
         elif c["goal"] == "G2":
             print(f"       已零配置抽取 {c['datasheet_count']} 份真实原厂 PDF（6 LDO + 3 MOSFET）")
+            print(f"       当前 v1.0.0 比选归档与复算一致。U3 允许环温 {c['case1_max_safe_ambient_c']} °C，"
+                  f"Q1 缺脚序待复核，2.5 V 档电阻 / 裕量 {c['current_case2_q1']}")
         elif c["goal"] == "G3":
             print(
                 f"       活体 ECO 重开全 0 = {sum(1 for x in c['eco_cases'] if x['reopen_zero_drc'])}/{len(c['eco_cases'])}，"
@@ -485,7 +543,7 @@ def _print_human_report(result: dict[str, Any]) -> None:
         elif c["goal"] == "G4":
             print(f"       同步中断故障注入原工程逐文件零改动 = {c['fault_injection_verified']}")
         elif c["goal"] == "G5":
-            print(f"       Skill = {c['skill_name']} | 强制标签齐全 | Git 提交数 = {c['git_commits']} | 横评 66/66，消融每组 18 条")
+            print(f"       Skill = {c['skill_name']} | 强制标签齐全 | Git 提交数 = {c['git_commits']} | 历史 bbaa115 同引擎横评 66/66，消融每组 18 条")
 
     print("-" * 72)
     print("总体结论:", "ALL PASS (G1-G5 全部离线核验通过)" if result["all_ok"] else "FAILED (存在未通过项)")

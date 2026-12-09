@@ -12,6 +12,9 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+import pymupdf
+import pytest
+
 from specguard_eda.eco_transaction import (
     check_pending_sch_pcb_sync_drift,
     directory_digest,
@@ -46,15 +49,138 @@ DS = REPO_ROOT / "datasheets"
 DUAL_LDO_CASE = REPO_ROOT / "cases" / "SpecGuard-DualLDO-Case"
 
 
+@pytest.mark.parametrize(("name", "expected"), [
+    ("ao3400a", {2.5: 48, 4.5: 32, 10: 26.5}),
+    ("si2302cds", {2.5: 75, 4.5: 57}),
+    ("dmg2302u", {2.5: 120, 4.5: 90}),
+])
+def test_all_printed_gate_tiers_are_sourced_from_the_max_column(name, expected):
+    sheet = extract_mosfet_datasheet(DS / f"{name}.pdf", name)
+    assert {t.vgs_test_v: t.rds_on_max_mohm for t in sheet.rds_on_tiers} == expected
+    assert sheet.params["rds_on_max"].max_value == expected[4.5]
+    with pymupdf.open(sheet.datasheet_file) as doc:
+        for t in sheet.rds_on_tiers:
+            assert t.rating_basis == SpecValueType.GUARANTEED_MAX and t.page == 2 and t.section
+            assert " ".join(t.quote.split()) in " ".join(doc[t.page-1].get_text(sort=True).split())
+            assert t.temperature_condition in doc[t.page - 1].get_text(sort=True)
+        if name == "ao3400a":
+            ten_volt = next(t for t in sheet.rds_on_tiers if t.vgs_test_v == 10)
+            hot, = ten_volt.temperature_limits
+            assert (ten_volt.temperature_condition, ten_volt.rds_on_max_mohm) == ("TJ=25°C", 26.5)
+            assert (hot.tj_c, hot.rds_on_max_mohm) == (125, 38)
+            assert hot.quote in " ".join(doc[ten_volt.page - 1].get_text(sort=True).split())
+
+
+def gate_condition(drive):
+    return MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=drive, id_max_a=1.2, id_rms_a=1.2)
+
+
+@pytest.mark.parametrize(("drive", "gate", "resistance", "power", "margin"), [
+    (2.5, 2.5, 75, 0.108, 0.602), (3.3, 2.5, 75, 0.108, 0.602),
+    (4.4999, 2.5, 75, 0.108, 0.602), (4.5, 4.5, 57, 0.08208, 0.62792),
+])
+def test_gate_selection_uses_nearest_guaranteed_lower_or_equal(drive, gate, resistance, power, margin):
+    si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
+    result = evaluate_mosfet_substitution(si, si, gate_condition(drive))
+    assert result.status == SignOffStatus.PASS
+    power_check = next(c for c in result.checks if c.check_id == "rds_on_power")
+    assert power_check.selected_rds_on_tier.vgs_test_v == gate
+    assert power_check.selected_rds_on_tier.rds_on_max_mohm == resistance
+    assert (power_check.pd_est_w, power_check.margin) == (power, margin)
+    assert f"@ VGS={gate:g} V" in power_check.formula and "FR4 board" in power_check.reason
+    threshold = next(c for c in result.checks if c.check_id == "vgs_th_turnon")
+    assert "250 μA" in threshold.reason and f"@ VGS={gate:g} V" in threshold.reason
+
+
+@pytest.mark.parametrize("low_tier", ["absent", "typical", "legacy_scalar_only"])
+def test_missing_low_gate_guarantee_blocks_even_with_legacy_scalar(low_tier):
+    si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
+    cand = si.model_copy(deep=True)
+    if low_tier == "typical":
+        cand.rds_on_tiers[0].rating_basis = SpecValueType.TYPICAL
+    else:
+        cand.rds_on_tiers = [t for t in cand.rds_on_tiers if t.vgs_test_v > 3.3] if low_tier == "absent" else []
+    result = evaluate_mosfet_substitution(si, cand, gate_condition(3.3))
+    check = next(c for c in result.checks if c.check_id == "rds_on_power")
+    assert result.status == check.status == SignOffStatus.MANUAL_REVIEW
+    assert check.margin is check.selected_rds_on_tier is check.pd_est_w is None
+    assert any("VGS_test <= 3.3 V" in g for g in check.missing_evidence)
+
+
+@pytest.mark.parametrize(("caption", "mapping", "expected"), [
+    ("1=Source, 2=Gate, 3=Drain", {"1": "S", "2": "G", "3": "D"}, SignOffStatus.REJECT),
+    ("D  G  S", {}, SignOffStatus.MANUAL_REVIEW),
+    ("1=G, 2=S, 3=D\n1=S, 2=G, 3=D", {}, SignOffStatus.MANUAL_REVIEW),
+])
+def test_parse_actual_numbered_pins_or_leave_gap(tmp_path, caption, mapping, expected):
+    pdf = tmp_path / "pin-fixture.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((48, 60), "TESTMOS Rev. A N-Channel\nSOT-23 Pin Configuration\nTop View\n" + caption)
+        doc.save(pdf)
+    cand = extract_mosfet_datasheet(pdf, "TESTMOS")
+    assert cand.pinout == mapping
+    if mapping:
+        assert cand.params["pinout"].evidence.page == 1 and "1=Source" in cand.params["pinout"].evidence.quote
+    si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
+    result = evaluate_mosfet_substitution(si, cand, gate_condition(3.3))
+    assert result.checks[0].status == result.status == expected
+
+
+def test_registered_sheet_cannot_change_numbered_mapping_or_relabel_a_max_column():
+    pdf = DS / "si2302cds.pdf"
+    sheet = extract_mosfet_datasheet(pdf, "Si2302CDS")
+    sheet.pinout["1"], sheet.pinout["2"] = "S", "G"
+    sheet.rds_on_tiers[0].rds_on_max_mohm = 56  # Printed Typ at 2.5 V.
+    checked, rejected = verify_grounded_spec_sheet(pdf, sheet.model_dump(mode="json"))
+    assert not checked.pinout and {r["param"] for r in rejected} == {"pinout", "rds_on_tiers"}
+    power = evaluate_mosfet_substitution(sheet, checked, gate_condition(3.3)).checks[-1]
+    assert power.status == SignOffStatus.MANUAL_REVIEW and power.margin is None
+
+
+def test_numbers_in_an_unrelated_diagram_do_not_ground_an_unnumbered_package(tmp_path):
+    path = tmp_path / "two_diagrams.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((90, 60), "SOT-23")
+        page.insert_text((90, 100), "G   D   S")
+        page.insert_text((90, 140), "Top View")
+        for x, num, label in [(360, "1", "G"), (410, "2", "S"), (460, "3", "D")]:
+            page.insert_text((x, 440), num, fontsize=8)
+            page.insert_text((x, 452), label, fontsize=8)
+        doc.save(path)
+    candidate = extract_mosfet_datasheet(path, "TEST")
+    assert candidate.pinout == {} and "pinout" in candidate.missing_fields
+
+
+def test_partial_pin_map_is_missing_evidence_even_if_both_partial_maps_match():
+    si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
+    partial = si.model_copy(deep=True)
+    del partial.pinout["3"]
+    for original in (si, partial):
+        result = evaluate_mosfet_substitution(original, partial, gate_condition(3.3))
+        assert result.status == result.checks[0].status == SignOffStatus.MANUAL_REVIEW
+        assert "candidate.pinout" in result.checks[0].missing_evidence
+
+
+def test_empty_generic_constraints_cannot_authorize_a_replacement():
+    sheet = DeviceSpecSheet(part_number="TEST", package="TEST-PKG", category="GENERIC", pinout={"1": "IN"})
+    result = evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1"))
+    assert result.checks[0].status == SignOffStatus.PASS
+    assert result.status == result.checks[1].status == SignOffStatus.MANUAL_REVIEW
+    assert "未提供任何电气参数约束，不能仅凭封装与引脚签发 PASS" in result.checks[1].missing_evidence
+
+
 def test_real_three_vendor_mosfet_pdfs_extract_cleanly_and_signoff():
     ao = extract_mosfet_datasheet(DS / "ao3400a.pdf", "AO3400A")
     si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS-T1-GE3")
     dmg = extract_mosfet_datasheet(DS / "dmg2302u.pdf", "DMG2302U-7")
 
     for sheet in (ao, si, dmg):
-        assert sheet.missing_fields == [], f"{sheet.part_number} 意外缺证: {sheet.missing_fields}"
         assert sheet.package == "SOT-23-3"
-        assert sheet.pinout == {"1": "G", "2": "S", "3": "D"}
+    assert si.missing_fields == [] and si.pinout == {"1": "G", "2": "S", "3": "D"}
+    assert si.params["pinout"].evidence.page == 1
+    assert all(not s.pinout and s.missing_fields == ["pinout"] for s in (ao, dmg))
 
     assert ao.params["vds_max"].value == 30.0
     assert si.params["vds_max"].value == 20.0
@@ -62,7 +188,7 @@ def test_real_three_vendor_mosfet_pdfs_extract_cleanly_and_signoff():
     assert dmg.params["vds_max"].value == 20.0
     assert dmg.params["rds_on_max"].value == 90.0
 
-    # 同板双 MOSFET：Q1 (12V/1.2A) PASS，Q2 (24V/1.2A) 因 VDS_max=20V REJECT (-4.00V)
+    # 同板双 MOSFET：Q1 (12V/1.2A) 缺原件脚序，Q2 (24V/1.2A) 因 VDS_max=20V REJECT (-4.00V)
     results = evaluate_multi_mosfet(
         ao,
         si,
@@ -77,7 +203,7 @@ def test_real_three_vendor_mosfet_pdfs_extract_cleanly_and_signoff():
             ),
         ],
     )
-    assert {r.refdes: r.status for r in results} == {"Q1": SignOffStatus.PASS, "Q2": SignOffStatus.REJECT}
+    assert {r.refdes: r.status for r in results} == {"Q1": SignOffStatus.MANUAL_REVIEW, "Q2": SignOffStatus.REJECT}
     q2_vds = next(c for c in results[1].checks if c.check_id == "vds_max")
     assert q2_vds.status == SignOffStatus.REJECT
     assert q2_vds.margin == -4.0

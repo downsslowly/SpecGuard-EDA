@@ -2,7 +2,7 @@
 
 **片长 03:00 · #嘉立创EDA AI生态热身赛**
 
-片头用 Case 1 的真实原理图，定格在 U3、U7。画中保留位号、候选料号和单位。录制终端时字号设为 22–26，网页缩放到 125%。长耗时的编辑器打开、同步与重开可以剪接，画面分别标出「现场运行」和「本次运行的重开报告」。
+Case 2 的改后板图和重开记录标作「历史真机 ECO」。片头用 Case 1 的真实原理图，定格在 U3、U7。画中保留位号、候选料号和单位。录制终端时字号设为 22–26，网页缩放到 125%。长耗时的编辑器打开、同步与重开可以剪接，画面分别标出「现场运行」和「本次运行的重开报告」。
 
 ## 180 秒分镜
 
@@ -10,9 +10,9 @@
 | --- | --- | --- |
 | 00:00–00:15 | 从 `case1_sch_before.png` 切到工作台「工程拓扑」。选 Case 1，输入 `U3,U7`，点「定位」。在 BOM 分组里框出同一个 `C2862740` 下的两个位号，左上角显示比赛话题。 | “同一块板，两颗一模一样的稳压器，缺货时能一起换吗？左边 U3，右边 U7。物料表把它们合成一行，真正决定能不能换的，是各自接在哪条电源轨上。” |
 | 00:15–00:38 | 显示六家原厂手册清单。打开 TI `tlv755p.pdf` 第 4 页，依次框选 5.1 和 5.3；再切微盟 V14 第 4 页，指向五脚分配表。 | “我们核对 TI、Diodes、立锜、万代、威世和南京微盟六家的原厂手册。每个数字都带章节、页码和原句。看 TI 的这一页，上面写绝对最大输入六伏，下面给出的推荐上限是五点五伏。持续工作按下面这一行签核。” |
-| 00:38–01:02 | 「交互签核」选「Case 1 · 双 LDO」，并排展开 U3、U7 的推荐输入上限。切到「Case 4 · 缺证复核」展示 `MANUAL_REVIEW`，随后切回 Case 1。 | “候选都是 TLV75533。U3 最高五点二五伏，还剩零点二五伏，放行。U7 最高五点八伏，虽然低于六伏，推荐裕量已经是负零点三伏，拦截。缺少使能阈值或有效电容时，界面列出缺证项，请工程师补证。” |
+| 00:38–01:02 | 「交互签核」选「Case 1 · 双 LDO」，并排展开 U3、U7 的推荐输入上限。圈出 U3 顶部黄色环温提示，勾选严格热核验展示 `MANUAL_REVIEW`。 | “候选都是 TLV75533。U3 输入还有零点二五伏裕量，九项电气通过。按两百二十毫安反推，最高环温只有二十五点八六度。严格模式要求补板级环温。U7 输入超过推荐值零点三伏，拒绝替换。” |
 | 01:02–01:27 | Case 1 的「ECO 沙箱」先点「运行 Dry-Run 预检」。展示计划后切到正式报告的「BOM 变更与同料拆分对比」，再放大改后原理图 U3 的第 4、5 脚。 | “原来同料两颗，现在 U3 单独换成 C404027，U7 继续用 C2862740，BOM 自动拆成一加一。两家库符号的画法有偏差时，第二级策略按引脚号和原网络补线。这里接回了第五脚的输出，第四脚继续明确标记为空脚。” |
-| 01:27–01:49 | 选「MOSFET 模式」与 Case 2。点 Q1 的 VDS、导通损耗，再点 Q2 的 VDS。切 Case 2 的 ECO 报告，圈出 `C10488` 和 `C20917`。 | “换成功率管，再看同一个问题。威世候选耐压二十伏，Q1 的十二伏轨剩八伏，Q2 的二十四伏轨超四伏。Q1 的损耗按电流平方乘导通电阻算，约八十二毫瓦。工程副本只换 Q1，Q2 保留万代原件。” |
+| 01:27–01:49 | 选「MOSFET 模式」与 Case 2。点 Q1 的 VDS、导通损耗，再点 Q2 的 VDS。展开 Q1 的缺证项，历史 ECO 报告加「历史归档」字幕。 | “换成功率管，再看同一个问题。Q1 最低驱动三点三伏，取威世二点五伏保证档，七十五毫欧，损耗一百零八毫瓦。原件手册没标脚号，Q1 待复核。Q2 耐压超限四伏。右侧是早期只换 Q1 的真机记录。” |
 | 01:49–02:18 | 播放 Case 3 的真实命令和编辑器同步片段。在改前、改后 PNG 相同位置放大 U1，按报告显示四条重连网络、NC 和候选封装放置角。画面角落保留工况 `4.60–5.20 V / 3.3 V / 200 mA / EN 1.80、0.15 V / Ceff 1.4 µF`。 | “第三块板用此前留出的国产微盟。U1 输入最高五点二伏，推荐裕量正零点三伏。换用 TI 后，软件逐个接回输入、地、使能、输出四条线。两个库封装的基准轴相差九十度，我们保持板上中心，按一脚方向校正目标封装，在原走线接点逐脚复核。” |
 | 02:18–02:43 | 展示 Case 3 JSON 中的原生重开快照、原始事务状态和位号旋角，再切到布线指纹与逐文件比对。保留两种验收口径的屏幕文字。 | “关闭副本，再开一个编辑器会话。原理图零错、零警告，PCB 通过，违规和飞线都是零。十五个已接网焊盘全部对上，走线指纹相同。通用事务因 U1 270°→180° 安全回滚。预指定旋角专项复验确认 5 个旧接点均落在同编号新铜焊盘内，客户端重开全 0。” |
 | 02:43–03:00 | 运行故障注入测试，展示归档的 `rolled_back` 和五组 SHA-256；最后停在三块板的证据画廊和话题标签。 | “最后在测试桥接层模拟 PCB 同步断连。事务回滚，原工程五个文件逐个校验，哈希全部相同。三套板的改前、改后图和原始审计记录都可以打开复查。” |
@@ -81,11 +81,11 @@ Start-Process "$ui/showcase/case1_dual_ldo_eco/eco_audit_report.html"
 Start-Process "$ui/showcase/case2_dual_mosfet_eco/eco_audit_report.html"
 ```
 
-预期 Case 1 为 `U3 PASS +0.25 V`、`U7 REJECT -0.30 V`；Case 4 为 `U3 MANUAL_REVIEW`；Case 2 为 `Q1 PASS +8.00 V`、`Q2 REJECT -4.00 V`。Case 1 档案记录 `geometry_aware_pin_reconnect`，Case 2 档案记录 `native_replace`。Case 1、2 画面均取自各自正式工程。需要现场重做这两笔事务时，依次执行下面两条，工作副本将写入 `reports/tmp`。
+Case 1 默认得到 `U3 PASS`（9 项电气，输入 `+0.25 V`）、`U7 REJECT`（`−0.30 V`）。Case 4 的 U3 为 `MANUAL_REVIEW`。当前 Case 2 的 Q1 为 `MANUAL_REVIEW`（耐压 `+8 V`，缺原件编号脚序），Q2 为 `REJECT`（`−4 V`）。演示命令在 `reports/tmp` 中执行 Case 1 沙箱 ECO，并为 Case 2 输出保留两个原件的预检结果。历史 Case 2 报告中 Q1 的 `native_replace` 及重开数据来自当时的客户端会话。
 
 ```powershell
 & $sg eco --yes --project $c1 --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR --conditions cases/conditions/case3_dual_u3_u7.json --candidate-lcsc C404027 --sandbox-root reports/tmp/verify_case1 --out-dir reports/tmp/verify_case1
-& $sg mosfet-eco --yes --project $c2 --orig-pdf datasheets/ao3400a.pdf --orig-part AO3400A --cand-pdf datasheets/si2302cds.pdf --cand-part Si2302CDS-T1-GE3 --conditions cases/conditions/case5_dual_mosfet_q1_q2.json --candidate-lcsc C10488 --sandbox-root reports/tmp/verify_case2 --out-dir reports/tmp/verify_case2
+& $sg mosfet-eco --dry-run --project $c2 --orig-pdf datasheets/ao3400a.pdf --orig-part AO3400A --cand-pdf datasheets/si2302cds.pdf --cand-part Si2302CDS-T1-GE3 --conditions cases/conditions/case5_dual_mosfet_q1_q2.json --candidate-lcsc C10488 --sandbox-root reports/tmp/verify_case2 --out-dir reports/tmp/verify_case2
 ```
 
 **01:49–02:43 · 留出板与真实重开。** 先录命令，再录其实际返回。若需刷新三套工程的全部图像，运行 `images`。原理图取当前页 PDF，PCB 取顶层装配 PDF；PNG 由同一原生矢量图渲染。
@@ -118,6 +118,6 @@ $fault.per_file_sha256_before.PSObject.Properties | ForEach-Object {
 ### 备查字幕与评委复核
 
 - 比选范围为 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**。U7 换 `AP2112K-3.3TRG1` 的推荐输入裕量为 `+0.20 V`。缺少 `candidate.cout_min_uf`、`candidate.tj_min`、`candidate.tj_max`，结论为 `MANUAL_REVIEW`，保留 U7 原件待补证。
-- Q1 按 Vishay 手册 `57 mΩ @ VGS=4.5 V` 档计算，功耗 / 裕量为 `0.0821 W / +0.6279 W`。按 `2.5 V` 档 `75 mΩ` 估算，功耗为 `0.108 W`，相对 `0.71 W` 仍有 `+0.602 W` 裕量。
+- 当前 v1.0.0 在 Q1 的 `3.3 V / 1.2 A` 工况下匹配 `2.5 V` 保证档。Vishay `Si2302CDS` 为 `75 mΩ / 0.108 W / +0.602 W`，Diodes `DMG2302U` 为 `120 mΩ / 0.1728 W / +0.6272 W`。两者均缺原件 AO3400A 的编号脚序，Q1 为 `MANUAL_REVIEW`。历史 `bbaa115` 同引擎模型日志按 Vishay `57 mΩ @ VGS=4.5 V` 计 `0.0821 W / +0.6279 W`。
 - 10 款记录于 `bbaa115`，智谱 `glm-5.4` 记录于 `46e0304`。两提交的 `src/`、`skills/`、`datasheets/`、`cases/` 零差异。11 款模型横评 66 条。消融限于其中 3 款配对模型，闭卷组与工具组各 18 条，可审计签核分别为 0/18 和 18/18。闭卷组 Q1 功耗裕量最高估值（1.15 W）约为最低估值（0.59 W）的 1.95 倍。
 - 工作台展示 7/7 核验项（含 4 项重开硬断言）。运行 `python scripts/verify_submission.py`。离线验收解析三套工程和九份原厂 PDF，核对三板已归档的客户端重开结果、Case 3 双态、故障注入前后哈希及 12 张原生图的预期文件名、PNG 头宽度（4800px）和 SHA-256，并从原始日志复算横评与配对消融摘要，检查赛事标签、Skill 与 Git 提交数。

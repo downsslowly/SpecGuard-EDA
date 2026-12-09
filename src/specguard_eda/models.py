@@ -50,6 +50,24 @@ class SpecParameter(BaseModel):
     evidence: EvidenceRef
 
 
+class RdsOnTemperatureLimit(BaseModel):
+    """An additional junction-temperature row under the same printed VGS test point."""
+
+    tj_c: float = Field(allow_inf_nan=False)
+    rds_on_max_mohm: float = Field(gt=0, allow_inf_nan=False)
+    quote: str
+
+
+class RdsOnTier(EvidenceRef):
+    """One explicitly rated gate-voltage test point from the resistance table."""
+
+    vgs_test_v: float = Field(gt=0, allow_inf_nan=False)
+    rds_on_max_mohm: float = Field(gt=0, allow_inf_nan=False)
+    rating_basis: SpecValueType
+    temperature_condition: Optional[str] = None
+    temperature_limits: list[RdsOnTemperatureLimit] = Field(default_factory=list)
+
+
 class DeviceSpecSheet(BaseModel):
     """单个完整料号的结构化手册约束集合。"""
 
@@ -59,6 +77,7 @@ class DeviceSpecSheet(BaseModel):
     category: str = "LDO_FIXED"
     pinout: dict[str, str] = Field(default_factory=dict)
     params: dict[str, SpecParameter] = Field(default_factory=dict)
+    rds_on_tiers: list[RdsOnTier] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
     datasheet_file: Optional[str] = None
     doc_revision: Optional[str] = None
@@ -128,6 +147,8 @@ class CheckItemResult(BaseModel):
     reason: str
     evidence: list[EvidenceRef] = Field(default_factory=list)
     missing_evidence: list[str] = Field(default_factory=list)
+    selected_rds_on_tier: Optional[RdsOnTier] = None
+    pd_est_w: Optional[float] = None
 
 
 class RefdesSignOffResult(BaseModel):
@@ -147,6 +168,10 @@ class RefdesSignOffResult(BaseModel):
     gnd_net: Optional[str] = None
     associated_caps: list[str] = Field(default_factory=list)
     condition: OperatingCondition
+    thermal_evaluated: Optional[bool] = None
+    signoff_scope: Optional[str] = None
+    max_safe_ambient_c: Optional[float] = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ComponentInstance(BaseModel):
@@ -190,6 +215,7 @@ class BoardSnapshot(BaseModel):
     project_dir: str
     project_name: str
     board_name: str
+    pcb_uuid: Optional[str] = None
     schematic_files: list[str] = Field(default_factory=list)
     pcb_files: list[str] = Field(default_factory=list)
     components: dict[str, ComponentInstance] = Field(default_factory=dict)

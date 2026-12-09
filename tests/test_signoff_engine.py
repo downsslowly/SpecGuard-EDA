@@ -555,12 +555,37 @@ def test_thermal_reports_each_missing_input_and_skips_when_ambient_is_absent():
     del s.params["rtheta_ja"]
     no_ambient = evaluate(s)
     assert len(no_ambient.checks) == 9 and no_ambient.status == PASS
+    assert no_ambient.max_safe_ambient_c is None and not no_ambient.thermal_evaluated and no_ambient.warnings
     del s.params["tj_max"]
     tj = check(evaluate(s, vin_max_v=None, vout_expected_v=None, iout_max_ma=None,
                         ambient_temp_max_c=float("nan")), "thermal_tj")
     assert tj.status == REVIEW and tj.margin is None
     assert set(tj.missing_evidence) == {"condition.vin_max_v", "condition.vout_expected_v", "condition.iout_max_ma",
                                         "condition.ambient_temp_max_c", "candidate.rtheta_ja", "candidate.tj_max"}
+
+
+@pytest.mark.parametrize(("strict", "status", "count"), [(False, PASS, 9), (True, REVIEW, 10)])
+def test_missing_ambient_reports_scope_ceiling_and_strict_gate(strict, status, count):
+    (r,) = evaluate_multi_refdes(read(TPS), read(TLV), [board()], require_thermal_check=strict)
+    assert r.status == status and len(r.checks) == count
+    assert r.thermal_evaluated is False and r.signoff_scope == "electrical_only_thermal_unverified"
+    assert r.max_safe_ambient_c == 25.86 and any("25.86 °C" in w and "量产" in w for w in r.warnings)
+    if strict:
+        tj = check(r, "thermal_tj")
+        assert tj.status == REVIEW and tj.missing_evidence == ["condition.ambient_temp_max_c"]
+        assert "0.429 W" in tj.formula and "231.1" in tj.formula
+
+
+def test_thermal_evaluated_means_junction_was_actually_computed():
+    measured = evaluate(ambient_temp_max_c=26)
+    assert measured.status == REJECT and measured.thermal_evaluated is True
+    assert measured.signoff_scope == "electrical_and_thermal" and measured.max_safe_ambient_c == 25.86
+    assert measured.warnings == []
+    missing = read(TLV).model_copy(deep=True)
+    del missing.params["rtheta_ja"]
+    unresolved = evaluate(missing, ambient_temp_max_c=25)
+    assert unresolved.status == REVIEW and unresolved.thermal_evaluated is False
+    assert unresolved.max_safe_ambient_c is None and "rtheta_ja" in unresolved.warnings[0]
 
 
 def test_thermal_rejects_wrong_units_and_absolute_junction_limit_as_evidence():

@@ -62,7 +62,10 @@ def _check_package_and_pinout(original: DeviceSpecSheet, candidate: DeviceSpecSh
                 ev.append(sheet.params[k].evidence)
         if not sheet.package or "package" in sheet.missing_fields:
             gaps.append(f"{role}.package")
-        if not sheet.pinout or "pinout" in sheet.missing_fields:
+        count = sheet.params.get("package_pin_count")
+        if (not sheet.pinout or "pinout" in sheet.missing_fields
+                or any(not name.strip() for name in sheet.pinout.values())
+                or (count and count.value is not None and len(sheet.pinout) != count.value)):
             gaps.append(f"{role}.pinout")
 
     if original.package and candidate.package:
@@ -76,8 +79,12 @@ def _check_package_and_pinout(original: DeviceSpecSheet, candidate: DeviceSpecSh
         for pin in sorted(a.keys() | b.keys()):
             la, rb = a.get(pin), b.get(pin)
             formulas.append(f"pin {pin}: {la or '?'} → {rb or '?'}")
-            if la != rb:
-                failures.append(f"引脚 {pin} 功能不兼容（{la or '无'} → {rb or '无'}）")
+            if la and rb and la != rb:
+                failures.append(f"引脚 {pin} 功能不兼容（{la} → {rb}）")
+            elif not la or not rb:
+                gap = f"{'original' if not la else 'candidate'}.pinout"
+                if gap not in gaps:
+                    gaps.append(gap)
 
     status = SignOffStatus.REJECT if failures else SignOffStatus.MANUAL_REVIEW if gaps else SignOffStatus.PASS
     reason = "。".join(failures) if failures else (f"缺少封装或引脚定义：{', '.join(gaps)}" if gaps else "封装与逐引脚功能一致")
@@ -172,15 +179,27 @@ def evaluate_mosfet_substitution(
     # 5. 连续漏极电流 ID_max
     checks.append(_upper_check("id_max", "连续漏极电流上限 (ID)", "id_max", condition.id_max_a, "id_max_a", "A"))
 
-    # 6. 栅极充分导通裕量（VGS_drive_min > VGS(th)_max）
+    # VGS(th) only describes the onset of conduction at the printed test current.
     vth_val, vth_ev, vth_gap = _get_spec_val(candidate, "vgs_th_max")
     vdrv_min = condition.vgs_drive_min_v
-    vth_gaps = ([vth_gap] if vth_gap else []) + (["condition.vgs_drive_min_v"] if vdrv_min is None else [])
+    valid_drive = vdrv_min is not None and math.isfinite(vdrv_min) and vdrv_min >= 0
+    vth_gaps = ([vth_gap] if vth_gap else []) + ([] if valid_drive else ["condition.vgs_drive_min_v"])
+    tiers = (t for t in candidate.rds_on_tiers
+             if valid_drive and "rds_on_tiers" not in candidate.missing_fields
+             and t.rating_basis == SpecValueType.GUARANTEED_MAX and 0 < t.vgs_test_v <= vdrv_min
+             and math.isfinite(t.rds_on_max_mohm) and t.rds_on_max_mohm > 0
+             and t.part_number.casefold() == candidate.part_number.casefold()
+             and t.doc_revision == candidate.doc_revision and t.page > 0 and t.section.strip() and t.quote.strip())
+    tier = max(tiers, key=lambda t: (t.vgs_test_v, t.rds_on_max_mohm), default=None)
+    gate_label = f"@ VGS={tier.vgs_test_v:g} V" if tier else "缺少适用保证档"
+    threshold = candidate.params.get("vgs_th_max")
+    test = f"（{threshold.condition}）" if threshold and threshold.condition else ""
+    threshold_note = f"VGS(th) 仅代表小电流开启阈值{test}。满载导通需核验 RDS(on)_max（{gate_label}）。"
     if vth_gaps:
         checks.append(CheckItemResult(
             check_id="vgs_th_turnon", title="栅极开启阈值裕量 (VGS_drive_min vs VGS(th)_max)",
             status=SignOffStatus.MANUAL_REVIEW, unit="V",
-            reason=f"缺少栅极开启核验证据: {', '.join(vth_gaps)}",
+            reason=f"缺少栅极开启核验证据 {', '.join(vth_gaps)}。{threshold_note}",
             evidence=[vth_ev] if vth_ev else [], missing_evidence=vth_gaps,
         ))
     else:
@@ -190,34 +209,50 @@ def evaluate_mosfet_substitution(
             check_id="vgs_th_turnon", title="栅极开启阈值裕量 (VGS_drive_min vs VGS(th)_max)",
             status=st, margin=m_vth, unit="V",
             formula=f"VGS_drive_min - VGS(th)_max = {vdrv_min:g} - {vth_val:g} = {_fmt_signed(m_vth)} V",
-            reason="最低栅极驱动电压不足以保证可靠开启" if st == SignOffStatus.REJECT else "最低栅极驱动高于最大开启阈值",
+            reason=("最低栅极驱动未超过最大开启阈值。" if st == SignOffStatus.REJECT else "") + threshold_note,
             evidence=[vth_ev] if vth_ev else [],
         ))
 
     # 7. 导通损耗与封装耗散功率校核（P_cond = I_rms^2 * RDS(on)_max <= min(PD_max, pd_budget_w)）
-    rds_val, rds_ev, rds_gap = _get_spec_val(candidate, "rds_on_max")
     pd_val, pd_ev, pd_gap = _get_spec_val(candidate, "pd_max")
     irms = condition.id_rms_a if condition.id_rms_a is not None else condition.id_max_a
-    p_gaps = ([rds_gap] if rds_gap else []) + ([pd_gap] if pd_gap else []) + (["condition.id_rms_a"] if irms is None else [])
-    p_evs = [e for e in (rds_ev, pd_ev) if e]
+    p_gaps = [pd_gap] if pd_gap else []
+    if not valid_drive:
+        p_gaps.append("condition.vgs_drive_min_v")
+    elif tier is None:
+        p_gaps.append(f"candidate.rds_on_tiers 缺少 VGS_test <= {vdrv_min:g} V 的 RDS(on)_max 保证档位")
+    if irms is None or not math.isfinite(irms) or irms < 0:
+        p_gaps.append("condition.id_rms_a")
+    budget = condition.pd_budget_w
+    if budget is not None and (not math.isfinite(budget) or budget < 0):
+        p_gaps.append("condition.pd_budget_w")
+    pd_param = candidate.params.get("pd_max")
+    mounting = candidate.params.get("pd_test_conditions")
+    pd_note = f"PD_max 的手册散热测试条件（{pd_param.condition or '待补'}），板级散热须另核。" if pd_param else ""
+    if tier and tier.temperature_condition:
+        pd_note += f"RDS(on)_max {gate_label} 的手册测试温度为 {tier.temperature_condition}。"
+    if pd_param and re.search(r"≤\s*\d+\s*s\b", pd_param.condition or ""):
+        p_gaps.append("candidate.pd_max.steady_state")
+    p_evs = [e for e in (tier, pd_ev, mounting.evidence if mounting else None) if e]
     if p_gaps:
         checks.append(CheckItemResult(
             check_id="rds_on_power", title="导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
             status=SignOffStatus.MANUAL_REVIEW, unit="W",
-            reason=f"缺少导通损耗核验证据: {', '.join(p_gaps)}",
-            evidence=p_evs, missing_evidence=p_gaps,
+            reason=f"缺少导通损耗核验证据 {', '.join(p_gaps)}。{pd_note}",
+            selected_rds_on_tier=tier, evidence=p_evs, missing_evidence=p_gaps,
         ))
     else:
-        rds_ohm = Decimal(str(rds_val)) / Decimal("1000")
-        p_cond = float((Decimal(str(irms)) ** 2) * rds_ohm)
-        limit_w = min(pd_val, condition.pd_budget_w) if condition.pd_budget_w is not None else pd_val
-        margin_w = _dec_diff(limit_w, round(p_cond, 6))
+        rds_ohm = Decimal(str(tier.rds_on_max_mohm)) / 1000
+        p_cond = Decimal(str(irms)) ** 2 * rds_ohm
+        limit_w = min(pd_val, budget) if budget is not None else pd_val
+        margin_w = Decimal(str(limit_w)) - p_cond
         st = SignOffStatus.REJECT if margin_w < 0 else SignOffStatus.PASS
         checks.append(CheckItemResult(
             check_id="rds_on_power", title="导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
-            status=st, margin=round(margin_w, 4), unit="W",
-            formula=f"PD_limit - I²·RDS(on) = {limit_w:g} - ({irms:g}² × {rds_val:g}mΩ = {p_cond:.4f}) = {_fmt_signed(round(margin_w, 4))} W",
-            reason="稳态导通功耗超过允许耗散上限" if st == SignOffStatus.REJECT else "稳态导通功耗满足封装耗散上限",
+            status=st, margin=float(margin_w), unit="W", selected_rds_on_tier=tier, pd_est_w=float(p_cond),
+            formula=f"Pd_est = {irms:g}² × {tier.rds_on_max_mohm:g} mΩ ({gate_label}) = {p_cond.normalize():f} W；"
+                    f"PD_limit - I²·RDS(on) = {limit_w:g} - {p_cond.normalize():f} = {_fmt_signed(margin_w)} W",
+            reason=("导通损耗超过允许耗散上限。" if st == SignOffStatus.REJECT else "导通损耗在额定上限内。") + pd_note,
             evidence=p_evs,
         ))
 
@@ -274,6 +309,12 @@ def evaluate_generic_substitution(
 ) -> RefdesSignOffResult:
     """任意 IC 品类通用确定性三态签核引擎（DC-DC / 运放 / 电平转换 / TVS / 比较器等）。"""
     checks: list[CheckItemResult] = [_check_package_and_pinout(original, candidate)]
+
+    if not condition.constraints:
+        gap = "未提供任何电气参数约束，不能仅凭封装与引脚签发 PASS"
+        checks.append(CheckItemResult(check_id="electrical_constraints", title="板级电气约束",
+                                      status=SignOffStatus.MANUAL_REVIEW, reason=gap,
+                                      missing_evidence=["condition.constraints", gap]))
 
     for con in condition.constraints:
         sval, sev, sgap = _get_spec_val(candidate, con.param_key, forbid_abs=not con.allow_abs_max_only)

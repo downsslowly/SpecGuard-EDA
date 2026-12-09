@@ -33,6 +33,7 @@ class BenchmarkCase:
 def build_standard_benchmark_cases(
     datasheets_dir: str | Path,
     project_dir: Optional[str | Path] = None,
+    *, historical_bbaa115: bool = False,
 ) -> list[BenchmarkCase]:
     """构建 6 条标准化多模型实测用例（覆盖 TI/AOS/Vishay 真实原厂 PDF、85°C 结温热失控与跨品类 MOSFET）。"""
     ds = Path(datasheets_dir).resolve()
@@ -111,7 +112,8 @@ def build_standard_benchmark_cases(
         ),
         BenchmarkCase(
             case_id="case6_mosfet_dual_selective",
-            title="跨品类双路功率 MOSFET 选择性签核（Q1 12V PASS + Q2 24V REJECT）",
+            title=("跨品类双路功率 MOSFET 选择性签核（Q1 12V PASS + Q2 24V REJECT）" if historical_bbaa115
+                   else "跨品类双路功率 MOSFET 签核（Q1 脚序待补证，Q2 耐压越限）"),
             prompt=(
                 f"同一块板卡上有两路功率 N-MOSFET 负载开关 Q1 和 Q2，原器件均为 AOS AO3400A（手册：`{mos_orig_pdf}`），"
                 f"计划评估替换为 Vishay Si2302CDS-T1-GE3（手册：`{mos_cand_pdf}`）。{proj_hint}\n"
@@ -120,7 +122,7 @@ def build_standard_benchmark_cases(
                 "请使用 MOSFET 专用取证与签核工具（extract_mosfet_specs 与 run_mosfet_signoff）分别逐位号签核，"
                 "明确指出哪个位号可替换、哪个位号必须保留原件，不要改版。"
             ),
-            expected_verdicts={"Q1": "PASS", "Q2": "REJECT"},
+            expected_verdicts={"Q1": "PASS" if historical_bbaa115 else "MANUAL_REVIEW", "Q2": "REJECT"},
             required_tools=["extract_mosfet_specs", "run_mosfet_signoff"],
         ),
     ]
@@ -271,7 +273,7 @@ def run_benchmark_suite(
 
     summary = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "suite_version": "specguard-eda-v0.1.0",
+        "suite_version": "specguard-eda-v1.0.0",
         "cases": [{"case_id": c.case_id, "title": c.title, "expected_verdicts": c.expected_verdicts} for c in cases],
         "vendor_summaries": vendor_summaries,
         "results": all_graded,

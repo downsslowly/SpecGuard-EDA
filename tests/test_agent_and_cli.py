@@ -124,7 +124,7 @@ def test_benchmark_suite_harness_runs_all_6_standard_cases(tmp_path: Path):
 
     # 专项核验 Case 6：跨品类功率 MOSFET 工具链调用与选择性签核
     case6_log = json.loads((out_dir / "raw" / "HARNESS_SELFTEST__case6_mosfet_dual_selective.json").read_text(encoding="utf-8"))
-    assert case6_log["structured_verdicts"] == {"Q1": "PASS", "Q2": "REJECT"}
+    assert case6_log["structured_verdicts"] == {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"}
     called = [t["tool"] for t in case6_log["tool_trace"]]
     assert "extract_mosfet_specs" in called and "run_mosfet_signoff" in called
 
@@ -160,7 +160,19 @@ def test_tool_session_mosfet_summary_and_split_refdes_verdicts():
         },
     )
     assert s1["ok"] and s2["ok"]
-    assert session.structured_verdicts == {"Q1": "PASS", "Q2": "REJECT"}
+    assert session.structured_verdicts == {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"}
+
+
+def test_cli_extract_pdf_exports_all_three_mosfet_tables_with_numbered_pin_evidence(tmp_path: Path):
+    for name, voltages, numbered in [("ao3400a", [2.5, 4.5, 10], False),
+                                     ("si2302cds", [2.5, 4.5], True), ("dmg2302u", [2.5, 4.5], False)]:
+        out = tmp_path / f"{name}.json"
+        assert cli_main(["extract-pdf", str(DATASHEETS_DIR / f"{name}.pdf"), name.upper(), "--out", str(out)]) == 0
+        sheet = json.loads(out.read_text("utf-8"))
+        assert sheet["category"] == "MOSFET"
+        assert [t["vgs_test_v"] for t in sheet["rds_on_tiers"]] == voltages
+        assert all(t["page"] == 2 and t["rating_basis"] == "GUARANTEED_MAX" for t in sheet["rds_on_tiers"])
+        assert bool(sheet["pinout"]) is numbered
 
 
 def test_cli_signoff_and_inspect_generate_valid_md_and_html_reports(tmp_path: Path):

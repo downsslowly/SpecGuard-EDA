@@ -81,7 +81,7 @@ def score_live_benchmark(
     repo = Path(repo_root).resolve()
     bdir = Path(bench_dir).resolve() if bench_dir else (repo / "reports" / "benchmark_live")
     raw_dir = bdir / "raw"
-    cases = build_standard_benchmark_cases(repo / "datasheets")
+    cases = build_standard_benchmark_cases(repo / "datasheets", historical_bbaa115=True)
     case_map = {c.case_id: c for c in cases}
 
     raw_files = sorted(raw_dir.glob("*.json"), key=lambda p: p.name.casefold())

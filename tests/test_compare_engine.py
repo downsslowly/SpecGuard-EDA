@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
+import pymupdf
 import pytest
 
 from specguard_eda.agent_runner import TOOL_DEFINITIONS, SpecGuardToolSession
@@ -68,17 +69,19 @@ def test_real_ldo_catalog_matrix_recommendations_and_offline_reports():
             assert expected in document
 
 
-def test_real_mosfet_order_uses_pass_power_margin_and_is_input_order_independent():
+def test_real_mosfet_order_uses_measured_power_margins_and_is_input_order_independent():
     rows = [MosfetOperatingCondition(**row) for row in conditions(MOS_CASE)]
     report = compare_candidates("mosfet", PDF / "ao3400a.pdf", "AO3400A", rows, datasheets_dir=PDF)
     assert [r["part_number"] for r in report["ranking"]] == [DMG, SI]
-    assert report["per_refdes_recommendations"]["Q1"]["part_number"] == DMG
+    assert report["per_refdes_recommendations"]["Q1"]["part_number"] == SI
+    assert report["per_refdes_recommendations"]["Q1"]["action"] == "VERIFY_MISSING_EVIDENCE"
     assert report["per_refdes_recommendations"]["Q2"]["action"] == "KEEP_ORIGINAL"
-    assert report["bom_plan"] == {DMG: ["Q1"], "AO3400A": ["Q2"]}
-    for row, margin in zip(report["ranking"], (0.6704, 0.6279), strict=True):
+    assert report["bom_plan"] == {"AO3400A": ["Q1", "Q2"]}
+    for row, margin in zip(report["ranking"], (0.6272, 0.602), strict=True):
         cells = row["per_refdes"]
-        assert [cells[ref]["status"] for ref in ("Q1", "Q2")] == ["PASS", "REJECT"]
-        assert row["pass_margins"] == {"vds_max": 8, "pd_loss": margin}
+        assert [cells[ref]["status"] for ref in ("Q1", "Q2")] == ["MANUAL_REVIEW", "REJECT"]
+        assert row["pass_margins"] == {}
+        assert row["review_margins"] == {"vds_max": 8, "pd_loss": margin}
         assert cells["Q2"]["checks"]["vds_max"]["margin"] == -4
         power = cells["Q1"]["checks"]["rds_on_power"]
         assert power["margin"] == margin and power["evidence"] and "RDS(on)" in power["formula"]
@@ -88,14 +91,22 @@ def test_real_mosfet_order_uses_pass_power_margin_and_is_input_order_independent
     assert other["ranking"] == report["ranking"]
 
 
-def test_common_pass_part_can_consolidate_individually_different_recommendations():
+def test_common_pass_part_can_consolidate_individually_different_recommendations(tmp_path):
+    # Exercise the full-replacement branch with explicitly numbered test fixtures.
+    # The unmodified manufacturer PDFs and their actual verdicts are tested above.
+    for name in ("ao3400a", "dmg2302u"):
+        with pymupdf.open(PDF / f"{name}.pdf") as doc:
+            page = doc.new_page()
+            page.insert_text((60, 65), "TEST FIXTURE - SOT-23 Pin Configuration\n1 Gate\n2 Source\n3 Drain")
+            doc.save(tmp_path / f"{name}.pdf")
     rows = conditions(MOS_CASE)
     rows[0]["pd_budget_w"] = 0.4
     rows[1]["vds_max_v"] = 12
-    report = compare_candidates("mosfet", PDF / "ao3400a.pdf", "AO3400A", rows, datasheets_dir=PDF)
+    report = compare_candidates("mosfet", tmp_path / "ao3400a.pdf", "AO3400A", rows,
+                                [(PDF / "si2302cds.pdf", SI), (tmp_path / "dmg2302u.pdf", DMG)])
     assert report["board_strategy"] == "SINGLE_PART_FULL_REPLACE"
     assert report["bom_plan"] == {SI: ["Q1", "Q2"]}
-    assert report["ranking"][0]["pass_margins"]["pd_loss"] == 0.3179
+    assert report["ranking"][0]["pass_margins"]["pd_loss"] == 0.292
     rec = report["per_refdes_recommendations"]
     assert [rec[ref]["part_number"] for ref in ("Q1", "Q2")] == [SI, DMG]
     assert all(item["action"] == "REPLACE" for item in rec.values())
@@ -157,9 +168,9 @@ def test_agent_compare_is_compact_and_does_not_authorize_an_eco():
         "conditions": conditions(MOS_CASE), "project_dir": str(ROOT / "cases" / "Case2_Dual_MOSFET_LoadSwitch_Board"),
         "candidates": [{"pdf_path": str(PDF / "si2302cds.pdf"), "part_number": SI, "lcsc": "C10488"}],
     })
-    assert data["ok"] and data["board_strategy"] == "SELECTIVE_BOM_SPLIT"
+    assert data["ok"] and data["board_strategy"] == "MANUAL_REVIEW_REQUIRED"
     row, = data["ranking"]
-    assert row["part_number"] == SI and row["per_refdes"]["Q2"]["bottlenecks"] == ["vds_max"]
+    assert row["part_number"] == SI and row["per_refdes"]["Q2"]["bottlenecks"] == ["pinout_package", "vds_max"]
     assert "checks" not in row["per_refdes"]["Q1"]
     assert session.structured_verdicts == {} and session.last_signoff_results == []
     assert not session.dispatch("execute_sandbox_eco", {})["ok"]
@@ -198,7 +209,7 @@ def test_web_preset_and_custom_compare_yield_selectable_signoff_inputs():
             "candidates": [{"pdf_path": "datasheets/dmg2302u.pdf", "part_number": DMG}],
         })
         assert custom.status_code == 200, custom.text
-        assert custom.json()["bom_plan"] == {DMG: ["Q1"]}
+        assert custom.json()["bom_plan"] == {"AO3400A": ["Q1"]}
 
 
 def test_web_compare_enforces_path_origin_and_project_boundaries():
