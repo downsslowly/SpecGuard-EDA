@@ -12,24 +12,12 @@ from .datasheet_evidence import extract_datasheet
 from .eprj3_parser import load_board_snapshot, locate_refdes_context
 from .models import MosfetOperatingCondition, OperatingCondition, SignOffStatus
 from .multi_category_signoff import evaluate_multi_mosfet
+from .part_catalog import DEFAULT_LDO_CANDIDATES, DEFAULT_MOSFET_CANDIDATES
 from .pdf_grounding import extract_mosfet_datasheet
 from .reporting import _status_badge_html
 from .signoff_engine import evaluate_multi_refdes
 
 
-DEFAULT_LDO_CANDIDATES = (
-    ("tlv755p.pdf", "TLV75533PDBVR", "C404027"),
-    ("tps7a02.pdf", "TPS7A0233PDBVR", None),
-    ("ap2112.pdf", "AP2112K-3.3TRG1", None),
-    ("rt9193.pdf", "RT9193-33GB", None),
-    ("me6211.pdf", "ME6211C33M5G-N", "C82942"),
-    ("tps7a20.pdf", "TPS7A2033PDBVR", "C2862740"),
-)
-DEFAULT_MOSFET_CANDIDATES = (
-    ("si2302cds.pdf", "Si2302CDS-T1-GE3", "C10488"),
-    ("dmg2302u.pdf", "DMG2302U", None),
-    ("ao3400a.pdf", "AO3400A", "C20917"),
-)
 _CATALOG = {"ldo": DEFAULT_LDO_CANDIDATES, "mosfet": DEFAULT_MOSFET_CANDIDATES}
 # Comparison metric, sign-off check ID, unit. Order also defines the tie-break.
 _METRICS = {

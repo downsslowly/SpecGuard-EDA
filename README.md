@@ -2,7 +2,7 @@
 
 [![SpecGuard-EDA CI](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml/badge.svg)](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml)
 
-> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道参赛作品 ｜ [公开仓库](https://github.com/downsslowly/SpecGuard-EDA) ｜ [正式发布 `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 🎬 **[1080p 中文配音演示视频（3分25秒）](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)**
+> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道参赛作品 ｜ [公开仓库](https://github.com/downsslowly/SpecGuard-EDA) ｜ [正式发布 `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 🎬 **[1080p 中文配音演示视频（3分08秒）](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)**
 
 ---
 
@@ -27,11 +27,11 @@
 
 ## 怎么用？4 步傻瓜流程（一条命令即刻体验）
 
-打开终端运行 `specguard ui --open-browser`，浏览器直接弹出零依赖中文工作台，界面自带「四步上手指引」与「人话结论卡」：
+从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser` 即可审查自己的工程。`--project` 可以重复，每个目录应含一个 `.eprj3` 索引。多 PCB 工程在工作台填写板名或 UUID。省略 `--project` 可体验内置工程。
 
-1. **① 看懂板子接线**：选中你的嘉立创 `.eprj3` 工程，画布直接标出每个芯片连在哪根电源线、配了多大的电容，点一下按钮就能**自动生成待确认工况草案**（未知负载/使能严格留空，绝不瞎猜）。
-2. **② 一键体检 / 多厂比选 / 拖温度滑块**：把 TI、Diodes、立锜、微盟、威世等几家原厂 PDF 丢进去一键比选，网页顶部直接用大白话告诉你 **“建议只换哪颗、哪颗会烧绝不能换、哪颗缺资料要补”**；拖动温度滑块实时看何时过热亮红灯，点击任意参数直跳原厂 PDF 对应页码。
-3. **③ 副本预演拆采购表**：切到「ECO 沙箱」先点试运行预检，提前核对 BOM 怎么拆分、确认原工程完好无损。
+1. **定位跨轨器件。** 工程拓扑顶部的全板风险雷达可以直接扫描陌生工程。点位号看供电与输出网，或把整组带入交互签核。网名推断的电压需与实际工作范围核对。
+2. **选择手册与工况。** 在「原件与候选手册」上传本地 PDF（每次至多 12 MiB），选原件或候选并填完整料号。抽取结果附可跳页的原文。出现黄灯时，可在「人工核对补证」填写逐脚编号或额定值、核对说明及来源，立即重算。报告以 `[MANUAL_OVERRIDE]` 标记人工依据。
+3. **预演并导出配单。** 在 ECO 沙箱运行 Dry-Run，检查替换与保留位号，点击「导出立创配单 BOM (.csv)」。已知候选自动带入立创编号，新候选可填以 C 开头的编号（至少四位数字，首位非零）。CSV 含 UTF-8 BOM，可直接用 Excel 或 WPS 打开。
 4. **④ 勾选确认 → 真机自动改板并复检**：只有等你亲手勾选确认，它才在副本里驱动嘉立创EDA专业版改图、同步 PCB、全新客户端重开验 0 报错 / 0 飞线。
 
 ---
@@ -78,7 +78,7 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 # 2. 启动中文交互式 Web 工作台（强烈推荐：直接看人话结论卡、拖 85°C 温度滑块、一键比选！）
 .\.venv\Scripts\specguard.exe ui --open-browser
 
-# 3. 跑全量自动化测试（230/230 通过） + G1~G5 一键离线提交验收
+# 3. 跑全量自动化测试（287/287 通过） + G1~G5 一键离线提交验收
 .\.venv\Scripts\python.exe -m pytest -v
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
@@ -86,9 +86,13 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 <details>
 <summary>点击展开更多 CLI 复现命令（工程拓扑、PDF 抽取、单料签核、多厂商比选、多模型评测）</summary>
 
+CLI 共 13 个子命令。`scan` 离线遍历全板 BOM，支持 `--board` 和 `--json`。四个签核与 ECO 命令（`signoff`、`mosfet-signoff`、`eco`、`mosfet-eco`）均可组合 `--project` 与 `--out-bom-csv` 导出全板配单。
+
 ```powershell
 # 环境与嘉立创EDA CLI 自检
 .\.venv\Scripts\specguard.exe doctor
+
+.\.venv\Scripts\specguard.exe scan "D:\MyBoard" --json
 
 # 解析 .eprj3 整目录工程并生成零幻觉工况草案
 .\.venv\Scripts\specguard.exe inspect cases/Case1_Industrial_DualLDO_Board --refdes U3 --draft-conditions
@@ -102,6 +106,7 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
   --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR `
   --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR `
   --conditions cases/conditions/case3_dual_u3_u7.json `
+  --project cases/Case1_Industrial_DualLDO_Board --out-bom-csv reports/case1-bom.csv `
   --out-md reports/demo_signoff.md `
   --out-html reports/demo_signoff.html
 
@@ -147,7 +152,7 @@ flowchart LR
     I --> J["人话决策卡 + Markdown / HTML 审计报告"]
 ```
 
-### 核心安全防呆特性（`v1.0.0` 全量落地，230/230 测试覆盖）
+### 核心安全防呆特性（本地 287/287 测试通过）
 
 1. **`.eprj3` 整目录离线解析 + 多 PCB 唯一 UUID 绑定**：遵循 EasyEDA V3 事件日志语义（按 `ticket` 取最新、隔离库定义与板上实例）；多 PCB 工程按名称/标题/UUID 唯一选板，缺省或歧义在写前中止；Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)`，彻底杜绝跨板误放行。
 2. **6 家原厂 9 份真实 PDF 离线抽取 + 防幻觉门控**：覆盖 TI `TPS7A20`/`TLV755P`/`TPS7A02`、Diodes `AP2112`/`DMG2302U`、Richtek `RT9193`、AOS `AO3400A`、Vishay `Si2302CDS`、南京微盟 `ME6211` V14；内置防幻觉原句回查与同名异厂溯源预检（实测拦截华朔 `C700953` 冒充 AOS `C20917`）。
@@ -175,7 +180,7 @@ flowchart LR
 | 位号 | 板卡工况 | 候选器件 | 按原厂 PDF 2.5 V 保证档复算 | 当前 v1.0.0 结论 | 板级动作 |
 | :--- | :--- | :--- | :--- | :---: | :--- |
 | **Q1** | `12 V / 1.2 A`，驱动下限 `3.3 V` | Diodes `DMG2302U` | `120 mΩ @ 2.5 V`，`0.8 − 1.2² × 0.120 = +0.6272 W`（25 °C 测试板条件） | **MANUAL_REVIEW** | 保留原件（原件与候选手册均缺编号脚序） |
-| **Q1** | 同上 | Vishay `Si2302CDS-T1-GE3` | `75 mΩ @ 2.5 V`，`0.71 − 1.2² × 0.075 = +0.602 W`（25 °C 测试板条件） | **MANUAL_REVIEW** | 保留原件（Vishay 第 1 页明示 `1=G,2=S,3=D`，待补原件脚序） |
+| **Q1** | 同上 | Vishay `Si2302CDS-T1-GE3` | `75 mΩ @ 2.5 V`，`0.71 − 1.2² × 0.075 = +0.602 W`（25 °C 测试板条件） | **MANUAL_REVIEW**，原件脚序核实后 **PASS** | Vishay 第 1 页明示 `1=G,2=S,3=D`。工程师独立核实 AO3400A 并补录 `original.pinout` 后，预检只换 Q1，Q2 仍因 −4 V 裕量保留。 |
 | **Q2** | `24 V / 1.2 A`，驱动下限 `3.3 V` | 两款候选 | VDS `20 − 24 = −4.00 V` | **REJECT** | 保留 `AO3400A` |
 
 > 说明：原件 AO3400A 的 25 °C 保证档为 `48 / 32 / 26.5 mΩ`（`2.5 / 4.5 / 10 V`），10 V 档另有 `TJ=125 °C` 时 `38 mΩ` 附行；历史 `bbaa115` 同引擎模型判分与早期 Case 2 真机 ECO 归档按 Vishay `57 mΩ @ 4.5 V` 计 `0.0821 W / +0.6279 W`。原厂手册：[AO3400A](datasheets/ao3400a.pdf) · [Si2302CDS](datasheets/si2302cds.pdf) · [DMG2302U](datasheets/dmg2302u.pdf)。
@@ -225,7 +230,7 @@ SpecGuard-EDA/
 ├── scripts/                       # 一键离线验收脚本（verify_submission.py）、评委打分器与导出脚本
 ├── skills/specguard-eda/SKILL.md  # 开放规范 Agent Skill 定义
 ├── src/specguard_eda/             # 解析、PDF 取证、三态签核、多厂比选、沙箱 ECO、Web 工作台、CLI
-├── tests/                         # 230 项全链路自动化测试（0 失败 / 0 跳过）
+├── tests/                         # 287 项全链路自动化测试（0 失败 / 0 跳过）
 ├── ACCEPTANCE.md                  # G1~G5 立项目标逐项验收核对表
 └── pyproject.toml
 ```

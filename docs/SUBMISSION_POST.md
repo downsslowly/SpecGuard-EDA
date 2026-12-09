@@ -2,7 +2,7 @@
 
 > 话题标签：`#嘉立创EDA AI生态热身赛` ｜ 赛道：**AI Agent 赛道（自选命题）** ｜ 开源协议：**MIT License**
 > 公开 GitHub 仓库：**https://github.com/downsslowly/SpecGuard-EDA** ｜ 正式发布：**[`v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0)**
-> 🎬 **1080p 中文配音演示视频（3分25秒）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4
+> 🎬 **1080p 中文配音演示视频（3分08秒）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4
 
 ---
 
@@ -24,11 +24,11 @@
 
 ## 二、普通人 4 步就能用起来
 
-打开终端输入一条命令 `specguard ui --open-browser`，零额外依赖弹出中文网页工作台：
+从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser`，即可载入自己的工程。重复 `--project` 可以授权多个目录。CLI 共 13 个子命令，其中 `specguard scan "D:\MyBoard" --json` 可以在准备手册前扫描全板。
 
 1. **① 看懂板子接线**：选中 `.eprj3` 工程，画布直接标出哪颗芯片接哪根电源线、配了多大的电容，一键从拓扑生成待确认工况草案（未声明电流/使能严格留空拒猜）。
 2. **② 一键体检 & 多厂商比选**：把 TI、Diodes、立锜、微盟、威世等几家原厂 PDF 丢进去一键比选，网页顶部直接弹出**「人话结论卡」**告诉你建议换哪颗、哪颗会烧、哪颗缺资料；点击任何数字直接跳到原厂 PDF 对应页码。
-3. **③ 副本试运行预演**：切到「ECO 沙箱」先跑 Dry-Run 预检，提前看清采购表怎么拆、原工程完好无损。
+3. **③ 副本预演与采购配单。** 在「原件与候选手册」上传本地 PDF，按提取结果回查原文。黄灯项可填写人工依据后复算。Case 2 核实原件脚序后，雷达发现的 12 V 位号 Q1 可换、24 V 位号 Q2 仍须保留。在 ECO 沙箱输入可选目标 C 编号并运行 Dry-Run，点击导出 UTF-8 BOM 配单 CSV 即可取得全部 12 个器件的采购清单。
 4. **④ 勾选确认 → 真机自动改板并复检**：勾选确认后在副本中驱动嘉立创EDA专业版完成替换并重开验收，输出可归档的 Markdown / HTML 报告。
 
 ---
@@ -52,7 +52,7 @@
 - **6 家原厂 9 份真实 PDF 零配置离线抽取**（6 LDO + 3 MOSFET），支持 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**一键比选（`U7 → AP2112` 推荐输入 `+0.20V` 通过但因缺 `cout_min_uf`/`tj_min`/`tj_max` 转 `MANUAL_REVIEW`）。
 - **MOSFET 严格物理选档与高温降额**：在 `Q1` 的 `3.3V / 1.2A` 下强制按 `VGS_test ≤ VGS_drive_min` 匹配 **`2.5V` 保证档**（`DMG2302U 120 mΩ / +0.6272 W`、`Si2302CDS 75 mΩ / +0.602 W`；历史 `bbaa115` 同引擎日志按 `4.5V` 档计 `+0.6279 W`），并在 `70°C` 工况下强制匹配高温降额档（`Si2302CDS 70°C → 2.1A / 0.46W`）；彻底禁止盲猜 `1=G, 2=S, 3=D`（原件 AO3400A 本地 PDF 缺编号脚序，当前引擎诚实转 `MANUAL_REVIEW`）并隔离同页多封装编号串扰。
 - **Generic IC 物理单位归一化 & 多 PCB 跨板防复用**：统一 `mA`/`A`、`mV`/`V` 等物理量纲，禁止空约束或纯机械字段冒充电气约束放行 `PASS`；多 PCB 按板名/标题/UUID 唯一绑定，Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)` 杜绝跨板误放行。
-- **质量与可复验性**：本地全量回归 **`230 / 230` 通过（0 跳过）**，GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。
+- **质量与可复验性**：本地全量回归 **`287 / 287` 通过（0 跳过）**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。
 
 ---
 
@@ -80,6 +80,6 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
   --datasheets-dir datasheets
 ```
 
-- **正式发布与 1080p 演示视频（3分25秒，含中文配音与字幕）**：[GitHub Release `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 视频直链：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
+- **正式发布与 1080p 演示视频（3分08秒，含中文配音与字幕）**：[GitHub Release `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 视频直链：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
 
 欢迎各位硬件工程师与评委体验、提 Issue 和 Star！`#嘉立创EDA AI生态热身赛`

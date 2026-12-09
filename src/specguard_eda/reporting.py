@@ -4,15 +4,105 @@
 """
 from __future__ import annotations
 
+import csv
 import html
+import io
+import re
 from datetime import datetime
 from typing import Optional
 
 from specguard_eda.models import (
+    BoardSnapshot,
     EcoAuditReport,
     RefdesSignOffResult,
     SignOffStatus,
 )
+from .eco_transaction import check_signoff_board_provenance
+from .part_catalog import resolve_candidate_lcsc
+
+
+def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSignOffResult] | None = None,
+                        candidate_lcsc: str | None = None, candidate_part: str | None = None,
+                        eco_report: EcoAuditReport | None = None) -> str:
+    """Render every original placement once, using measured ECO outcomes when supplied."""
+    results = signoff_results if signoff_results is not None else (eco_report.signoff_results if eco_report else [])
+    by_ref = {r.refdes: r for r in results}
+    if len(by_ref) != len(results) or by_ref.keys() - snapshot.components.keys():
+        raise ValueError("签核位号重复或未出现在所选板上")
+    placements = [ref for refs in snapshot.bom_groups.values() for ref in refs]
+    if len(placements) != len(snapshot.components) or set(placements) != snapshot.components.keys():
+        raise ValueError("BOM 分组与所选板的位号不一致")
+    passed = {r.refdes for r in results if r.status == SignOffStatus.PASS}
+    replacements = passed
+    basis = "签核替换计划"
+    measured_parts = {}
+    targets = set(by_ref)
+    if eco_report is not None:
+        targets.update(eco_report.target_refdes_preserved)
+        targets.update(eco_report.target_refdes_replaced)
+        if eco_report.rolled_back or eco_report.errors:
+            replacements, basis = set(), "事务已拦截，保留原件"
+        elif eco_report.success:
+            replacements, basis = set(eco_report.target_refdes_replaced), "ECO 已执行"
+            for part, refs in eco_report.diffs.get("bom_after", {}).items():
+                code = re.search(r" \((C[1-9][0-9]{3,})\)$", part)
+                measured_parts.update(dict.fromkeys(refs, (part[:code.start()] if code else part, code[1] if code else "")))
+        else:
+            replacements = set(eco_report.diffs.get("planned_replace_refdes", ()))
+            targets.update(eco_report.diffs.get("planned_preserve_refdes", ()))
+            basis = "Dry-Run 预检计划"
+    targets.update(replacements)
+    if not targets <= snapshot.components.keys() or results and not replacements <= passed:
+        raise ValueError("ECO 替换范围超出签核通过的位号")
+    mismatches = check_signoff_board_provenance(snapshot, [by_ref[r] for r in replacements if r in by_ref])
+    if mismatches:
+        raise ValueError(f"板上原件与签核来源不一致：{mismatches[0]['refdes']}")
+
+    output = io.StringIO(newline="")
+    output.write("\ufeff")
+    writer = csv.writer(output)
+    writer.writerow(("Comment", "Designator", "Footprint", "LCSC Part", "Manufacturer Part", "Quantity",
+                     "ECO_Action", "Notes"))
+
+    def excel_text(value):
+        return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+
+    for refs in snapshot.bom_groups.values():
+        targeted = any(ref in targets for ref in refs)
+        groups = {}
+        for ref in refs:
+            component, result = snapshot.components[ref], by_ref.get(ref)
+            part = component.manufacturer_part or component.device_name
+            code = component.lcsc_part or ""
+            action, notes = ("KEPT_ORIGINAL" if targeted else "UNCHANGED"), []
+            if ref in replacements:
+                measured_part, measured_code = measured_parts.get(ref, ("", ""))
+                part = candidate_part or (result.candidate_part if result else measured_part)
+                if not part or result and part.casefold() != result.candidate_part.casefold():
+                    raise ValueError("导出的目标料号与签核候选不符")
+                code = resolve_candidate_lcsc(part, candidate_lcsc) or measured_code
+                if measured_code and code != measured_code or measured_part and measured_part.casefold() != part.casefold():
+                    raise ValueError("导出的目标料号或立创编号与重开实测 BOM 不符")
+                action = "REPLACED"
+                notes.append(basis)
+                if not code:
+                    notes.append("目标立创编号待补")
+            elif result:
+                notes.append(basis if result.status == SignOffStatus.PASS else result.status.value)
+            if result:
+                notes.extend(w for w in result.warnings if "人工核对补证" in w)
+            key = (code, part, action)
+            group_refs, group_notes = groups.setdefault(key, ([], []))
+            group_refs.append(ref)
+            group_notes.extend(n for n in notes if n not in group_notes)
+        for (code, part, action), (group_refs, notes) in groups.items():
+            footprints = dict.fromkeys(snapshot.components[r].footprint for r in group_refs if snapshot.components[r].footprint)
+            values = {snapshot.components[r].value for r in group_refs}
+            comment = values.pop() if action != "REPLACED" and len(values) == 1 else part
+            fields = (comment or part, ",".join(group_refs), " / ".join(footprints), code, part,
+                      str(len(group_refs)), action, " · ".join(notes))
+            writer.writerow([excel_text(field) for field in fields])
+    return output.getvalue()
 
 
 def _status_badge_html(status: SignOffStatus) -> str:
@@ -240,7 +330,7 @@ def render_signoff_markdown(
         lines.extend([
             f"## 位号 `{r.refdes}`：`{r.original_part}` → `{r.candidate_part}` —— **{r.status.value}**",
             f"- **摘要**：{r.summary}",
-            *(f"- **热核验提示**　{warning}" for warning in r.warnings),
+            *(f"- **签核提示**　{warning}" for warning in r.warnings),
             f"- **工况来源**：`{r.condition.source_note}`",
             f"- **关联网络**：供电 `{r.supply_net}` ｜ 输出 `{r.output_net}` ｜ 使能 `{r.en_net}` ｜ 地 `{r.gnd_net}`",
             f"- **关联电容**：`{', '.join(r.associated_caps) or '未识别/未提供工程'}`",
@@ -250,7 +340,8 @@ def render_signoff_markdown(
         ])
         for ck in r.checks:
             ev_text = "; ".join(
-                f"{e.part_number} ({e.doc_revision or 'N/A'}) {e.section} P.{e.page}"
+                (f"{e.section} [MANUAL_OVERRIDE] {e.quote}" if e.table_or_clause == "[MANUAL_OVERRIDE]"
+                 else f"{e.part_number} ({e.doc_revision or 'N/A'}) {e.section} P.{e.page}")
                 for e in ck.evidence
             )
             detail = ck.reason
@@ -325,9 +416,10 @@ def render_audit_html(
         rows: list[str] = []
         for ck in r.checks:
             ev_badges = "".join(
-                f'<div class="ev">{html.escape(e.part_number)} '
+                (f'<div class="ev">{html.escape(e.section)} [MANUAL_OVERRIDE] · {html.escape(e.quote)}</div>'
+                 if e.table_or_clause == "[MANUAL_OVERRIDE]" else f'<div class="ev">{html.escape(e.part_number)} '
                 f'({html.escape(e.doc_revision or "N/A")}) · '
-                f'{html.escape(e.section)} · P.{e.page}</div>'
+                f'{html.escape(e.section)} · P.{e.page}</div>')
                 for e in ck.evidence
             )
             gaps = (

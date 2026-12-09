@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import base64
+import csv
+import io
 import json
+import os
 import shutil
 import tempfile
 import threading
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -38,8 +42,8 @@ def repo():
 
 
 @contextmanager
-def running(root):
-    with web.create_workbench_server(root, port=0) as server:
+def running(root, extra_projects=()):
+    with web.create_workbench_server(root, port=0, extra_projects=extra_projects) as server:
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
         thread.start()
         try:
@@ -321,6 +325,10 @@ def test_confirmed_dispatch_uses_engine_with_disconnected_test_bridge(client, re
     assert "doctor.connected=false" in data["html"] and data["bom_after"] is None
     assert data["plan"] == {"replace": ["U3"], "preserve": ["U7"]}
     assert eco_transaction.directory_digest(repo / LDO) == before
+    response = client.post("/api/export-bom-csv", json={"preset": "case1", "eco_receipt": data["eco_receipt"]})
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert any(r["Designator"] == "U3,U7" and r["ECO_Action"] == "KEPT_ORIGINAL" for r in rows)
+    assert not any(r["ECO_Action"] == "REPLACED" for r in rows)
 
 
 def test_completed_eco_presents_all_seven_measurements_from_archive(client, repo, monkeypatch):
@@ -466,3 +474,240 @@ def test_html_includes_plain_summary_card_and_four_step_guide(client):
     assert "renderPlainSummary()" in html_text
     assert "四步上手指引" in html_text
     assert "看懂板子接线" in html_text
+
+
+PIN_NOTE = "已按工程核对记录 SG-Q1-07 确认封装顶视编号及栅、源、漏连接。"
+PIN_ATTESTATION = {"target": "original", "field": "pinout", "value": {"1": "G", "2": "S", "3": "D"}, "note": PIN_NOTE}
+
+
+def test_cli_grants_only_named_external_projects_and_revalidates_trees(repo, tmp_path):
+    original = shutil.copytree(repo / LDO, tmp_path / "第一块板")
+    other = shutil.copytree(repo / MOS, tmp_path / "第二块板")
+    with running(repo, [original, other]) as http:
+        items = [p for p in ok(http.get("/api/overview"))["projects"] if p["path"].startswith("external/")]
+        assert len(items) == 2 and all(str(tmp_path) not in str(p) for p in items)
+        token = next(p["path"] for p in items if p["name"] == next(original.glob("*.eprj3")).name)
+        args = {"preset": "case1", "project": token}
+        data = ok(http.post("/api/inspect", json={"project": token, "refdes": ["U3", "U7"]}))
+        assert data["snapshot"]["project_dir"] == token and data["risk_radar"]["total_components"] == 16
+        assert statuses(ok(http.post("/api/signoff", json=args))) == {"U3": "PASS", "U7": "REJECT"}
+        assert ok(http.post("/api/draft-conditions", json={**args, "refdes": ["U7"]}))["conditions"][0]["vin_max_v"] == 5.8
+        assert ok(http.post("/api/compare", json={**args, "candidates": [["datasheets/tlv755p.pdf", "TLV75533PDBVR"]]}))["project_dir"] == token
+        before = eco_transaction.directory_digest(original)
+        assert ok(http.post("/api/eco", json=args))["plan"]["replace"] == ["U3"]
+        assert eco_transaction.directory_digest(original) == before
+        for name in (str(original), str(other.parent), token + "/../other", "external/no-such/board.eprj3", "../outside", r"C:\Windows"):
+            assert http.get("/api/inspect", params={"project": name}).status_code == 403
+        link = original / "sch" / "unexpected"
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(other), str(link))
+        else:
+            link.symlink_to(other, target_is_directory=True)
+        try:
+            assert http.post("/api/inspect", json={"project": token}).status_code == 403
+            assert http.post("/api/eco", json=args).status_code == 403
+        finally:
+            link.rmdir() if os.name == "nt" else link.unlink()
+        (original / "second.eprj3").write_text("{}")
+        assert http.post("/api/inspect", json={"project": token}).status_code == 400
+    # Launching from a source tree must not store uploads or ECO outputs in that tree.
+    with running(other, [other]) as http:
+        assert http.post("/api/upload-pdf?filename=source.pdf", content=b"%PDF-1.7",
+                         headers={"Content-Type": "application/pdf"}).status_code == 403
+        assert http.post("/api/eco", json={"preset": "case2"}).status_code == 403
+        assert not (other / "reports").exists()
+    with running(repo) as http:
+        assert http.post("/api/inspect", json={"project": token}).status_code == 403
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_external_authorization_requires_exactly_one_index(tmp_path, count):
+    for i in range(count):
+        (tmp_path / f"board{i}.eprj3").write_text("{}")
+    with pytest.raises(ValueError, match=".eprj3"):
+        web.create_workbench_server(ROOT, port=0, extra_projects=[tmp_path])
+
+
+def test_uploaded_pdf_inventory_grounding_page_and_all_consumers(client, repo):
+    pdf = (repo / "datasheets/tlv755p.pdf").read_bytes()
+    uploaded = ok(client.post("/api/upload-pdf", params={"filename": "补充手册?.PDF"},
+                              content=pdf, headers={"Content-Type": "application/pdf"}))
+    assert uploaded["name"] == "补充手册_.pdf"
+    assert uploaded in ok(client.get("/api/overview"))["datasheets"]
+    assert (repo / uploaded["path"]).parent == repo / "reports/workbench/uploads"
+    sheet = ok(client.post("/api/extract", json={"pdf": uploaded["path"], "part_number": "TLV75533PDBVR"}))
+    ev = sheet["params"]["vin_rec_max"]["evidence"]
+    page = client.get(f"{uploaded['url']}#page={ev['page']}")
+    assert page.content == pdf and page.headers["Content-Disposition"].startswith("inline")
+    assert page.headers["Content-Type"] == "application/pdf" and ev["quote"]
+    args = {"preset": "case1", "cand_pdf": uploaded["path"]}
+    assert statuses(ok(client.post("/api/signoff", json=args))) == {"U3": "PASS", "U7": "REJECT"}
+    ranking = ok(client.post("/api/compare", json=args))["ranking"]
+    assert any(row["pdf_path"] == uploaded["path"] and row["pass_count"] == 1 for row in ranking)
+    assert ok(client.post("/api/eco", json=args))["plan"]["replace"] == ["U3"]
+    assert client.post("/api/export-bom-csv", json=args).content.startswith(b"\xef\xbb\xbfComment,")
+    original = ok(client.post("/api/upload-pdf", json={"filename": "原件.pdf", "content_base64":
+                  base64.b64encode((repo / "datasheets/tps7a20.pdf").read_bytes()).decode()}))
+    assert statuses(ok(client.post("/api/signoff", json={**args, "orig_pdf": original["path"]})))["U3"] == "PASS"
+
+
+def test_repeated_concurrent_uploads_never_replace_existing_evidence(client):
+    def upload(i):
+        data = b"%PDF-1.7\n" + str(i).encode()
+        entry = ok(client.post("/api/upload-pdf", content=data, params={"filename": "repeat.pdf"},
+                               headers={"Content-Type": "application/pdf"}))
+        return entry, data
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        copies = list(pool.map(upload, range(4)))
+    assert len({item["path"] for item, _ in copies}) == 4
+    assert all(client.get(item["url"]).content == data for item, data in copies)
+
+
+def test_uploaded_unlisted_part_preserves_identity_gate_and_accepts_user_stock_code(client):
+    import pymupdf
+
+    with pymupdf.open() as document:
+        page = document.new_page()
+        page.insert_text((72, 72), "New MOSFET family datasheet. Ordering entry pending.")
+        pdf = document.tobytes()
+    uploaded = ok(client.post("/api/upload-pdf?filename=new-mosfet.pdf", content=pdf,
+                              headers={"Content-Type": "application/pdf"}))
+    args = {"preset": "case2", "cand_part": "UNLISTED-23", "cand_pdf": uploaded["path"], "candidate_lcsc": "C9876543"}
+    output = ok(client.post("/api/eco", json=args))
+    assert output["plan"]["replace"] == [] and output["report"]["sandbox_project_dir"] is None
+    assert any("candidate.part_number" in c["missing_evidence"] for r in output["report"]["signoff_results"] for c in r["checks"])
+
+
+@pytest.mark.parametrize(("name", "content", "status"), [
+    ("../outside.pdf", b"%PDF-1.7", 403), (r"..\outside.pdf", b"%PDF-1.7", 403),
+    (r"C:\Windows\outside.pdf", b"%PDF-1.7", 403), ("NUL.pdf", b"%PDF-1.7", 403),
+    ("board.pdf:alternate.pdf", b"%PDF-1.7", 403), ("bad.pdf", b"document", 400), ("bad.html", b"%PDF-1.7", 400),
+])
+def test_upload_rejects_invalid_data_and_names(client, name, content, status):
+    response = client.post("/api/upload-pdf", json={"filename": name, "content_base64": base64.b64encode(content).decode()})
+    assert response.status_code == status
+
+
+def test_upload_routes_keep_body_origin_and_static_path_limits(client):
+    headers = {"Content-Type": "application/pdf"}
+    assert client.post("/api/upload-pdf", content=b"%PDF-1.4", headers={**headers, "Origin": "http://other.invalid"}).status_code == 403
+    assert client.post("/api/upload-pdf", json={}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post("/api/upload-pdf", json={"filename": "a.pdf", "content_base64": "??"}).status_code == 400
+    assert client.post("/api/upload-pdf", content=b"x", headers={"Content-Type": "text/plain"}).status_code == 415
+    assert client.post("/api/extract", json={"padding": "a" * (256 * 1024)}).status_code == 413
+    assert client.post("/api/upload-pdf", content=b"%PDF-" + b"a" * (12 * 1024 * 1024), headers=headers).status_code == 413
+    assert client.get("/uploads/%2e%2e/other.pdf").status_code == 403
+    assert client.get("/uploads/subdir/other.pdf").status_code == 403
+    assert client.post("/api/eco", json={"preset": "case1", "sandbox_root": web._UPLOADS}).status_code == 403
+
+
+def test_upload_rejects_linked_file_and_directory(tmp_path):
+    private = tmp_path / "private"
+    private.mkdir()
+    secret = private / "source.pdf"
+    secret.write_bytes(b"%PDF-original")
+    root = tmp_path / "repo"
+    uploads = root / web._UPLOADS
+    uploads.mkdir(parents=True)
+    headers = {"Content-Type": "application/pdf"}
+    with running(root) as http:
+        link = uploads / "alias.pdf"
+        link.symlink_to(secret)
+        assert http.get("/uploads/alias.pdf").status_code == 403
+        assert http.post("/api/upload-pdf?filename=alias.pdf", content=b"%PDF-other", headers=headers).status_code == 403
+        assert ok(http.get("/api/overview"))["datasheets"] == []
+        link.unlink()
+        uploads.rmdir()
+        uploads.symlink_to(private, target_is_directory=True)
+        assert http.post("/api/upload-pdf?filename=test.pdf", content=b"%PDF-other", headers=headers).status_code == 403
+        assert http.get("/uploads/source.pdf").status_code == 403
+    assert list(private.iterdir()) == [secret] and secret.read_bytes() == b"%PDF-original"
+
+
+@pytest.mark.parametrize(("part", "pdf", "preset"), [
+    ("AP2112K-3.3TRG1", "datasheets/ap2112.pdf", "case1"), ("DMG2302U", "datasheets/dmg2302u.pdf", "case2"),
+])
+def test_new_candidate_accepts_engineer_library_number(client, part, pdf, preset):
+    args = {"preset": preset, "cand_pdf": pdf, "cand_part": part, "candidate_lcsc": "C123456"}
+    if preset == "case1":
+        args["manual_overrides"] = [{"target": "candidate", "field": field, "value": value, "note": "测试用工程核对记录"}
+                                    for field, value in (("tj_min", -40), ("tj_max", 125), ("cout_min_uf", 1))]
+    else:
+        args["manual_overrides"] = [PIN_ATTESTATION, {**PIN_ATTESTATION, "target": "candidate"}]
+    eco = ok(client.post("/api/eco", json=args))
+    assert eco["bom_planned"][part + " (C123456)"] == (["U3", "U7"] if preset == "case1" else ["Q1"])
+    assert eco["report"]["precheck_clean"]
+    response = client.post("/api/export-bom-csv", json=args)
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert [row["LCSC Part"] for row in rows if row["ECO_Action"] == "REPLACED"] == ["C123456"]
+
+
+@pytest.mark.parametrize("code", ["C00001", "C123", "c12345", "C12A45", "C１２３４", True])
+def test_new_candidate_still_requires_valid_library_number(client, code):
+    args = {"preset": "case2", "cand_part": "DMG2302U", "cand_pdf": "datasheets/dmg2302u.pdf", "candidate_lcsc": code}
+    for endpoint in ("/api/eco", "/api/export-bom-csv"):
+        assert client.post(endpoint, json=args).status_code == 400
+
+
+def test_manual_evidence_recalculates_only_this_request_and_flows_to_eco(client, repo):
+    args = {"preset": "case2", "manual_overrides": [PIN_ATTESTATION]}
+    before = eco_transaction.directory_digest(repo / MOS)
+    data = ok(client.post("/api/signoff", json=args))
+    assert statuses(data) == {"Q1": "PASS", "Q2": "REJECT"}
+    q1, q2 = data["results"]
+    power = next(c for c in q1["checks"] if c["check_id"] == "rds_on_power")
+    assert power["selected_rds_on_tier"]["vgs_test_v"] == 2.5 and power["selected_rds_on_tier"]["rds_on_max_mohm"] == 75
+    assert power["margin"] == 0.602 and next(c for c in q2["checks"] if c["check_id"] == "vds_max")["margin"] == -4
+    for result in (q1, q2):
+        assert any("original.pinout" in w and PIN_NOTE in w for w in result["warnings"])
+        e = next(e for e in result["checks"][0]["evidence"] if e["table_or_clause"] == "[MANUAL_OVERRIDE]")
+        assert (e["section"], e["quote"], e["page"], e["datasheet_file"]) == ("Engineer Attestation (人工核对补证)", PIN_NOTE, 0, "")
+    eco = ok(client.post("/api/eco", json=args))
+    assert eco["report"]["precheck_clean"] and eco["report"]["diffs"]["original_digest_unchanged"]
+    assert eco["plan"] == {"replace": ["Q1"], "preserve": ["Q2"]}
+    assert eco["bom_planned"]["AO3400A (C20917)"] == ["Q2"]
+    assert next(refs for part, refs in eco["bom_planned"].items() if "(C10488)" in part) == ["Q1"]
+    assert PIN_NOTE in eco["html"] and "P.0" not in eco["html"]
+    receipt = {"eco_receipt": eco["eco_receipt"]}
+    assert client.post("/api/export-bom-csv", json={**args, **receipt}).status_code == 200
+    assert client.post("/api/export-bom-csv", json={"preset": "case2", **receipt}).status_code == 409
+    assert eco_transaction.directory_digest(repo / MOS) == before
+    assert statuses(ok(client.post("/api/signoff", json={"preset": "case2"})))["Q1"] == "MANUAL_REVIEW"
+    assert not ok(client.post("/api/extract", json={"category": "mosfet", "pdf": "datasheets/ao3400a.pdf", "part_number": "AO3400A"}))["pinout"]
+
+
+@pytest.mark.parametrize("change", [
+    {"note": ""}, {"note": "  \n"}, {"note": 42}, {"target": "result"}, {"field": "part_number"}, {"value": ["G", "S", "D"]},
+    {"value": {"1": "G", "2": "", "3": "D"}}, {"target": "candidate", "field": "vds_max", "value": 30},
+    {"target": "candidate", "field": "rds_on_max_mohm", "value": 75},
+])
+def test_invalid_manual_evidence_cannot_authorize_eco(client, change):
+    payload = {"preset": "case2", "manual_overrides": [{**PIN_ATTESTATION, **change}]}
+    for endpoint in ("/api/signoff", "/api/eco", "/api/export-bom-csv"):
+        assert client.post(endpoint, json=payload).status_code == 400
+
+
+@pytest.mark.parametrize(("preset", "total", "changed", "kept"), [
+    ("case1", 16, "U3", "U7"), ("case2", 12, "Q1", "Q2"), ("case3", 6, "U1", None),
+])
+def test_bom_download_conserves_placements_and_recomputes_signoff(client, preset, total, changed, kept):
+    args = {"preset": preset, "manual_overrides": [PIN_ATTESTATION] if preset == "case2" else [],
+            "signoff_results": [{"refdes": kept, "status": "PASS"}]}
+    response = client.post("/api/export-bom-csv", json=args)
+    assert response.status_code == 200 and response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert "attachment" in response.headers["content-disposition"] and response.content.startswith(b"\xef\xbb\xbfComment,")
+    reader = csv.DictReader(io.StringIO(response.content.decode("utf-8-sig")))
+    assert reader.fieldnames == ["Comment", "Designator", "Footprint", "LCSC Part", "Manufacturer Part", "Quantity", "ECO_Action", "Notes"]
+    rows = list(reader)
+    refs = [r for row in rows for r in row["Designator"].split(",")]
+    assert len(set(refs)) == len(refs) == sum(int(row["Quantity"]) for row in rows) == total
+    replacement, = [r for r in rows if r["ECO_Action"] == "REPLACED"]
+    assert replacement["Designator"] == changed and replacement["LCSC Part"] == ("C10488" if preset == "case2" else "C404027")
+    if kept:
+        original, = [r for r in rows if r["ECO_Action"] == "KEPT_ORIGINAL"]
+        assert (original["Designator"], original["LCSC Part"]) == (kept, "C20917" if preset == "case2" else "C2862740")
+    if preset == "case2":
+        assert PIN_NOTE in replacement["Notes"]
+    assert client.post("/api/export-bom-csv", json={**args, "candidate_lcsc": "C99999"}).status_code == 400
+    assert client.post("/api/export-bom-csv", json=args, headers={"Origin": "http://elsewhere.invalid"}).status_code == 403

@@ -16,6 +16,7 @@ from specguard_eda.datasheet_evidence import base_unit, quantity_in
 from specguard_eda.models import (
     CheckItemResult,
     DeviceSpecSheet,
+    EngineerAttestation,
     EvidenceRef,
     GenericOperatingCondition,
     MosfetAmbientRating,
@@ -219,7 +220,8 @@ def evaluate_mosfet_substitution(
              and t.rating_basis == SpecValueType.GUARANTEED_MAX and 0 < t.vgs_test_v <= vdrv_min
              and math.isfinite(t.rds_on_max_mohm) and t.rds_on_max_mohm > 0
              and t.part_number.casefold() == candidate.part_number.casefold()
-             and t.doc_revision == candidate.doc_revision and t.page > 0 and t.section.strip() and t.quote.strip())
+             and t.doc_revision == candidate.doc_revision and (t.page > 0 or isinstance(t, EngineerAttestation))
+             and t.section.strip() and t.quote.strip())
     tier = max(tiers, key=lambda t: (t.vgs_test_v, t.rds_on_max_mohm), default=None)
     gate_label = f"@ VGS={tier.vgs_test_v:g} V" if tier else "缺少适用保证档"
     threshold = candidate.params.get("vgs_th_max")
@@ -265,6 +267,9 @@ def evaluate_mosfet_substitution(
     if tier and tier.temperature_condition:
         pd_note += f"RDS(on)_max {gate_label} 的手册测试温度为 {tier.temperature_condition}。"
     p_evs = [e for e in (tier, pd_rating, mounting) if e]
+    if tier and not isinstance(tier, EngineerAttestation):
+        p_evs.extend(t for t in candidate.rds_on_tiers if isinstance(t, EngineerAttestation)
+                     and t.vgs_test_v == tier.vgs_test_v and t.rds_on_max_mohm == tier.rds_on_max_mohm)
     if p_gaps:
         checks.append(CheckItemResult(
             check_id="rds_on_power", title="导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",

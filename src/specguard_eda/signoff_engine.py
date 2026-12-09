@@ -11,7 +11,7 @@ from .datasheet_evidence import (
     dropout_current_ma, dropout_temperature, dropout_voltage_applies, quantity_in, rated_load_current,
 )
 from .models import (
-    CheckItemResult, DeviceSpecSheet, EvidenceRef, OperatingCondition, RefdesContext,
+    CheckItemResult, DeviceSpecSheet, EngineerAttestation, EvidenceRef, OperatingCondition, RefdesContext,
     RefdesSignOffResult, SignOffStatus, SpecValueType,
 )
 
@@ -65,13 +65,15 @@ class _Check:
             return None
         ev = p.evidence
         self.cite(ev)
-        if (p.name != key or ev.page < 1 or not ev.quote.strip() or not ev.section.strip()
-                or not ev.datasheet_file.strip() or ev.part_number.upper() != sheet.part_number.upper()
-                or not ev.doc_revision or sheet.doc_revision and sheet.doc_revision != ev.doc_revision):
+        manual = isinstance(ev, EngineerAttestation)
+        if (p.name != key or not ev.quote.strip() or ev.part_number.upper() != sheet.part_number.upper()
+                or not manual and (ev.page < 1 or not ev.section.strip() or not ev.datasheet_file.strip()
+                                   or not ev.doc_revision or sheet.doc_revision and sheet.doc_revision != ev.doc_revision)):
             self.gaps[gap] = f"{key} 缺少匹配该料号及版本的原句、页码或章节"
             return None
         location = ev.section + " " + (ev.table_or_clause or "")
-        if (section and not section.search(location)) or (key not in ("vin_abs_max", "rtheta_ja") and _ABS.search(location)):
+        if not manual and ((section and not section.search(location))
+                           or (key not in ("vin_abs_max", "rtheta_ja") and _ABS.search(location))):
             self.gaps[gap] = f"{key} 的引文未来自对应额定值表（{ev.section}）"
             return None
         if p.value_type == _TYP and allow_typ:

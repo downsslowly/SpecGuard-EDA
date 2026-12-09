@@ -50,6 +50,15 @@ class SpecParameter(BaseModel):
     evidence: EvidenceRef
 
 
+class EngineerAttestation(EvidenceRef):
+    """Request-scoped evidence created after PDF grounding, with no claimed PDF page."""
+
+    section: Literal["Engineer Attestation (人工核对补证)"] = "Engineer Attestation (人工核对补证)"
+    table_or_clause: Literal["[MANUAL_OVERRIDE]"] = "[MANUAL_OVERRIDE]"
+    page: Literal[0] = 0
+    datasheet_file: Literal[""] = ""
+
+
 class RdsOnTemperatureLimit(BaseModel):
     """An additional junction-temperature row under the same printed VGS test point."""
 

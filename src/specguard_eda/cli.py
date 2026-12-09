@@ -1,9 +1,10 @@
 """SpecGuard-EDA 统一命令行入口（`specguard`）。
 
-提供 12 个面向硬件工程师与评委复现的子命令：
+提供 13 个面向硬件工程师与评委复现的子命令：
 - `specguard ui`           ：启动零额外依赖本地交互式 Web Workbench 工作台
 - `specguard doctor`       ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
 - `specguard inspect`      ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
+- `specguard scan`         ：离线扫描全板同料多位号的供电轨差异
 - `specguard extract-pdf`  ：从真实原厂 PDF 抽取带文档版本、热阻与页码引用的结构化规格
 - `specguard pdf-search`   ：面向任意中英文原厂 PDF 的通用额定值/引脚证据检索
 - `specguard signoff`      ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
@@ -37,14 +38,16 @@ from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import execute_transactional_eco, render_eco_markdown
-from specguard_eda.eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context
+from specguard_eda.eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context, scan_board_substitution_risks
 from specguard_eda.models import MosfetOperatingCondition, OperatingCondition, RefdesContext, SignOffStatus
 from specguard_eda.multi_category_signoff import evaluate_multi_mosfet
 from specguard_eda.pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence
+from specguard_eda.part_catalog import resolve_candidate_lcsc
 from specguard_eda.reporting import (
     build_manual_rework_guidance,
     render_audit_html,
     render_eco_order_markdown,
+    render_lcsc_bom_csv,
     render_signoff_markdown,
 )
 from specguard_eda.signoff_engine import evaluate_multi_refdes
@@ -153,6 +156,28 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_scan(args: argparse.Namespace) -> int:
+    snapshot = load_board_snapshot(args.project_dir, board_name=args.board)
+    radar = scan_board_substitution_risks(snapshot)
+    if args.json:
+        print(json.dumps(radar, ensure_ascii=False, indent=2))
+        return 0
+    console.print(f"{snapshot.project_name} · {snapshot.board_name} · {radar['total_components']} 个器件 · "
+                  f"{radar['total_bom_groups']} 个 BOM 组 · {radar['high_risk_groups']} 个跨轨高危组", markup=False)
+    table = Table(title="全板换料风险雷达")
+    for heading in ("风险 / 料号", "位号 · 供电 / 输出", "网名推断", "建议动作"):
+        table.add_column(heading)
+    for group in radar["groups"]:
+        placements = group["placements"]
+        nets = "\n".join(f"{p['refdes']} · {p['supply_net'] or '—'} / {p['output_net'] or '—'}" for p in placements)
+        volts = "\n".join(f"{p['inferred_voltage_v']:g} V" if p["inferred_voltage_v"] is not None else "待核"
+                          for p in placements)
+        table.add_row(Text(group["risk"] + "\n" + group["part"]), Text(nets), volts, group["action"],
+                      style="bold red" if group["risk"] == "SPLIT_RAIL_HIGH_RISK" else None)
+    console.print(table)
+    return 0
+
+
 def cmd_extract_pdf(args: argparse.Namespace) -> int:
     sheet = _load_sheet(args.pdf_path, args.part_number, evidence_json=args.evidence_json)
     if (Path(args.pdf_path).suffix.lower() == ".pdf" and not args.evidence_json
@@ -201,6 +226,7 @@ def _run_signoff_core(args: argparse.Namespace):
     cand = _load_sheet(args.cand_pdf, args.cand_part, evidence_json=args.cand_evidence_json)
     conditions = _load_conditions(args.conditions)
 
+    snap = None
     contexts: dict[str, RefdesContext] = {}
     if getattr(args, "project", None):
         snap = load_board_snapshot(args.project, board_name=args.board)
@@ -210,7 +236,16 @@ def _run_signoff_core(args: argparse.Namespace):
 
     results = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None,
                                     require_thermal_check=args.require_thermal_check)
-    return results
+    return results, snap
+
+
+def _write_bom(args, snapshot, results, report=None):
+    if args.out_bom_csv:
+        data = render_lcsc_bom_csv(snapshot, results, args.candidate_lcsc, args.cand_part, report)
+        path = Path(args.out_bom_csv)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data.encode("utf-8"))
+        console.print(f"立创配单 BOM 已写入 {path}", markup=False)
 
 
 def _print_signoff_summary(results) -> None:
@@ -232,8 +267,9 @@ def _print_signoff_summary(results) -> None:
 
 
 def cmd_signoff(args: argparse.Namespace) -> int:
-    results = _run_signoff_core(args)
+    results, snapshot = _run_signoff_core(args)
     _print_signoff_summary(results)
+    _write_bom(args, snapshot, results)
 
     if args.out_json:
         Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
@@ -274,7 +310,7 @@ def _confirm_eco_or_abort(results, args: argparse.Namespace) -> bool:
 
 
 def cmd_eco(args: argparse.Namespace) -> int:
-    results = _run_signoff_core(args)
+    results, snapshot = _run_signoff_core(args)
     _print_signoff_summary(results)
     if not _confirm_eco_or_abort(results, args):
         return 3
@@ -289,6 +325,7 @@ def cmd_eco(args: argparse.Namespace) -> int:
         dry_run=args.dry_run,
     )
 
+    _write_bom(args, snapshot, results, report)
     status_tag = "[green]SUCCESS[/green]" if report.success else "[yellow]ROLLED BACK / PRESERVED[/yellow]"
     console.print(f"\n事务 ECO 结论: {status_tag}")
     console.print(f"替换位号: {report.target_refdes_replaced or '无'} | 保留位号: {report.target_refdes_preserved or '无'}")
@@ -390,18 +427,20 @@ def _run_mosfet_signoff_core(args: argparse.Namespace):
     orig = extract_mosfet_datasheet(args.orig_pdf, args.orig_part)
     cand = extract_mosfet_datasheet(args.cand_pdf, args.cand_part)
     conditions = _load_mosfet_conditions(args.conditions)
+    snap = None
     contexts: dict[str, RefdesContext] = {}
     if getattr(args, "project", None):
         snap = load_board_snapshot(args.project, board_name=args.board)
         for cond in conditions:
             if cond.refdes in snap.components:
                 contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
-    return evaluate_multi_mosfet(orig, cand, conditions, contexts=contexts or None)
+    return evaluate_multi_mosfet(orig, cand, conditions, contexts=contexts or None), snap
 
 
 def cmd_mosfet_signoff(args: argparse.Namespace) -> int:
-    results = _run_mosfet_signoff_core(args)
+    results, snapshot = _run_mosfet_signoff_core(args)
     _print_signoff_summary(results)
+    _write_bom(args, snapshot, results)
     if args.out_json:
         Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out_json).write_text(
@@ -418,7 +457,7 @@ def cmd_mosfet_signoff(args: argparse.Namespace) -> int:
 
 
 def cmd_mosfet_eco(args: argparse.Namespace) -> int:
-    results = _run_mosfet_signoff_core(args)
+    results, snapshot = _run_mosfet_signoff_core(args)
     _print_signoff_summary(results)
     if not _confirm_eco_or_abort(results, args):
         return 3
@@ -431,6 +470,7 @@ def cmd_mosfet_eco(args: argparse.Namespace) -> int:
         allow_dirty_pcb=args.allow_dirty_pcb,
         dry_run=args.dry_run,
     )
+    _write_bom(args, snapshot, results, report)
     status_tag = "[green]SUCCESS[/green]" if report.success else "[yellow]ROLLED BACK / PRESERVED[/yellow]"
     console.print(f"\n事务 ECO 结论: {status_tag}")
     console.print(f"替换位号: {report.target_refdes_replaced or '无'} | 保留位号: {report.target_refdes_preserved or '无'}")
@@ -476,6 +516,7 @@ def cmd_ui(args: argparse.Namespace) -> int:
         host=args.host,
         port=args.port,
         open_browser=args.open_browser,
+        extra_projects=args.project,
     )
     return 0
 
@@ -529,6 +570,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("--draft-conditions", action="store_true", help="从目标位号拓扑生成待确认工况草案")
     p_ins.add_argument("--json", action="store_true", help="输出原始 JSON")
     p_ins.set_defaults(func=cmd_inspect)
+
+    p_scan = sub.add_parser("scan", help="离线扫描全板同料多位号的供电轨差异")
+    p_scan.add_argument("project_dir", help=".eprj3 工程目录路径")
+    p_scan.add_argument("--board", help="精确匹配板名、标题或 UUID，多 PCB 工程必填")
+    p_scan.add_argument("--json", action="store_true", help="输出结构化全板风险清单")
+    p_scan.set_defaults(func=cmd_scan)
 
     p_pdf = sub.add_parser("extract-pdf", help="从原厂 PDF 抽取带章节与页码引用的结构化规格")
     p_pdf.add_argument("pdf_path", help="PDF 手册路径或证据 JSON 路径")
@@ -618,6 +665,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_me.add_argument("--allow-dirty-pcb", action="store_true")
     p_me.set_defaults(func=cmd_mosfet_eco)
 
+    for command in (p_so, p_eco, p_ms, p_me):
+        command.add_argument("--out-bom-csv", metavar="PATH", help="导出所选工程的全板立创配单 CSV")
+    for command in (p_so, p_ms):
+        command.add_argument("--candidate-lcsc", help="导出 BOM 时使用的目标立创编号")
+
     p_ag = sub.add_parser("agent", help="调用 OpenAI 兼容大模型运行工具调用 Agent")
     p_ag.add_argument("--vendor", default="openai-compat", help="模型厂商名称")
     p_ag.add_argument("--model", required=True, help="模型名称")
@@ -634,6 +686,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--host", default="127.0.0.1", help="监听主机（默认 127.0.0.1）")
     p_ui.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
     p_ui.add_argument("--open-browser", action="store_true", help="启动后自动打开系统浏览器")
+    p_ui.add_argument("--project", action="append", default=[], metavar="DIR", help="授权外部 .eprj3 工程目录，可重复")
     p_ui.set_defaults(func=cmd_ui)
 
     p_bm = sub.add_parser("benchmark", help="运行跨多家主流模型厂商的同版本同用例兼容性评测")
@@ -650,6 +703,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "out_bom_csv", None):
+        if not args.project:
+            parser.error("--out-bom-csv 需要 --project 指定全板工程")
+        try:
+            resolve_candidate_lcsc(args.cand_part, args.candidate_lcsc)
+        except ValueError as exc:
+            parser.error(str(exc))
     return int(args.func(args))
 
 

@@ -632,7 +632,9 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
     )
 
 
-def locate_refdes_context(snapshot: BoardSnapshot, refdes: str) -> RefdesContext:
+def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
+                          net_members: Optional[dict[str, set[str]]] = None,
+                          include_neighbors: bool = True) -> RefdesContext:
     """定位指定位号及其上游供电、输出、EN 使能网络与关联输出电容等外围器件。"""
     if refdes not in snapshot.components:
         raise KeyError(f"工程 {snapshot.project_name} ({snapshot.board_name}) 中未找到位号: {refdes}")
@@ -669,9 +671,11 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str) -> RefdesContext
         # 沿漏极/源极所接的 2 针负载接口或负载电阻，追踪另一端对应的上游供电轨（如 VBUS_12V / VBUS_24V）
         switched_node = drain_net if drain_net and drain_net != gnd_net else source_net
         if switched_node:
-            for other_ref, other_comp in sorted(snapshot.components.items()):
+            peers = snapshot.components if net_members is None else net_members.get(switched_node, ())
+            for other_ref in sorted(peers):
                 if other_ref == refdes:
                     continue
+                other_comp = snapshot.components[other_ref]
                 o_nets_map = dict(other_comp.pin_nets)
                 if other_ref in snapshot.pcb_components:
                     o_nets_map.update(snapshot.pcb_components[other_ref].pad_nets)
@@ -713,9 +717,11 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str) -> RefdesContext
     associated_neighbors: list[dict[str, Any]] = []
     watched_nets = {n for n in (supply_net, output_net, en_net, gate_net, drain_net) if n and n != gnd_net}
 
-    for other_ref, other_comp in sorted(snapshot.components.items()):
+    neighbor_refs = sorted(snapshot.components) if include_neighbors else ()
+    for other_ref in neighbor_refs:
         if other_ref == refdes:
             continue
+        other_comp = snapshot.components[other_ref]
         other_nets = set(other_comp.pin_nets.values())
         if other_ref in snapshot.pcb_components:
             other_nets.update(snapshot.pcb_components[other_ref].pad_nets.values())
@@ -762,6 +768,55 @@ def _parse_voltage_from_net(net_name: Optional[str]) -> Optional[float]:
             whole, fraction, p_whole, p_fraction = match.groups()
             values.append(float(f"{whole or p_whole}.{fraction or p_fraction or '0'}"))
     return values[0] if len(values) == 1 else None
+
+
+def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
+    """Compare the rail indicated by each placement. Net labels are the only voltage source."""
+    members: dict[str, set[str]] = {}
+    for ref, component in snapshot.components.items():
+        nets = dict(component.pin_nets)
+        pcb = snapshot.pcb_components.get(ref)
+        if pcb:
+            nets.update(pcb.pad_nets)
+        for net in nets.values():
+            members.setdefault(net, set()).add(ref)
+
+    groups = []
+    priority = {"SPLIT_RAIL_HIGH_RISK": 0, "MULTI_INSTANCE_CHECK_RAIL": 1, "SINGLE_INSTANCE_LOW_RISK": 2}
+    for part, refs in snapshot.bom_groups.items():
+        placements = []
+        named_rails = set()
+        for ref in refs:
+            ctx = locate_refdes_context(snapshot, ref, net_members=members, include_neighbors=False)
+            rail = ctx.supply_net
+            voltage = _parse_voltage_from_net(rail)
+            if voltage is None and _parse_voltage_from_net(ctx.drain_net) is not None:
+                rail = ctx.drain_net
+                voltage = _parse_voltage_from_net(rail)
+            if voltage is not None:
+                named_rails.add(rail)
+            action = (f"核对 {rail} 的实际电压范围后签核 {ref}。" if voltage is not None
+                      else f"确认 {ref} 的供电轨及最高工作电压。")
+            placements.append({"refdes": ref, "supply_net": ctx.supply_net, "output_net": ctx.output_net,
+                               "drain_net": ctx.drain_net, "voltage_net": rail, "inferred_voltage_v": voltage,
+                               "action": action})
+        if len(named_rails) >= 2:
+            risk = "SPLIT_RAIL_HIGH_RISK"
+            action = "供电轨不同，逐位号核对实际电压范围并分别签核。"
+        elif len(refs) > 1:
+            risk = "MULTI_INSTANCE_CHECK_RAIL"
+            action = "核对各位号的实际轨压、负载与工况。"
+        else:
+            risk = "SINGLE_INSTANCE_LOW_RISK"
+            action = "按单个位号工况签核。"
+        groups.append({"part": part, "risk": risk, "placements": placements, "action": action})
+    # Within each risk class, show active devices with identified outputs before passives.
+    groups.sort(key=lambda group: (priority[group["risk"]], not any(p["output_net"] for p in group["placements"]),
+                                   group["part"].casefold()))
+    return {"project_name": snapshot.project_name, "board_name": snapshot.board_name,
+            "total_components": len(snapshot.components), "total_bom_groups": len(groups),
+            "high_risk_groups": sum(group["risk"] == "SPLIT_RAIL_HIGH_RISK" for group in groups),
+            "groups": groups}
 
 
 def _parse_cap_nominal_uf(cap_info: dict[str, Any]) -> Optional[float]:

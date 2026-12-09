@@ -38,19 +38,25 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
 8. MOSFET 只用满足 `VGS_test <= VGS_drive_min` 的最近 `GUARANTEED_MAX` 档计算 `I²R`，同时引用 `PD_max` 的散热测试条件。缺少适用档则人工复核。`VGS(th)` 只证明小电流开启。按原厂手册核实逐脚编号，缺证转人工，已证实的脚序冲突拒换。
 9. Generic IC 的 `constraints` 为空时返回 `MANUAL_REVIEW`。多 PCB 工程必须通过 `--board` 唯一选中板名、标题或 UUID，事务绑定同一 PCB UUID 直至重开核验。
 
-## 标准工作流与 CLI 命令（与 `cli.py` 严格一致）
+## 标准工作流与 13 个 CLI 子命令
 
 ### 方式 A：零额外依赖本地交互式 Web 工作台（推荐）
 ```powershell
 specguard ui --repo-root . --host 127.0.0.1 --port 8765 --open-browser
+specguard ui --project "D:\MyBoard" --project "D:\OtherBoard" --open-browser
 ```
 提供 4 大面板（工程拓扑画布、5 预设交互签核含 `Ta` 实时温度滑块与 PDF `#page=N` 直跳、确认门控沙箱 ECO、归档报告与 12 张 4800px 改前后对比画廊）。
+
+工程路径由启动者逐一授权。HTTP 请求使用 `/api/overview` 返回的工程令牌和手册路径。自有 PDF 可在「原件与候选手册」上传，或将 `application/pdf` 正文发送到 `POST /api/upload-pdf?filename=manual.pdf`。也可发送含 `filename`、`content_base64` 的 JSON。每次上传正文上限 12 MiB。
+
+从「人工核对补证」记录证据来源。调用 `/api/signoff`、`/api/eco` 或 `/api/export-bom-csv` 时，在同一请求传入 `manual_overrides` 数组。每项含 `target`（original 或 candidate）、`field`、`value` 和非空 `note`。脚序值为编号到功能的对象，电容、结温等值采用字段规定的单位。补录 MOSFET 的 `rds_on_max_mohm` 时同时提供该保证上限对应的 `vgs_test_v`。保存签核警告、`[MANUAL_OVERRIDE]` 标记和工程师核对说明。
 
 ### 方式 B：命令行五步闭环
 
 #### Step 1：环境自检、工程解析与零幻觉工况草案提取（只读）
 ```powershell
 specguard doctor
+specguard scan "D:\MyBoard" --json
 specguard inspect cases/Case1_Industrial_DualLDO_Board --refdes U3 U7 --draft-conditions
 specguard inspect cases/Case2_Dual_MOSFET_LoadSwitch_Board --refdes Q1 Q2 --draft-conditions
 ```
@@ -71,6 +77,7 @@ specguard signoff `
   --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR `
   --conditions cases/conditions/case3_dual_u3_u7.json `
   --project cases/Case1_Industrial_DualLDO_Board `
+  --out-bom-csv reports/case1-bom.csv `
   --out-md reports/signoff.md `
   --out-html reports/signoff.html
 
@@ -110,7 +117,9 @@ specguard mosfet-eco `
   --dry-run
 ```
 
-Case 2 的历史真机 ECO 记录了 Q1 换 C10488。历史 `bbaa115` 模型日志按 `4.5 V` 档判分。当前 `3.3 V` 驱动按 `2.5 V` 档复算，Vishay 为 `75 mΩ / +0.602 W`，Diodes 为 `120 mΩ / +0.6272 W`。量产前补齐 AO3400A 的编号脚序证据。
+Case 2 的历史真机 ECO 记录了 Q1 换 C10488。历史 `bbaa115` 模型日志按 `4.5 V` 档判分。当前 `3.3 V` 驱动按 `2.5 V` 档复算，Vishay 为 `75 mΩ / +0.602 W`，Diodes 为 `120 mΩ / +0.6272 W`。工程师核实 AO3400A 的编号脚序后，可补录 `original.pinout` 与核对说明。Vishay 候选随即得到 Q1 PASS、Q2 REJECT（−4 V），预检拆分 Q1/Q2。
+
+签核或 ECO 命令使用 `--project`、`--out-bom-csv <path>` 导出全板立创配单。ECO 沙箱亦可下载。已知候选的 C 编号须匹配目录记录，其他候选可填 `C[1-9][0-9]{3,}`。配单逐组保留原件、拆出通过位号，回滚时保留原清单。以 Quantity 合计核对板上器件数。
 
 #### Step 5：多厂商横向比选、多模型 6 用例横评与一键离线提交验收
 ```powershell
@@ -123,6 +132,8 @@ specguard compare `
 specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_selftest --offline-selftest
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
+
+本地全量回归覆盖 287 项测试，0 失败、0 跳过。
 
 最终必须核验保存重开后的全部硬断言为 `PASS`：
 1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；

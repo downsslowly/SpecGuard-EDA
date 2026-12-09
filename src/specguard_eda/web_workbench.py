@@ -11,15 +11,22 @@ ECO defaults to a dry run. A write requires the JSON boolean confirmed=true.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import html
 import json
 import logging
 import mimetypes
 import os
+import re
+import secrets
 import shutil
 import socket
 import stat
+import tempfile
 import threading
+import time
 import webbrowser
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,15 +35,19 @@ from subprocess import TimeoutExpired
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from pymupdf import FileDataError
+
 from .cli_bridge import LcedaCliBridge, LcedaCliError
 from .compare_engine import candidate_entry, compare_candidates, default_candidate_catalog, validate_conditions
 from .datasheet_evidence import extract_datasheet, quantity_in
 from .eco_transaction import execute_transactional_eco
-from .eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context
+from .eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context, scan_board_substitution_risks
+from .manual_evidence import apply_manual_overrides
 from .models import SignOffStatus
 from .multi_category_signoff import evaluate_multi_mosfet
 from .pdf_grounding import extract_mosfet_datasheet
-from .reporting import build_manual_rework_guidance, render_audit_html
+from .part_catalog import LIBRARY_IDS as _LIBRARY_IDS, resolve_candidate_lcsc
+from .reporting import build_manual_rework_guidance, render_audit_html, render_lcsc_bom_csv
 from .signoff_engine import evaluate_multi_refdes
 
 
@@ -63,15 +74,17 @@ _PRESETS = {
     "case5_thermal": {**_LDO, "label": "Case 5 · 85°C 热失控拦截",
                       "conditions": "cases/conditions/case6_thermal_runaway_85c.json"},
 }
-_LIBRARY_IDS = {"TLV75533PDBVR": "C404027", "SI2302CDS-T1-GE3": "C10488"}
+_UPLOADS = "reports/workbench/uploads"
 _IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".avif"}
 _STATIC = {
     "showcase": ("reports/showcase", None),
     "assets": ("docs/assets", None),
     "datasheets": ("datasheets", {".pdf"}),
+    "uploads": (_UPLOADS, {".pdf"}),
 }
 _PDF_LOCK = threading.Lock()  # PyMuPDF documents must not be processed on concurrent threads.
 _MAX_BODY = 256 * 1024
+_MAX_UPLOAD = 12 * 1024 * 1024
 
 
 class _RequestError(ValueError):
@@ -128,22 +141,102 @@ def _file(root, scope, name, suffixes):
     return path
 
 
-def _project(root, name):
-    path = _safe_path(root, "cases", name)
-    if path.suffix.lower() == ".eprj3":
-        path = _file(root, "cases", name, {".eprj3"}).parent
-    if path == root / "cases" or not path.is_dir():
-        raise _RequestError("请选择 cases/ 中的 .eprj3 工程", 404)
+def _project_index(path):
+    if any(_linked(part) for part in (path, *path.parents)):
+        raise _RequestError("工程路径包含文件链接", 403)
+    if not path.is_dir():
+        raise _RequestError("请选择含 .eprj3 索引的工程目录", 404)
     # The engine reads siblings of the index and copies the whole tree for ECO.
     for directory, subdirs, files in os.walk(path):
         if any(_linked(Path(directory) / n) for n in [*subdirs, *files]):
             raise _RequestError("工程内的文件链接不可用于解析或复制", 403)
-    indices = list(path.glob("*.eprj3"))
+    indices = [p for p in path.glob("*.eprj3") if p.is_file()]
     if not indices:
         raise _RequestError("工程目录内缺少 .eprj3 索引", 404)
     if len(indices) != 1:
         raise _RequestError("底层解析器需要每个工程目录仅含一个 .eprj3 索引")
-    return path
+    return indices[0]
+
+
+def _external_registry(projects):
+    registry = {}
+    for entry in projects:
+        path = Path(entry).expanduser().absolute()
+        index = _project_index(path)
+        slug = re.sub(r"[^\w-]+", "-", path.name).strip("-") or "board"
+        key = hashlib.sha256(os.fsencode(os.path.normcase(path))).hexdigest()[:12]
+        registry[f"external/{slug}-{key}/{index.name}"] = index
+    return registry
+
+
+def _project(root, name, external=None):
+    name = _string(name, "工程路径")
+    if external and name in external:
+        index = external[name]
+        if _project_index(index.parent) != index:
+            raise _RequestError("已授权的工程索引已变更，请重新授权", 403)
+        return index.parent
+    path = _safe_path(root, "cases", name)
+    if path.suffix.lower() == ".eprj3":
+        path = _file(root, "cases", name, {".eprj3"}).parent
+    if path == root / "cases":
+        raise _RequestError("请选择 cases/ 中的 .eprj3 工程", 404)
+    return _project_index(path).parent
+
+
+def _upload_path(root, filename):
+    if not filename or "/" in filename or "\\" in filename:
+        raise _RequestError("上传目录仅接受单个 PDF 文件名", 403)
+    return _safe_path(root, _UPLOADS, f"{_UPLOADS}/{filename}")
+
+
+def _guard_source_directories(destination, external):
+    if any(destination.is_relative_to(index.parent) for index in external.values()):
+        raise _RequestError("工作台输出目录必须位于已授权的原工程之外，请核对 --repo-root", 403)
+
+
+def _pdf_file(root, name):
+    name = _string(name, "PDF 路径").replace("\\", "/")
+    for prefix in (_UPLOADS + "/", "uploads/"):
+        if name.startswith(prefix):
+            path = _upload_path(root, name[len(prefix):])
+            return _file(root, _UPLOADS, path.relative_to(root).as_posix(), {".pdf"})
+    return _file(root, "datasheets", name, {".pdf"})
+
+
+def _save_upload(root, filename, data, external):
+    filename = _string(filename, "PDF 文件名")
+    if (PureWindowsPath(filename).anchor or "/" in filename or "\\" in filename or ":" in filename
+            or filename.startswith(".") or PureWindowsPath(filename).is_reserved()):
+        raise _RequestError("非法 PDF 文件路径", 403)
+    if not filename.lower().endswith(".pdf") or not data.startswith(b"%PDF-"):
+        raise _RequestError("需要 .pdf 文件名及有效的 %PDF- 文件头")
+    stem = re.sub(r'[^\w.() -]', "_", filename[:-4]).strip(" .")[:100]
+    if not stem:
+        raise _RequestError("请提供有效的 PDF 文件名")
+    dest = _upload_path(root, stem + ".pdf")
+    _guard_source_directories(dest, external)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Publish a complete file atomically. A second upload must keep the first citation stable.
+    stream = tempfile.NamedTemporaryFile(dir=dest.parent, suffix=".tmp", delete=False)
+    tmp = Path(stream.name)
+    try:
+        with stream:
+            stream.write(data)
+        index = 1
+        while True:
+            try:
+                if os.name == "nt":
+                    tmp.rename(dest)  # Windows rename refuses to overwrite an existing name.
+                else:
+                    os.link(tmp, dest)
+                break
+            except FileExistsError:
+                index += 1
+                dest = _upload_path(root, f"{stem}-{index}.pdf")
+        return {"name": dest.name, "path": dest.relative_to(root).as_posix(), "url": f"/uploads/{quote(dest.name)}"}
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _inventory(root, scope, suffixes, route=None):
@@ -151,7 +244,7 @@ def _inventory(root, scope, suffixes, route=None):
     found = []
     for directory, subdirs, files in os.walk(base):
         folder = Path(directory)
-        subdirs[:] = [name for name in subdirs if not _linked(folder / name)]
+        subdirs[:] = [] if scope == _UPLOADS else [name for name in subdirs if not _linked(folder / name)]
         for name in files:
             path = folder / name
             if path.suffix.lower() not in suffixes or _linked(path) or not path.is_file():
@@ -164,8 +257,8 @@ def _inventory(root, scope, suffixes, route=None):
     return sorted(found, key=lambda item: item["path"].casefold())
 
 
-def _draft_conditions(root, body):
-    project = _project(root, body.get("project"))
+def _draft_conditions(root, body, external=None):
+    project = _project(root, body.get("project"), external)
     category = body.get("category", "auto")
     if category not in ("auto", "ldo", "mosfet"):
         raise _RequestError("category 需要为 auto、ldo 或 mosfet")
@@ -189,9 +282,11 @@ def _condition_rows(root, value):
     return value
 
 
-def _overview(root, check_cli):
+def _overview(root, check_cli, external=None):
     projects = _inventory(root, "cases", {".eprj3"})
     datasheets = _inventory(root, "datasheets", {".pdf"}, "datasheets")
+    projects.extend({"name": index.name, "directory": index.parent.name, "path": token} for token, index in (external or {}).items())
+    datasheets += _inventory(root, _UPLOADS, {".pdf"}, "uploads")
     indices = {Path(p["path"]).parent.as_posix(): p["path"] for p in projects}
     pdfs = {item["path"] for item in datasheets}
     presets = []
@@ -230,7 +325,7 @@ def _read_pdf(category, path, part, version):
 
 
 def _sheet(root, category, pdf, part):
-    path = _file(root, "datasheets", pdf, {".pdf"})
+    path = _pdf_file(root, pdf)
     part = _string(part, "完整料号")
     info = path.stat()
     with _PDF_LOCK:
@@ -272,14 +367,14 @@ def _arguments(body):
     return args
 
 
-def _signoff(root, args, for_eco=False):
+def _signoff(root, args, for_eco=False, external=None):
     category = _category(args.get("category", "ldo"))
     conditions = validate_conditions(category, _condition_rows(root, args.get("conditions")))
     refs = [c.refdes for c in conditions]
     snapshot = None
     contexts = {}
     if for_eco or args.get("project") is not None:
-        project = _project(root, args.get("project"))
+        project = _project(root, args.get("project"), external)
         snapshot = load_board_snapshot(project, board_name=args.get("board", args.get("board_name")))
         for ref in refs:
             if ref not in snapshot.components:
@@ -287,11 +382,14 @@ def _signoff(root, args, for_eco=False):
             contexts[ref] = locate_refdes_context(snapshot, ref)
     original = _sheet(root, category, args.get("orig_pdf"), args.get("orig_part"))
     candidate = _sheet(root, category, args.get("cand_pdf"), args.get("cand_part"))
+    original, candidate, audit = apply_manual_overrides(original, candidate, category, args.get("manual_overrides", []))
     if category == "ldo":
         results = evaluate_multi_refdes(original, candidate, conditions, contexts,
                                         require_thermal_check=args.get("require_thermal_check", False))
     else:
         results = evaluate_multi_mosfet(original, candidate, conditions, contexts)
+    for result in results:
+        result.warnings.extend(audit)
     if for_eco and any(r.status == SignOffStatus.PASS for r in results):
         for sheet in (original, candidate):
             if "part_number" in sheet.missing_fields:
@@ -299,27 +397,32 @@ def _signoff(root, args, for_eco=False):
     return snapshot, results, conditions
 
 
-def _compare(root, body):
+def _compare(root, body, external=None):
     args = _arguments(body)
     category = _category(args.get("category", "ldo"))
     orig_part = _string(args.get("orig_part"), "原件完整料号")
-    original = _file(root, "datasheets", args.get("orig_pdf"), {".pdf"})
+    original = _pdf_file(root, args.get("orig_pdf"))
     rows = _condition_rows(root, args.get("conditions"))
     project_name = body.get("project", body.get("project_dir", args.get("project")))
-    project = _project(root, project_name) if project_name is not None else None
+    project = _project(root, project_name, external) if project_name is not None else None
     directory = _safe_path(root, "datasheets", args.get("datasheets_dir", "datasheets"))
     entries = args.get("candidates")
     use_catalog = entries is None
     if use_catalog:
         entries = [((directory / name).relative_to(root).as_posix(), part, lcsc)
                    for name, part, lcsc in default_candidate_catalog(category, orig_part)]
+        if ("cand_pdf" in body or "candidate_pdf" in body) and args.get("cand_pdf") and args.get("cand_part"):
+            selected = _pdf_file(root, args["cand_pdf"])
+            part = _string(args["cand_part"], "候选料号")
+            entries = [e for e in entries if e[1].casefold() != part.casefold()]
+            entries.append((selected.relative_to(root).as_posix(), part, _LIBRARY_IDS.get(part.upper())))
     if not isinstance(entries, list):
         raise _RequestError("candidates 需要候选 PDF 与料号数组")
     candidates = []
     for entry in entries:
         pdf, part, lcsc = candidate_entry(entry)
         try:
-            path = _file(root, "datasheets", pdf, {".pdf"})
+            path = _pdf_file(root, pdf)
         except _RequestError as exc:
             if use_catalog and exc.status == 404:
                 continue
@@ -330,7 +433,8 @@ def _compare(root, body):
                                     project_dir=project, board_name=args.get("board", args.get("board_name")),
                                     require_thermal_check=args.get("require_thermal_check", False))
     report["orig_pdf"] = original.relative_to(root).as_posix()
-    report["project_dir"] = project.relative_to(root).as_posix() if project else None
+    if project:
+        report["project_dir"] = project_name if project_name in (external or {}) else project.relative_to(root).as_posix()
     for row in report["ranking"]:
         row["pdf_path"] = Path(row["pdf_path"]).relative_to(root).as_posix()
     return report
@@ -355,7 +459,16 @@ def _assertions(report):
     return rows
 
 
-def _eco(root, body, lock):
+def _bom_context(snapshot, results, code):
+    digest = hashlib.sha256(snapshot.model_dump_json().encode())
+    digest.update(json.dumps(code).encode())
+    for result in results:
+        digest.update(result.model_dump_json().encode())
+    return digest.digest()
+
+
+def _eco(server, body):
+    root = server.root
     dry = body.get("dry_run", True)
     if type(dry) is not bool:
         raise _RequestError("dry_run 必须是 JSON 布尔值")
@@ -363,8 +476,13 @@ def _eco(root, body, lock):
         raise _RequestError("沙箱写盘需要显式勾选确认", confirmation_required=True)
     args = _arguments(body)
     sandbox = _safe_path(root, "reports/workbench", args.get("sandbox_root", "reports/workbench"))
-    with lock:
-        snapshot, results, _ = _signoff(root, args, for_eco=True)
+    _guard_source_directories(sandbox, server.external_projects)
+    if sandbox.is_relative_to(root / _UPLOADS):
+        raise _RequestError("上传目录不可作为 ECO 沙箱", 403)
+    with server.eco_lock:
+        snapshot, results, _ = _signoff(root, args, for_eco=True, external=server.external_projects)
+        if sandbox.is_relative_to(snapshot.project_dir):
+            raise _RequestError("ECO 沙箱必须位于原工程之外", 403)
         replace = [r.refdes for r in results if r.status == SignOffStatus.PASS]
         preserve = [r.refdes for r in results if r.status != SignOffStatus.PASS]
         for result in results:
@@ -374,16 +492,18 @@ def _eco(root, body, lock):
                 if placed.strip().upper() != result.original_part.upper():
                     raise _RequestError(f"{result.refdes} 的板上料号 {placed} 与原件手册 {result.original_part} 不符")
         candidate = results[0].candidate_part
-        library_id = _LIBRARY_IDS.get(candidate.upper())
-        target = args.get("candidate_lcsc", args.get("candidate_lcsc_or_name", library_id or candidate))
-        target = _string(target, "候选料号或立创编号")
-        if target.upper() not in {candidate.upper(), library_id}:
-            raise _RequestError("ECO 库目标须与本次签核的候选料号一致")
+        supplied = args.get("candidate_lcsc", args.get("candidate_lcsc_or_name"))
+        library_id = resolve_candidate_lcsc(candidate, supplied)
+        target = supplied.strip() if supplied else library_id or candidate
         report = execute_transactional_eco(
             original_project_dir=snapshot.project_dir, signoff_results=results,
             candidate_lcsc_or_name=target, sandbox_root=sandbox, dry_run=dry,
             board_name=args.get("board", args.get("board_name")),
         )
+        receipt = secrets.token_urlsafe(18)
+        server.eco_reports[receipt] = (_bom_context(snapshot, results, library_id), report)
+        if len(server.eco_reports) > 8:
+            del server.eco_reports[next(iter(server.eco_reports))]
     planned = {part: [r for r in refs if r not in replace] for part, refs in snapshot.bom_groups.items()}
     if replace:
         key = f"{candidate} ({library_id})" if library_id else candidate
@@ -402,7 +522,7 @@ def _eco(root, body, lock):
         document = render_audit_html(results, title=title).replace("</header>", "</header>" + summary, 1)
     else:
         document = render_audit_html(results, eco_report=report)
-    return {"dry_run": dry, "report": report.model_dump(mode="json"), "html": document,
+    return {"dry_run": dry, "eco_receipt": receipt, "report": report.model_dump(mode="json"), "html": document,
             "plan": {"replace": replace, "preserve": preserve}, "assertions": assertions,
             "bom_before": report.diffs.get("bom_before", snapshot.bom_groups),
             "bom_planned": {p: sorted(refs) for p, refs in planned.items() if refs},
@@ -413,7 +533,7 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "SpecGuard-EDA"
     timeout = 30
 
-    def _headers(self, status, mime, size, policy=None):
+    def _headers(self, status, mime, size, policy=None, disposition=None):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(size))
@@ -422,6 +542,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         if policy:
             self.send_header("Content-Security-Policy", policy)
+        if disposition:
+            self.send_header("Content-Disposition", disposition)
         self.end_headers()
 
     def _json(self, payload, status=200):
@@ -431,22 +553,27 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _static(self, route, name):
         scope, suffixes = _STATIC[route]
+        if route == "uploads":
+            _upload_path(self.server.root, name)
         path = _file(self.server.root, scope, f"{scope}/{name}", suffixes)
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         if mime.startswith("text/"):
             mime += "; charset=utf-8"
         policy = None
-        if route != "datasheets" and path.suffix.lower() != ".pdf":
+        disposition = "inline" if route == "uploads" else None
+        if route == "uploads":
+            policy = "default-src 'none'; object-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+        elif route != "datasheets" and path.suffix.lower() != ".pdf":
             policy = ("sandbox; default-src 'none'; style-src 'self' 'unsafe-inline'; "
                       "img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'")
         size = path.stat().st_size
         if size <= 16 * 1024 * 1024:
             data = path.read_bytes()
-            self._headers(200, mime, len(data), policy)
+            self._headers(200, mime, len(data), policy, disposition)
             self.wfile.write(data)
         else:
             with path.open("rb") as stream:
-                self._headers(200, mime, size, policy)
+                self._headers(200, mime, size, policy, disposition)
                 shutil.copyfileobj(stream, self.wfile)
 
     def _get(self, path, params):
@@ -459,60 +586,115 @@ class _Handler(BaseHTTPRequestHandler):
                           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.wfile.write(data)
         elif path == "/api/overview":
-            self._json(_overview(root, params.get("check_cli") == ["1"]))
+            self._json(_overview(root, params.get("check_cli") == ["1"], self.server.external_projects))
         elif path == "/api/inspect":
-            project = _project(root, params.get("project", [None])[0])
-            snapshot = load_board_snapshot(project, board_name=params.get("board", params.get("board_name", [None]))[0])
-            contexts = {}
-            for refs in params.get("refdes", []):
-                for ref in (r.strip() for r in refs.split(",")):
-                    if ref:
-                        if ref not in snapshot.components:
-                            raise _RequestError(f"工程中没有位号 {ref}", 404)
-                        contexts[ref] = locate_refdes_context(snapshot, ref).model_dump(mode="json")
-            self._json({"snapshot": snapshot.model_dump(mode="json"), "contexts": contexts})
+            self._inspect({"project": params.get("project", [None])[0],
+                           "board": params.get("board", params.get("board_name", [None]))[0],
+                           "refdes": ",".join(params.get("refdes", []))})
         else:
             route, _, name = path[1:].partition("/")
             if route not in _STATIC or not name:
                 raise _RequestError("未找到该资源", 404)
             self._static(route, name)
 
-    def _post(self, path):
+    def _inspect(self, body):
+        token = body.get("project")
+        project = _project(self.server.root, token, self.server.external_projects)
+        snapshot = load_board_snapshot(project, board_name=body.get("board", body.get("board_name")))
+        refs = body.get("refdes", [])
+        if isinstance(refs, str):
+            refs = [r.strip() for r in refs.split(",") if r.strip()]
+        if not isinstance(refs, list) or not all(isinstance(r, str) for r in refs):
+            raise _RequestError("refdes 需要位号列表")
+        contexts = {}
+        for ref in refs:
+            if ref not in snapshot.components:
+                raise _RequestError(f"工程中没有位号 {ref}", 404)
+            contexts[ref] = locate_refdes_context(snapshot, ref).model_dump(mode="json")
+        data = snapshot.model_dump(mode="json")
+        if token in self.server.external_projects:
+            data["project_dir"] = token
+        self._json({"snapshot": data, "contexts": contexts, "risk_radar": scan_board_substitution_risks(snapshot)})
+
+    def _post(self, path, params):
         root = self.server.root
-        if path not in ("/api/extract", "/api/signoff", "/api/eco", "/api/compare", "/api/draft-conditions"):
+        external = self.server.external_projects
+        upload = path == "/api/upload-pdf"
+        if not upload and path not in ("/api/extract", "/api/signoff", "/api/eco", "/api/compare",
+                                       "/api/inspect", "/api/export-bom-csv", "/api/draft-conditions"):
             raise _RequestError("未找到该接口", 404)
-        if self.headers.get_content_type() != "application/json":
+        raw_pdf = upload and self.headers.get_content_type() == "application/pdf"
+        if not raw_pdf and self.headers.get_content_type() != "application/json":
             raise _RequestError("请求需要 application/json", 415)
         length = int(self.headers.get("Content-Length", 0))
-        if not 0 < length <= _MAX_BODY:
+        if not 0 < length <= (_MAX_UPLOAD if upload else _MAX_BODY):
             raise _RequestError("请求正文为空或过大", 413)
         self._body_consumed = True
-        body = json.loads(self.rfile.read(length).decode("utf-8"))
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            raise _RequestError("请求正文不完整")
+        if raw_pdf:
+            filename = params.get("filename", [self.headers.get("X-Filename") or self.headers.get_filename() or "datasheet.pdf"])[0]
+            self._json(_save_upload(root, filename, raw, external))
+            return
+        body = json.loads(raw.decode("utf-8"))
         if not isinstance(body, dict):
             raise _RequestError("请求正文需要 JSON 对象")
-        if path == "/api/extract":
+        if upload:
+            encoded = _string(body.get("content_base64"), "content_base64")
+            try:
+                data = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error) as exc:
+                raise _RequestError("content_base64 编码无效") from exc
+            self._json(_save_upload(root, body.get("filename"), data, external))
+        elif path == "/api/inspect":
+            self._inspect(body)
+        elif path == "/api/extract":
             self._json(_extract(root, body))
         elif path == "/api/draft-conditions":
-            self._json(_draft_conditions(root, body))
+            self._json(_draft_conditions(root, body, external))
         elif path == "/api/compare":
-            self._json(_compare(root, body))
+            self._json(_compare(root, body, external))
         elif path == "/api/signoff":
-            _, results, conditions = _signoff(root, _arguments(body))
+            _, results, conditions = _signoff(root, _arguments(body), external=external)
             self._json({"results": [r.model_dump(mode="json") for r in results],
                         "conditions": [c.model_dump(mode="json") for c in conditions],
                         "manual_rework_guidance": build_manual_rework_guidance(results)})
+        elif path == "/api/export-bom-csv":
+            args = _arguments(body)
+            snapshot, results, _ = _signoff(root, args, for_eco=True, external=external)
+            code = resolve_candidate_lcsc(results[0].candidate_part, args.get("candidate_lcsc", args.get("candidate_lcsc_or_name")))
+            report = None
+            if "eco_receipt" in args:
+                receipt = _string(args["eco_receipt"], "ECO 事务编号")
+                with self.server.eco_lock:
+                    previous = self.server.eco_reports.get(receipt)
+                if not previous or previous[0] != _bom_context(snapshot, results, code):
+                    raise _RequestError("工程、签核或目标编号已变化，或事务已过期，请重新预检", 409)
+                report = previous[1]
+            data = render_lcsc_bom_csv(snapshot, results, code, eco_report=report).encode("utf-8")
+            self._headers(200, "text/csv; charset=utf-8", len(data), disposition='attachment; filename="lcsc-bom.csv"')
+            self.wfile.write(data)
         else:
-            self._json(_eco(root, body, self.server.eco_lock))
+            self._json(_eco(self.server, body))
 
-    def _drain_small_post_body(self):
+    def _drain_rejected_body(self):
         if self.command != "POST" or getattr(self, "_body_consumed", False):
             return
         try:
-            length = int(self.headers.get("Content-Length", 0))
-            if 0 < length <= _MAX_BODY:
-                self.rfile.read(length)
-                self._body_consumed = True
-        except Exception:
+            # Deliver the error even to clients that finish sending before reading it.
+            # Closing a Windows socket with unread input can discard the response.
+            self.close_connection = True
+            self.connection.shutdown(socket.SHUT_WR)
+            remaining = int(self.headers.get("Content-Length", 0))
+            deadline = time.monotonic() + 2
+            while remaining > 0 and (timeout := deadline - time.monotonic()) > 0:
+                self.connection.settimeout(timeout)
+                chunk = self.rfile.read1(min(remaining, 64 * 1024))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except (OSError, ValueError):
             pass
 
     def _dispatch(self):
@@ -534,13 +716,15 @@ class _Handler(BaseHTTPRequestHandler):
             if self.command == "GET":
                 self._get(path, params)
             else:
-                self._post(path)
+                self._post(path, params)
         except _RequestError as exc:
-            self._drain_small_post_body()
             self._json({"error": str(exc), **exc.extra}, exc.status)
+            self._drain_rejected_body()
         except ValueError as exc:
-            self._drain_small_post_body()
             self._json({"error": str(exc)}, 400)
+            self._drain_rejected_body()
+        except FileDataError:
+            self._json({"error": "无法读取此 PDF，请核对手册文件是否完整"}, 400)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception:
@@ -558,9 +742,11 @@ class _WorkbenchServer(ThreadingHTTPServer):
     # On shutdown, let an already confirmed transaction close its editor session.
     daemon_threads = False
 
-    def __init__(self, root, host, port):
+    def __init__(self, root, host, port, extra_projects=()):
         self.root = root
+        self.external_projects = _external_registry(extra_projects)
         self.eco_lock = threading.Lock()
+        self.eco_reports = {}
         self.address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
         super().__init__((host, port), _Handler)
         names = {host.lower(), self.server_address[0], "localhost", "127.0.0.1", "::1"}
@@ -570,16 +756,17 @@ class _WorkbenchServer(ThreadingHTTPServer):
 
 
 def create_workbench_server(repo_root: str | Path, host: str = "127.0.0.1",
-                            port: int = 8765) -> ThreadingHTTPServer:
+                            port: int = 8765, extra_projects=()) -> ThreadingHTTPServer:
     root = Path(repo_root).resolve(strict=True)
     if not root.is_dir():
         raise NotADirectoryError(root)
-    return _WorkbenchServer(root, host, port)
+    return _WorkbenchServer(root, host, port, extra_projects)
 
 
 def serve_workbench(repo_root: str | Path, host: str = "127.0.0.1", port: int = 8765,
-                    open_browser: bool = False) -> None:
-    with create_workbench_server(repo_root, host, port) as server:
+                    open_browser: bool = False, extra_projects=()) -> None:
+    options = {"extra_projects": extra_projects} if extra_projects else {}
+    with create_workbench_server(repo_root, host, port, **options) as server:
         address = {"": "127.0.0.1", "0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
         url = f"http://{_authority(address, server.server_port)}/"
         print(f"SpecGuard-EDA  {url}  (Ctrl+C)", flush=True)
@@ -657,6 +844,9 @@ tbody tr:hover{background:#f7faf7}.empty{padding:16px 0;font-size:14px}.error{co
 .badge{border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap;padding:3px 7px;border:1px solid #c4d1cb;background:#eef3ef;color:#475e55}
 .badge.pass{color:#126645;background:#e0f5e7;border-color:#abd7ba}.badge.reject,.badge.fail{color:#9a2f21;background:#fff0eb;border-color:#efc2b5}
 .thermal-warning{padding:8px 12px;background:#fff2c3;border-left:4px solid #b07800;color:#684100;font-weight:650;border-radius:4px}
+.radar{margin:14px 0}.radar .high-risk{color:#9a2f21;background:#fff0eb;padding:3px 6px;font-weight:700}
+.radar tr:has(.high-risk){background:#fff6f2}
+#manual-form{border-left:4px solid #b07800}#manual-form textarea{min-height:4em;width:100%}
 .badge.manual_review{color:#855214;background:#fff4d9;border-color:#edd597}.count{font-size:12px;color:var(--muted);white-space:nowrap}
 #lab-results[aria-busy=true]{opacity:.65}
 .compare-panel{margin-bottom:17px}.compare-panel .card-head h2{margin-bottom:3px}
@@ -708,8 +898,9 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 </div></div>
 <main class="wrap" id="main" tabindex="-1"><div id="global-error" role="alert" hidden></div>
 <section id="inspect"><div class="section-head"><div><h1>工程拓扑透视</h1><p>沿位号追踪供电网络、关联器件与 PCB 焊盘连接。</p></div>
-<label class="field">工程索引 · .eprj3<select id="project"></select></label></div>
+<div class="row"><label class="field">工程索引 · .eprj3<select id="project"></select></label><label class="field">多板工程板名或 UUID<input id="inspect-board" placeholder="单板可留空"></label></div></div>
 <p class="notice" id="inspect-status" role="status"></p><div id="stats" class="stats" hidden></div>
+<article id="risk-card" class="card radar" hidden><div class="card-head split"><h2>全板换料风险雷达（同料不同命自动侦测）</h2><strong id="risk-count"></strong></div><div id="risk-groups"></div></article>
 <div class="inspect-grid"><article class="card board"><div class="card-head split"><div><small class="meta" id="board-name">PCB</small><h2>器件分布与同网连接</h2></div><span class="legend"><i class="trace"></i>选定位号同网</span></div>
 <canvas id="board-map" aria-label="依据 PCB 器件坐标绘制的位置图，位号也可从下方清单选择"></canvas>
 <div class="board-foot"><div id="geometry"></div>PCB 布线 SHA-256<code id="digest">—</code></div></article>
@@ -722,12 +913,25 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <button type="button" class="button primary" id="run-compare" aria-controls="compare-results">跨厂商候选一键比选</button></div>
 <div id="compare-results" class="padded stack" hidden></div></article>
 <div class="lab-layout"><div class="stack"><article class="card"><div class="padded stack"><div class="row"><label class="field" style="flex:1">预设场景<select id="preset"></select></label><button class="button" style="align-self:end" id="restore-preset">还原预设</button></div><label class="field">签核工程<select id="lab-project"></select></label></div>
-<details class="settings" id="sheet-settings"><summary>原件与候选手册</summary><div id="sheet-inputs" class="stack"></div></details><p id="part-pair" class="settings meta"></p></article>
+<label class="field settings">多板工程板名或 UUID<input id="lab-board" placeholder="单板可留空"></label>
+<details class="settings" id="sheet-settings"><summary>原件与候选手册</summary><div id="sheet-inputs" class="stack"></div>
+<div class="stack gap"><label class="field">本地 PDF（最大 12 MiB）<input id="pdf-file" type="file" accept="application/pdf,.pdf"></label>
+<div class="row"><label class="field">用于<select id="upload-role"><option value="cand">候选器件</option><option value="orig">原器件</option></select></label><button class="button" id="upload-pdf">上传本地原厂 PDF</button></div>
+<span id="upload-status" class="sub" role="status"></span></div></details><p id="part-pair" class="settings meta"></p></article>
 <article class="card"><div class="card-head split"><h2>位号工况</h2><div class="row"><label id="thermal-policy"><input type="checkbox" id="strict-thermal"> 要求结温签核</label><button id="draft-from-topology" class="button">从拓扑生成工况草案</button><button id="add-ref" class="button">添加位号</button></div></div><div id="draft-sources" aria-live="polite"></div><div id="conditions"></div></article></div>
-<div class="stack"><div class="split"><h2>逐位号签核结果</h2><span class="count" id="lab-state" role="status"></span></div><div id="plain-summary-card" class="plain-summary" hidden aria-live="polite"></div><div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div></section>
+<div class="stack"><div class="split"><h2>逐位号签核结果</h2><span class="count" id="lab-state" role="status"></span></div><div id="plain-summary-card" class="plain-summary" hidden aria-live="polite"></div>
+<form id="manual-form" class="card padded stack" hidden><h2>人工核对补证（留痕复算）</h2><p id="manual-gaps" class="sub"></p><div id="manual-applied"></div>
+<div class="grid2"><label class="field">补证对象<select id="manual-target"><option value="original">原件</option><option value="candidate">候选</option></select></label><label class="field">补证字段<select id="manual-field"></select></label></div>
+<label class="field">核对值<input id="manual-value" required></label><button type="button" class="button" id="pin-example">填入脚序示例 1=G,2=S,3=D</button>
+<label id="manual-gate-label" class="field" hidden>该保证档的测试 VGS（V）<input id="manual-gate" type="number" min="0" step="any"></label>
+<label class="field">核对说明与依据（必填）<textarea id="manual-note" required placeholder="记录来源、版本及核对位置"></textarea></label>
+<button class="button" type="submit">应用补证并重算</button><span id="manual-status" role="status"></span></form>
+<div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div></section>
 
 <section id="eco" hidden><div class="section-head"><div><h1>事务级 ECO 沙箱</h1><p>核对本次签核的替换范围，预检后在独立工程副本执行。</p></div><a class="link-button" href="#lab">编辑签核工况 ↗</a></div>
 <div class="eco-layout"><div class="stack"><article class="card padded stack"><h2>当前替换计划</h2><div id="eco-plan"></div>
+<label class="field">目标立创编号 (Cxxxx)<input id="candidate-lcsc" placeholder="选填，例如 C404027" pattern="C[1-9][0-9]{3,}"></label>
+<button class="button primary" id="export-bom" disabled>导出立创配单 BOM (.csv)</button>
 <button class="button primary" id="dry-run" disabled>运行 Dry-Run 预检</button><p class="sub">预检会创建工程副本并校验原件指纹。</p>
 <label class="confirm"><input type="checkbox" id="confirm" disabled>我已核对替换计划，确认在沙箱副本中执行 ECO。</label><button id="commit" class="button" disabled>确认后执行沙箱 ECO</button></article>
 <div id="eco-status" class="notice" role="status"></div></div><div class="stack"><article class="card"><div class="card-head"><h2>事务硬断言</h2></div><div id="assertions" class="padded sub">运行预检后显示各项验证状态。</div></article>
@@ -770,7 +974,7 @@ async function api(path, body) {
     return data;
 }
 let manifest = {projects:[],datasheets:[],reports:[],assets:[],presets:[]};
-let snapshot = null, contexts = {}, selected = "", listView = "bom", inspectVersion = 0, mapPoints = [];
+let snapshot = null, radar = null, contexts = {}, selected = "", listView = "bom", inspectVersion = 0, mapPoints = [];
 let draft = null, live = null, revision = 0, timer = null, transaction = null, ecoBusy = false;
 let comparison = null, compareVersion = 0;
 let archiveSelection = "";
@@ -822,6 +1026,16 @@ function renderContext() {
         fields.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v || "—")}</dd></div>`).join("")}</dl>`;
 }
 function renderInspect() {
+    $("risk-card").hidden=!radar;
+    if (radar) {
+        $("risk-count").textContent=`${radar.high_risk_groups} 个跨轨高危组 / ${radar.total_bom_groups} 组`;
+        const labels={SPLIT_RAIL_HIGH_RISK:"跨轨高危",MULTI_INSTANCE_CHECK_RAIL:"多位号待核",SINGLE_INSTANCE_LOW_RISK:"单个位号"};
+        $("risk-groups").innerHTML=table(["风险","料号","位号 · 供电 / 输出 · 网名推断","建议动作"],radar.groups.map((g,index)=>{
+            const ports=g.placements.map(p=>`<div title="${esc(p.action)}">${refButton(p.refdes)} ${mono(p.supply_net)} / ${mono(p.output_net)} · ${p.inferred_voltage_v==null?"电压待核":mono(p.inferred_voltage_v+" V")}</div>`).join("");
+            const sign=g.placements.every(p=>/^[UQ]/i.test(p.refdes)) ? `<button class="button small-gap" data-sign-group="${index}">带入交互签核</button>` : "";
+            return [`<span class="${g.risk==="SPLIT_RAIL_HIGH_RISK"?"high-risk":""}">${esc(labels[g.risk])}</span>`,mono(g.part),ports,esc(g.action)+sign];
+        }));
+    }
     $("stats").hidden = !snapshot;
     if (snapshot) {
         const stats = [["原理图器件",Object.keys(snapshot.components).length],["PCB 器件",Object.keys(snapshot.pcb_components).length],
@@ -835,11 +1049,12 @@ function renderInspect() {
 }
 async function inspect(refs=null) {
     const version = ++inspectVersion, project = $("project").value;
-    if (refs === null) { snapshot = null; contexts = {}; selected = ""; $("refdes").value = ""; renderInspect(); }
+    if (refs === null) { snapshot = null; radar = null; contexts = {}; selected = ""; $("refdes").value = ""; renderInspect(); }
     if (!project) { notice("inspect-status","cases/ 中暂无可用的 .eprj3 工程。"); return; }
     notice("inspect-status","正在解析工程…");
     try {
         const query = new URLSearchParams({project,refdes:refs || ""});
+        if ($("inspect-board").value.trim()) query.set("board",$("inspect-board").value.trim());
         let data = await api(`/api/inspect?${query}`);
         if (version !== inspectVersion) return;
         if (refs === null) {
@@ -855,7 +1070,7 @@ async function inspect(refs=null) {
                 if (version !== inspectVersion) return;
             }
         }
-        snapshot = data.snapshot; contexts = data.contexts;
+        snapshot = data.snapshot; contexts = data.contexts; radar=data.risk_radar;
         selected = Object.keys(contexts)[0] || "";
         notice("inspect-status"); renderInspect();
     } catch (e) { if (version === inspectVersion) notice("inspect-status",e.message,true); }
@@ -911,10 +1126,33 @@ $("board-map").addEventListener("click",e=>{
     if(hit && hit.d<22) pickRef(hit.ref);
 });
 if (window.ResizeObserver) new ResizeObserver(drawMap).observe($("board-map")); else window.addEventListener("resize",drawMap);
-$("project").onchange=()=>inspect();
+$("project").onchange=()=>{$("inspect-board").value="";inspect();};
+$("inspect-board").onchange=()=>inspect();
 $("locate").onsubmit=e=>{e.preventDefault();inspect($("refdes").value);};
 $("context-tabs").onclick=e=>{if (e.target.dataset.context) {selected=e.target.dataset.context; renderContext(); drawMap();}};
 $("inventory-table").onclick=e=>{if (e.target.dataset.ref) pickRef(e.target.dataset.ref);};
+$("risk-groups").onclick=e=>{
+    if(e.target.dataset.ref) {
+        pickRef(e.target.dataset.ref);
+        $("locate").scrollIntoView({block:"center"});
+    }
+    if(e.target.dataset.signGroup!==undefined && !ecoBusy) {
+        const group=radar.groups[Number(e.target.dataset.signGroup)];
+        const refs=group.placements.map(p=>p.refdes);
+        const project=$("project").value, board=$("inspect-board").value.trim();
+        const preset=manifest.presets.find(p=>p.project===project && refs.every(r=>p.conditions.some(c=>c.refdes===r)));
+        const mode=preset?.category || (group.placements.some(p=>p.drain_net) || /^Q/i.test(refs[0])?"mosfet":"ldo");
+        selectMode(mode,preset?.id || "custom");
+        draft.project=project; draft.board=board; $("lab-project").value=project; $("lab-board").value=board;
+        if(!preset) {
+            const component=snapshot.components[refs[0]];
+            draft.orig_part=component.manufacturer_part || component.device_name;
+            draft.conditions=refs.map(refdes=>({refdes,source_note:"user_declared"}));
+        } else draft.conditions=draft.conditions.filter(c=>refs.includes(c.refdes));
+        renderSheetInputs(); renderConditions(); scheduleSignoff(); location.hash="lab";
+        if(!preset) $("draft-from-topology").click();
+    }
+};
 $("tab-bom").onclick=()=>{listView="bom";renderList();};
 $("tab-components").onclick=()=>{listView="components";renderList();};
 const parameters = {
@@ -925,21 +1163,23 @@ const parameters = {
         ["id_max_a","ID_max (A)"],["id_rms_a","ID_rms (A)"],["pd_budget_w","耗散预算 (W)"]]
 };
 function projectOptions() {
-    return options(manifest.projects.map(p=>({...p,name:p.name.replace(/\.eprj3$/i,"")})));
+    return options(manifest.projects.map(p=>({...p,name:(p.directory?p.directory+" / ":"")+p.name.replace(/\.eprj3$/i,"")})));
 }
 function selectMode(mode, key) {
+    $("candidate-lcsc").value=""; $("manual-form").reset(); $("manual-form").hidden=true;
+    notice("manual-status"); notice("upload-status"); $("lab-board").value="";
     $("draft-sources").replaceChildren();
     $("thermal-policy").hidden=mode!=="ldo";
     $("strict-thermal").checked=false;
     const presets = manifest.presets.filter(p=>p.category===mode);
-    const preset = presets.find(p=>p.id===key) || presets[0];
+    const preset = key==="custom" ? null : presets.find(p=>p.id===key) || presets[0];
     draft = preset ? JSON.parse(JSON.stringify(preset)) : {
-        id:"",category:mode,project:$("project").value,conditions:[{refdes:""}],
-        orig_part:"",cand_part:"",orig_pdf:manifest.datasheets[0]?.path || "",cand_pdf:manifest.datasheets[0]?.path || ""
+        id:"custom",category:mode,project:$("project").value,conditions:[{refdes:""}],
+        orig_part:"",cand_part:"",orig_pdf:"",cand_pdf:""
     };
     pressed($("mode-ldo"),mode==="ldo"); pressed($("mode-mosfet"),mode==="mosfet");
-    $("preset").innerHTML = presets.length ? presets.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("")
-                                          : '<option value="">自定义工况</option>';
+    $("preset").innerHTML = presets.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("")
+                          + '<option value="custom">自定义工况</option>';
     $("preset").value = draft.id;
     $("restore-preset").disabled = !preset;
     $("lab-project").innerHTML=projectOptions(); $("lab-project").value=draft.project;
@@ -947,6 +1187,8 @@ function selectMode(mode, key) {
     renderSheetInputs(); renderConditions(); scheduleSignoff();
 }
 function sourceEvidence(e) {
+    if(e.table_or_clause==="[MANUAL_OVERRIDE]") return `<div class="evidence"><strong>${esc(e.section)}</strong> · ${mono(e.part_number)}
+        <div>[MANUAL_OVERRIDE]</div><blockquote>${esc(e.quote)}</blockquote></div>`;
     const filename = (e.datasheet_file || "").replaceAll("\\","/").toLowerCase();
     const file = manifest.datasheets.find(p=>filename === p.path.toLowerCase() || filename.endsWith("/"+p.path.toLowerCase()));
     const page = file && e.page > 0
@@ -959,11 +1201,34 @@ function sourceEvidence(e) {
 function renderSheetInputs() {
     $("sheet-inputs").innerHTML = ["orig","cand"].map(role=>`<div>
         <h3>${role==="orig"?"原器件":"候选器件"}</h3>
-        <div class="grid2 small-gap"><label class="field">PDF 文件<select data-setting="${role}_pdf">${options(manifest.datasheets)}</select></label>
+        <div class="grid2 small-gap"><label class="field">PDF 文件<select data-setting="${role}_pdf"><option value="">选择手册</option>${options(manifest.datasheets)}</select></label>
         <label class="field">完整料号<input data-setting="${role}_part" value="${esc(draft[role+"_part"])}"></label></div>
         <button class="button small-gap" data-extract="${role}">提取手册参数</button><div id="sheet-${role}" aria-live="polite"></div></div>`).join("");
     $("sheet-inputs").querySelectorAll("select").forEach(s=>{s.value=draft[s.dataset.setting];});
 }
+function clearSheetEvidence(role) {
+    const target=role==="orig"?"original":"candidate";
+    draft.manual_overrides=(draft.manual_overrides || []).filter(item=>item.target!==target);
+    if(role==="cand") $("candidate-lcsc").value="";
+}
+$("upload-pdf").onclick=async()=>{
+    const file=$("pdf-file").files[0], role=$("upload-role").value, current=draft;
+    if(!file || file.size>12*1024*1024) {notice("upload-status","请选择 12 MiB 以内的 PDF 文件。",true);return;}
+    $("upload-pdf").disabled=true; notice("upload-status","正在保存手册…");
+    try {
+        const response=await fetch("/api/upload-pdf?"+new URLSearchParams({filename:file.name}),
+            {method:"POST",headers:{"Content-Type":"application/pdf"},body:file});
+        const item=await response.json();
+        if(!response.ok) throw new Error(item.error || "上传失败");
+        manifest.datasheets.push(item);
+        if(current===draft) {
+            clearSheetEvidence(role); draft[role+"_pdf"]=item.path;
+            renderSheetInputs(); scheduleSignoff();
+        } else renderSheetInputs();
+        notice("upload-status",`已保存 ${item.name}，可在手册列表中选择。`); $("pdf-file").value="";
+    } catch(e) {notice("upload-status",e.message,true);}
+    finally {$("upload-pdf").disabled=false;}
+};
 async function extractSheet(role) {
     const {category}=draft, pdf=draft[role+"_pdf"], part=draft[role+"_part"];
     const target=$("sheet-"+role);
@@ -1015,7 +1280,8 @@ function renderConditions() {
 }
 function signPayload() {
     const {category,project,orig_pdf,orig_part,cand_pdf,cand_part,conditions}=draft;
-    return {category,project,orig_pdf,orig_part,cand_pdf,cand_part,conditions,
+    return {category,project,board:draft.board || undefined,orig_pdf,orig_part,cand_pdf,cand_part,conditions,
+            manual_overrides:draft.manual_overrides || [],
             require_thermal_check:category==="ldo" && $("strict-thermal").checked};
 }
 function renderComparison() {
@@ -1091,6 +1357,7 @@ $("compare-results").onclick=e=>{
     const button=e.target.closest("#compare-matrix tbody tr")?.querySelector("[data-candidate]");
     if (!button || !comparison || ecoBusy) return;
     const row=comparison.ranking[Number(button.dataset.candidate)];
+    clearSheetEvidence("cand");
     draft.cand_part=row.part_number;
     draft.cand_pdf=row.pdf_path;
     $("compare-matrix").querySelectorAll("[data-candidate]").forEach(b=>pressed(b,b===button));
@@ -1104,9 +1371,16 @@ function scheduleSignoff(keepComparison=false) {
     $("confirm").checked=false; $("lab-state").textContent="计算中…";
     $("plain-summary-card").hidden=true; $("plain-summary-card").replaceChildren();
     $("verdicts").replaceChildren();
+    $("manual-form").hidden=!(draft.manual_overrides || []).length;
+    renderApplied();
     $("lab-results").setAttribute("aria-busy","true"); $("guidance").hidden=true;
     $("part-pair").textContent=`${draft.orig_part || "原件"} → ${draft.cand_part || "候选料"}`;
     clearTransaction(); renderPlan();
+    if (!draft.orig_pdf || !draft.cand_pdf || !draft.orig_part.trim() || !draft.cand_part.trim() ||
+        !draft.conditions.every(c=>c.refdes.trim())) {
+        $("lab-state").textContent="待选择手册、完整料号和位号";
+        $("lab-results").replaceChildren(); $("lab-results").setAttribute("aria-busy","false"); return;
+    }
     timer=setTimeout(async()=>{
         try {
             const response=await api("/api/signoff",signPayload());
@@ -1117,6 +1391,7 @@ function scheduleSignoff(keepComparison=false) {
         } catch(e) {
             if (version!==revision) return;
             $("lab-state").textContent="待核对输入";
+            if((draft.manual_overrides || []).length) notice("manual-status",e.message,true);
             $("lab-results").setAttribute("aria-busy","false");
             $("lab-results").innerHTML=`<p class="error">${esc(e.message)}</p>`; renderPlan();
         }
@@ -1173,6 +1448,7 @@ function renderPlainSummary() {
 }
 function renderResults() {
     renderPlainSummary();
+    renderManualForm();
     $("verdicts").innerHTML=live.results.map((r,index)=>{
         const failed=r.checks.find(c=>c.status==="REJECT" && c.margin!=null);
         const limit=failed || r.checks.find(c=>c.check_id===(draft.category==="ldo"?"vin_rec_max":"vds_max"));
@@ -1191,15 +1467,84 @@ function renderResults() {
         }).join("");
         return `<article id="result-${index}" tabindex="-1" class="card result ${statuses.includes(r.status)?r.status.toLowerCase():""}"><div class="card-head">
             <div class="split"><h3>${esc(r.refdes)}</h3>${badge(r.status)}</div>
-            ${r.thermal_evaluated===false ? r.warnings.map(w=>`<p class="thermal-warning" role="note">${esc(w)}</p>`).join("") : ""}
+            ${r.warnings.map(w=>`<p class="thermal-warning" role="note">${esc(w)}</p>`).join("")}
             <p class="sub">${esc([r.supply_net,r.output_net].filter(Boolean).join(" → "))}</p><p>${esc(r.summary)}</p></div>${checks}</article>`;
     }).join("");
     const guidance=live.manual_rework_guidance;
     $("guidance").innerHTML=guidance.length?`<article class="card padded"><h2>人工改版指引</h2>${guidance.map(g=>
         `<div class="guidance"><strong>${esc(g.refdes)} · ${esc(g.issue)}</strong><p>${esc(g.action)}</p></div>`).join("")}</article>`:"";
 }
+const manualFields={
+    ldo:{pinout:"逐脚编号与功能",cout_min_uf:"有效输出电容下限 (µF)",cout_nominal_min_uf:"标称电容下限 (µF)",
+         tj_min:"推荐结温下限 (°C)",tj_max:"推荐结温上限 (°C)",rtheta_ja:"封装热阻上限 (°C/W)",
+         vin_rec_min:"推荐输入下限 (V)",vin_rec_max:"推荐输入上限 (V)",vin_abs_max:"绝对最大输入 (V)",
+         vout_nom:"额定输出 (V)",iout_max:"推荐输出电流上限 (mA)",ven_ih_min:"EN 高电平下限 (V)",ven_il_max:"EN 低电平上限 (V)"},
+    mosfet:{pinout:"逐脚编号与功能",rds_on_max_mohm:"指定栅压的保证电阻上限 (mΩ)",
+            vds_max:"漏源耐压上限 (V)",vgs_max:"栅源耐压上限 (V)",vgs_th_max:"开启阈值上限 (V)"}
+};
+function manualFieldChanged() {
+    const field=$("manual-field").value;
+    $("pin-example").hidden=field!=="pinout" || draft.category!=="mosfet";
+    $("manual-gate-label").hidden=field!=="rds_on_max_mohm";
+    $("manual-gate").required=field==="rds_on_max_mohm";
+    $("manual-value").type=field==="pinout"?"text":"number"; $("manual-value").step="any";
+    $("manual-value").placeholder=field==="pinout"?"1=功能,2=功能,…":"输入已核对的数值";
+}
+function renderApplied() {
+    $("manual-applied").innerHTML=(draft.manual_overrides || []).map((item,i)=>
+        `<div class="row">${mono(item.target+"."+item.field)} ${esc(item.note)} <button class="button" type="button" data-undo="${i}">撤回</button></div>`).join("");
+}
+function renderManualForm() {
+    const gaps=[...new Set(live.results.flatMap(r=>r.checks.filter(c=>c.status==="MANUAL_REVIEW").flatMap(c=>c.missing_evidence)))];
+    const fields=manualFields[draft.category];
+    $("manual-form").hidden=!gaps.length && !(draft.manual_overrides || []).length;
+    $("manual-gaps").textContent=gaps.length?"待核字段 "+gaps.join("、")+"。condition 字段请在位号工况中填写。":"本次补证已计入签核，可撤回后复算。";
+    $("manual-field").innerHTML=Object.entries(fields).map(([key,label])=>`<option value="${esc(key)}">${esc(key)} · ${esc(label)}</option>`).join("");
+    for(const gap of gaps) {
+        const [role,raw]=gap.split(/[.\s]/);
+        const field=raw==="rds_on_tiers"?"rds_on_max_mohm":raw;
+        if(["original","candidate"].includes(role) && Object.hasOwn(fields,field)) {
+            $("manual-target").value=role; $("manual-field").value=field; break;
+        }
+    }
+    notice("manual-status"); manualFieldChanged(); renderApplied();
+}
+$("manual-field").onchange=()=>{$("manual-value").value="";manualFieldChanged();};
+$("pin-example").onclick=()=>{$("manual-value").value="1=G,2=S,3=D";$("manual-note").focus();};
+$("manual-applied").onclick=e=>{
+    if(e.target.dataset.undo===undefined) return;
+    draft.manual_overrides.splice(Number(e.target.dataset.undo),1); scheduleSignoff();
+};
+$("manual-form").onsubmit=e=>{
+    e.preventDefault();
+    const target=$("manual-target").value, field=$("manual-field").value, note=$("manual-note").value.trim();
+    const raw=$("manual-value").value.trim();
+    try {
+        if(!note || !raw) throw new Error("请填写核对值及非空核对说明。");
+        let value=Number(raw);
+        if(field==="pinout") {
+            value={};
+            for(const term of raw.split(/[,，]/)) {
+                const match=term.trim().match(/^([1-9]\d*)\s*=\s*([^=,，]+)$/);
+                if(!match || Object.hasOwn(value,match[1])) throw new Error("请按 1=功能,2=功能 填写，每个脚号仅出现一次。");
+                value[match[1]]=match[2].trim();
+            }
+        } else if(!Number.isFinite(value)) throw new Error("请输入有限数值。");
+        const item={target,field,value,note};
+        if(field==="rds_on_max_mohm") item.vgs_test_v=Number($("manual-gate").value);
+        draft.manual_overrides=[...(draft.manual_overrides || []).filter(x=>x.target!==target || x.field!==field),item];
+        $("manual-note").value=""; $("manual-value").value=""; scheduleSignoff();
+    } catch(err) {notice("manual-status",err.message,true);}
+};
 $("strict-thermal").onchange=()=>scheduleSignoff();
-$("mode-ldo").onclick=()=>selectMode("ldo"); $("mode-mosfet").onclick=()=>selectMode("mosfet");
+function switchCategory(mode) {
+    if(draft.id!=="custom") {selectMode(mode);return;}
+    const {project,board}=draft;
+    selectMode(mode,"custom");
+    draft.project=project; draft.board=board; $("lab-project").value=project; $("lab-board").value=board || "";
+    scheduleSignoff();
+}
+$("mode-ldo").onclick=()=>switchCategory("ldo"); $("mode-mosfet").onclick=()=>switchCategory("mosfet");
 $("preset").onchange=e=>selectMode(draft.category,e.target.value);
 $("restore-preset").onclick=()=>selectMode(draft.category,$("preset").value);
 $("verdicts").onclick=e=>{
@@ -1209,13 +1554,17 @@ $("verdicts").onclick=e=>{
         result.focus({preventScroll:true}); result.scrollIntoView({block:"start"});
     }
 };
-$("lab-project").onchange=e=>{draft.project=e.target.value; $("draft-sources").replaceChildren(); scheduleSignoff();};
+$("lab-project").onchange=e=>{
+    const project=e.target.value; selectMode(draft.category,"custom");
+    draft.project=project; $("lab-project").value=project; scheduleSignoff();
+};
+$("lab-board").onchange=e=>{draft.board=e.target.value.trim(); $("draft-sources").replaceChildren(); scheduleSignoff();};
 $("draft-from-topology").onclick=async()=>{
     const button=$("draft-from-topology"), sources=$("draft-sources"), version=revision;
     const refdes=draft.conditions.map(c=>c.refdes.trim()).filter(Boolean);
     button.disabled=true;
     try {
-        const data=await api("/api/draft-conditions",{project:draft.project,category:draft.category,refdes:refdes.length?refdes:undefined});
+        const data=await api("/api/draft-conditions",{project:draft.project,board:draft.board || undefined,category:draft.category,refdes:refdes.length?refdes:undefined});
         if(version!==revision) return;
         if(!data.drafts.length) throw new Error("工程内没有可生成工况草案的位号");
         draft.conditions=data.conditions;
@@ -1228,6 +1577,7 @@ $("draft-from-topology").onclick=async()=>{
 };
 $("sheet-inputs").addEventListener("input",e=>{
     const key=e.target.dataset.setting; if (!key) return;
+    clearSheetEvidence(key.split("_")[0]);
     draft[key]=e.target.value; $("sheet-"+key.split("_")[0]).replaceChildren();
     if (comparison && key.startsWith("cand_")) renderComparison();
     scheduleSignoff(key.startsWith("cand_"));
@@ -1263,6 +1613,8 @@ function ecoActions() {
     const checked = transaction?.dry_run && transaction.report.precheck_clean && !transaction.report.rolled_back &&
         transaction.plan.replace.length>0 && transaction.report.diffs.original_digest_unchanged===true;
     $("dry-run").disabled=ecoBusy || !live;
+    $("candidate-lcsc").disabled=ecoBusy;
+    $("export-bom").disabled=ecoBusy || !live;
     $("confirm").disabled=ecoBusy || !checked;
     $("commit").disabled=ecoBusy || !checked || !$("confirm").checked;
 }
@@ -1307,7 +1659,7 @@ async function runEco(dry) {
     clearTransaction(); ecoActions();
     notice("eco-status",dry?"正在复制工程并执行预检…":"正在沙箱内执行 ECO 与重开审计…");
     try {
-        const data=await api("/api/eco",{...signPayload(),dry_run:dry,confirmed});
+        const data=await api("/api/eco",{...signPayload(),candidate_lcsc:$("candidate-lcsc").value.trim() || undefined,dry_run:dry,confirmed});
         if (version!==revision) return;
         transaction=data; renderTransaction(data);
     } catch(e) {
@@ -1317,6 +1669,20 @@ async function runEco(dry) {
     }
 }
 $("dry-run").onclick=()=>runEco(true); $("confirm").onchange=ecoActions; $("commit").onclick=()=>runEco(false);
+$("candidate-lcsc").oninput=()=>{transaction=null;$("confirm").checked=false;clearTransaction();ecoActions();};
+$("export-bom").onclick=async()=>{
+    const button=$("export-bom"); button.disabled=true;
+    try {
+        const response=await fetch("/api/export-bom-csv",{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({...signPayload(),candidate_lcsc:$("candidate-lcsc").value.trim() || undefined,
+                                 eco_receipt:transaction?.eco_receipt})});
+        if(!response.ok) throw new Error((await response.json()).error);
+        const url=URL.createObjectURL(await response.blob()), link=document.createElement("a");
+        link.href=url; link.download="lcsc-bom.csv"; link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+        notice("eco-status",transaction?"已按本次 ECO 结果导出全板配单 CSV。":"已导出当前签核计划的全板配单 CSV。");
+    } catch(e) {notice("eco-status",e.message,true);}
+    finally {ecoActions();}
+};
 const archiveNames = {
     case1_dual_ldo_eco:"Case 1 · 双 LDO",
     case2_dual_mosfet_eco:"Case 2 · 双 MOSFET · 历史真机",
@@ -1397,9 +1763,10 @@ async function start() {
         manifest=await api("/api/overview");
         $("project").innerHTML=projectOptions();
         const first=manifest.presets.find(p=>p.id==="case1") || manifest.presets[0];
-        if (first) $("project").value=first.project;
+        const external=manifest.projects.find(p=>p.path.startsWith("external/"));
+        if (external || first) $("project").value=external?.path || first.project;
         await inspect();
-        selectMode(first?.category || "ldo",first?.id);
+        selectMode(first?.category || "ldo",external?"custom":first?.id);
         if (!$("archive").hidden) renderArchive();
     } catch(e) {globalError(e);}
 }
