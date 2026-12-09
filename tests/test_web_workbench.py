@@ -458,3 +458,11 @@ def test_html_includes_ta_slider_and_thermal_summary(client):
     assert 'data-range="ambient_temp_max_c"' in html_text
     assert "rtheta_ja_c_per_w" in html_text
     assert "thermal_tj" in html_text
+
+
+def test_html_includes_plain_summary_card_and_four_step_guide(client):
+    html_text = client.get("/").text
+    assert 'id="plain-summary-card"' in html_text
+    assert "renderPlainSummary()" in html_text
+    assert "四步上手指引" in html_text
+    assert "看懂板子接线" in html_text

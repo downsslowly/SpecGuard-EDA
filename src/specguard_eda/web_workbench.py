@@ -677,7 +677,19 @@ tbody tr:hover{background:#f7faf7}.empty{padding:16px 0;font-size:14px}.error{co
 .paired-gallery{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,450px),1fr))}.paired-gallery h3{margin-bottom:7px}
 .comparison{padding:13px;background:#f6f9f5;border:1px solid var(--line);border-radius:8px}.comparison .grid2{gap:8px}.comparison figcaption{background:white}
 .skip{position:absolute;left:-10000px}.skip:focus{left:10px;top:8px;background:white;padding:10px;z-index:4}
-@media(max-width:1000px){.stats .stat{padding:10px 13px}.lab-layout,.eco-layout{grid-template-columns:1fr}.archive-grid{grid-template-columns:230px minmax(0,1fr)}}
+.guide-bar{background:#f7fbf8;border-bottom:1px solid var(--line)}
+.guide-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:10px 0}
+.guide-step{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;color:var(--ink);text-decoration:none;font-size:12px}
+.guide-step:hover{border-color:var(--accent);background:#f2faf5}
+.guide-step b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;flex-shrink:0}
+.guide-step span{line-height:1.35}
+.plain-summary{border-left:4px solid var(--accent);background:#f4fbf6;padding:14px 16px;border-radius:var(--r-sm);border-top:1px solid var(--line);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.plain-summary.reject{border-left-color:#c9372c;background:#fff5f4}
+.plain-summary.manual_review{border-left-color:#c98a00;background:#fffbf0}
+.plain-summary .plain-title{font-size:15px;font-weight:700;margin:0 0 6px;color:var(--ink)}
+.plain-summary ul{margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:var(--ink-2)}
+.plain-summary li+li{margin-top:3px}
+@media(max-width:1000px){.stats .stat{padding:10px 13px}.lab-layout,.eco-layout{grid-template-columns:1fr}.archive-grid{grid-template-columns:230px minmax(0,1fr)}.guide-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.mast .wrap{min-height:55px}.brand-sub,.mast-meta .led{display:none}.mast-meta{font-size:10px}.tabs{gap:22px}.tabs a{font-size:13px}
 main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{width:100%}.inspect-grid,.archive-grid,.grid2,.grid3{grid-template-columns:1fr}
 .stats{grid-template-columns:repeat(2,1fr)}.stat:nth-child(3){border-left:0}.stat:nth-child(n+3){border-top:1px solid var(--line)}
@@ -688,6 +700,12 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <header class="mast"><div class="wrap"><div class="brand-group"><a class="brand" href="#inspect"><span class="chip" aria-hidden="true"></span>SpecGuard-EDA</a><span class="brand-sub">工程工作台</span></div>
 <div class="mast-meta"><span class="led">本地服务</span><span>#嘉立创EDA AI生态热身赛</span></div></div></header>
 <nav class="nav-wrap" aria-label="工作区"><div class="wrap tabs"><a href="#inspect" aria-current="page">工程拓扑</a><a href="#lab">交互签核</a><a href="#eco">ECO 沙箱</a><a href="#archive">归档与证据</a></div></nav>
+<div class="guide-bar" aria-label="四步上手指引"><div class="wrap guide-steps">
+<a class="guide-step" href="#inspect"><b>1</b><span><strong>看懂板子接线</strong> · 哪颗芯片接几伏一目了然</span></a>
+<a class="guide-step" href="#lab"><b>2</b><span><strong>一键体检/防烧板</strong> · 拖温度滑块看何时过热</span></a>
+<a class="guide-step" href="#eco"><b>3</b><span><strong>副本预演拆清单</strong> · 原工程绝不动一根线</span></a>
+<a class="guide-step" href="#archive"><b>4</b><span><strong>真机改后对比图</strong> · 0 报错 0 飞线有据可查</span></a>
+</div></div>
 <main class="wrap" id="main" tabindex="-1"><div id="global-error" role="alert" hidden></div>
 <section id="inspect"><div class="section-head"><div><h1>工程拓扑透视</h1><p>沿位号追踪供电网络、关联器件与 PCB 焊盘连接。</p></div>
 <label class="field">工程索引 · .eprj3<select id="project"></select></label></div>
@@ -706,7 +724,7 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <div class="lab-layout"><div class="stack"><article class="card"><div class="padded stack"><div class="row"><label class="field" style="flex:1">预设场景<select id="preset"></select></label><button class="button" style="align-self:end" id="restore-preset">还原预设</button></div><label class="field">签核工程<select id="lab-project"></select></label></div>
 <details class="settings" id="sheet-settings"><summary>原件与候选手册</summary><div id="sheet-inputs" class="stack"></div></details><p id="part-pair" class="settings meta"></p></article>
 <article class="card"><div class="card-head split"><h2>位号工况</h2><div class="row"><label id="thermal-policy"><input type="checkbox" id="strict-thermal"> 要求结温签核</label><button id="draft-from-topology" class="button">从拓扑生成工况草案</button><button id="add-ref" class="button">添加位号</button></div></div><div id="draft-sources" aria-live="polite"></div><div id="conditions"></div></article></div>
-<div class="stack"><div class="split"><h2>逐位号签核结果</h2><span class="count" id="lab-state" role="status"></span></div><div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div></section>
+<div class="stack"><div class="split"><h2>逐位号签核结果</h2><span class="count" id="lab-state" role="status"></span></div><div id="plain-summary-card" class="plain-summary" hidden aria-live="polite"></div><div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div></section>
 
 <section id="eco" hidden><div class="section-head"><div><h1>事务级 ECO 沙箱</h1><p>核对本次签核的替换范围，预检后在独立工程副本执行。</p></div><a class="link-button" href="#lab">编辑签核工况 ↗</a></div>
 <div class="eco-layout"><div class="stack"><article class="card padded stack"><h2>当前替换计划</h2><div id="eco-plan"></div>
@@ -1084,6 +1102,7 @@ function scheduleSignoff(keepComparison=false) {
     const version=++revision;
     clearTimeout(timer); live=null; transaction=null;
     $("confirm").checked=false; $("lab-state").textContent="计算中…";
+    $("plain-summary-card").hidden=true; $("plain-summary-card").replaceChildren();
     $("verdicts").replaceChildren();
     $("lab-results").setAttribute("aria-busy","true"); $("guidance").hidden=true;
     $("part-pair").textContent=`${draft.orig_part || "原件"} → ${draft.cand_part || "候选料"}`;
@@ -1103,7 +1122,57 @@ function scheduleSignoff(keepComparison=false) {
         }
     },150);
 }
+function renderPlainSummary() {
+    const card=$("plain-summary-card");
+    if (!live || !live.results || !live.results.length) { card.hidden=true; return; }
+    const passRefs=live.results.filter(r=>r.status==="PASS").map(r=>r.refdes);
+    const rejectRefs=live.results.filter(r=>r.status==="REJECT").map(r=>r.refdes);
+    const reviewRefs=live.results.filter(r=>r.status==="MANUAL_REVIEW").map(r=>r.refdes);
+    const cand=draft.cand_part || "候选料";
+    let headline="", tone="pass";
+    if (passRefs.length && !rejectRefs.length && !reviewRefs.length) {
+        headline=`人话结论：${passRefs.join("、")} 可以替换为 ${cand}，可进入「ECO 沙箱」在副本中安全改板。`;
+        tone="pass";
+    } else if (passRefs.length) {
+        const parts=[`建议只替换 ${passRefs.join("、")}`];
+        if (rejectRefs.length) parts.push(`严禁替换 ${rejectRefs.join("、")}（保留原件）`);
+        if (reviewRefs.length) parts.push(`${reviewRefs.join("、")} 需补资料后再定`);
+        headline=`人话结论：${parts.join("；")}。`;
+        tone="manual_review";
+    } else if (rejectRefs.length && !reviewRefs.length) {
+        headline=`高危拦截：${rejectRefs.join("、")} 绝对不能换成 ${cand}，必须保留原器件！`;
+        tone="reject";
+    } else {
+        const parts=[];
+        if (rejectRefs.length) parts.push(`严禁替换 ${rejectRefs.join("、")}（超限必出风险）`);
+        if (reviewRefs.length) parts.push(`${reviewRefs.join("、")} 缺关键证据暂不放行，请先人工核对`);
+        headline=`人话结论：${parts.join("；")}，当前全部暂留原件。`;
+        tone=rejectRefs.length?"reject":"manual_review";
+    }
+    const bullets=live.results.map(r=>{
+        const rej=r.checks.find(c=>c.status==="REJECT");
+        const rev=r.checks.find(c=>c.status==="MANUAL_REVIEW");
+        if (r.status==="REJECT" && rej) {
+            if (rej.check_id==="vin_rec_max") return `<strong>${esc(r.refdes)}（红灯拦截）</strong>：板上输入电压超出候选芯片推荐工作上限（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），切勿把绝对最大值当长期耐压，强行换料会留烧板隐患。`;
+            if (rej.check_id==="thermal_tj") return `<strong>${esc(r.refdes)}（高温拦截）</strong>：高温下估算结温超标（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），机箱升温后上电必烧，必须拦截！`;
+            if (rej.check_id==="vds_max") return `<strong>${esc(r.refdes)}（耐压拦截）</strong>：总线电压超出候选管最高耐压（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），换上去会击穿，必须保留原件。`;
+            return `<strong>${esc(r.refdes)}（红灯拦截）</strong>：${esc(rej.title)} 不达标（${esc(rej.reason)}），保留原器件。`;
+        }
+        if (r.status==="MANUAL_REVIEW" && rev) {
+            const miss=rev.missing_evidence.length?`（缺 ${esc(rev.missing_evidence.join("、"))}）`:"";
+            return `<strong>${esc(r.refdes)}（黄灯待核）</strong>：${esc(rev.title)} 缺少可靠原厂/板级依据${miss}，工具拒绝瞎猜，补齐后可自动复算。`;
+        }
+        if (r.thermal_evaluated===false && r.max_safe_ambient_c!=null) {
+            return `<strong>${esc(r.refdes)}（电气初筛绿灯）</strong>：当前 9 项电气边界全过；但未填环境温度上限，按原厂热阻反推最高允许环温仅 <strong>${esc(r.max_safe_ambient_c)} °C</strong>，建议拖动左侧 Ta 温度滑块确认散热。`;
+        }
+        return `<strong>${esc(r.refdes)}（绿灯放行）</strong>：电气与工况指标全部达标，可点击顶部「ECO 沙箱」先做副本预演。`;
+    });
+    card.className=`plain-summary ${tone}`;
+    card.innerHTML=`<p class="plain-title">${esc(headline)}</p><ul>${bullets.map(b=>`<li>${b}</li>`).join("")}</ul>`;
+    card.hidden=false;
+}
 function renderResults() {
+    renderPlainSummary();
     $("verdicts").innerHTML=live.results.map((r,index)=>{
         const failed=r.checks.find(c=>c.status==="REJECT" && c.margin!=null);
         const limit=failed || r.checks.find(c=>c.check_id===(draft.category==="ldo"?"vin_rec_max":"vds_max"));
