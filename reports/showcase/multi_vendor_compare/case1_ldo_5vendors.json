@@ -57,9 +57,9 @@
           "status": "PASS",
           "thermal_evaluated": false,
           "signoff_scope": "electrical_only_thermal_unverified",
-          "max_safe_ambient_c": 25.86,
+          "max_safe_ambient_c": 25.85,
           "warnings": [
-            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 25.86 °C，量产前必须补齐板级最高环温。"
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 25.85 °C，量产前必须补齐板级最高环温。"
           ],
           "key_margins": {
             "vin_rec_max": 0.25
@@ -334,9 +334,9 @@
           "status": "REJECT",
           "thermal_evaluated": false,
           "signoff_scope": "electrical_only_thermal_unverified",
-          "max_safe_ambient_c": -2.1,
+          "max_safe_ambient_c": -2.11,
           "warnings": [
-            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 -2.10 °C，量产前必须补齐板级最高环温。"
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 -2.11 °C，量产前必须补齐板级最高环温。"
           ],
           "key_margins": {
             "vin_rec_max": -0.3
@@ -2570,9 +2570,9 @@
           "status": "REJECT",
           "thermal_evaluated": false,
           "signoff_scope": "electrical_only_thermal_unverified",
-          "max_safe_ambient_c": 24.96,
+          "max_safe_ambient_c": 24.95,
           "warnings": [
-            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 24.96 °C，量产前必须补齐板级最高环温。"
+            "未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 24.95 °C，量产前必须补齐板级最高环温。"
           ],
           "key_margins": {
             "vin_rec_max": 0.2

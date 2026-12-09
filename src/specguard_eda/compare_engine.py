@@ -10,7 +10,7 @@ from typing import Any
 
 from .datasheet_evidence import extract_datasheet
 from .eprj3_parser import load_board_snapshot, locate_refdes_context
-from .models import CheckItemResult, MosfetOperatingCondition, OperatingCondition, SignOffStatus
+from .models import MosfetOperatingCondition, OperatingCondition, SignOffStatus
 from .multi_category_signoff import evaluate_multi_mosfet
 from .pdf_grounding import extract_mosfet_datasheet
 from .reporting import _status_badge_html
@@ -109,7 +109,7 @@ def _margin_text(margins, metrics):
                     for name, _, unit in metrics if name in margins) or "—"
 
 
-def _comparison_cell(result, metrics, identity_gaps):
+def _comparison_cell(result, metrics):
     checks = {}
     for check in result.checks:
         omitted = {k for k in ("selected_rds_on_tier", "pd_est_w") if getattr(check, k) is None}
@@ -120,20 +120,11 @@ def _comparison_cell(result, metrics, identity_gaps):
         for evidence in sources:
             evidence["datasheet_file"] = Path(evidence["datasheet_file"]).as_posix()
         checks[check.check_id] = data
-    status = result.status
-    if identity_gaps:
-        # The MOSFET evaluator checks electrical limits; the extractor verifies PDF identity.
-        check = CheckItemResult(check_id="datasheet_evidence", title="手册料号依据",
-                                status=SignOffStatus.MANUAL_REVIEW, reason="需核实手册与所选料号的对应关系",
-                                missing_evidence=identity_gaps)
-        checks[check.check_id] = check.model_dump(mode="json")
-        if status == SignOffStatus.PASS:
-            status = SignOffStatus.MANUAL_REVIEW
     return {
-        "status": status.value,
+        "status": result.status.value,
         **({"thermal_evaluated": result.thermal_evaluated, "signoff_scope": result.signoff_scope,
-            "max_safe_ambient_c": result.max_safe_ambient_c, "warnings": result.warnings}
-           if result.thermal_evaluated is not None else {}),
+            "max_safe_ambient_c": result.max_safe_ambient_c} if result.thermal_evaluated is not None else {}),
+        "warnings": result.warnings,
         "key_margins": {name: checks[cid]["margin"] for name, cid, _ in metrics
                         if cid in checks and checks[cid]["margin"] is not None},
         "missing_evidence": sorted({gap for c in checks.values() for gap in c["missing_evidence"]}),
@@ -251,9 +242,7 @@ def compare_candidates(
             results = evaluate_multi_refdes(original, sheet, conditions, contexts, require_thermal_check=require_thermal_check)
         else:
             results = evaluate_multi_mosfet(original, sheet, conditions, contexts)
-        identity_gaps = [f"{role}.part_number" for role, spec in (("original", original), ("candidate", sheet))
-                         if category == "mosfet" and "part_number" in spec.missing_fields]
-        cells = {r.refdes: _comparison_cell(r, metrics, identity_gaps) for r in results}
+        cells = {r.refdes: _comparison_cell(r, metrics) for r in results}
         passed = [c for c in cells.values() if c["status"] == "PASS"]
         pass_margins = {}
         review_margins = {}
@@ -311,7 +300,8 @@ def _report_tables(report):
                       + ([row.get("review_margin_summary", "—")] if report["category"] == "mosfet" else []))
         for ref, cell in cells.items():
             for warning in cell.get("warnings", []):
-                details.append([row["part_number"], ref, "thermal_tj", "待核验", warning, "—"])
+                item = "thermal_tj" if report["category"] == "ldo" else "ID / PD 环温降额"
+                details.append([row["part_number"], ref, item, "待核验", warning, "—"])
             for cid, check in cell["checks"].items():
                 if cid not in cell["bottlenecks"] and cid not in key_checks:
                     continue

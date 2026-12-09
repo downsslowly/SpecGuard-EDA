@@ -97,6 +97,10 @@ def check_signoff_board_provenance(
                 "datasheet_manufacturer": sr.original_manufacturer,
                 "datasheet_part": sr.original_part,
             })
+        placed = comp.manufacturer_part or comp.device_name
+        if placed.strip().casefold() != sr.original_part.strip().casefold():
+            mismatches.append({"refdes": sr.refdes, "kind": "ORIGINAL_MPN_MISMATCH",
+                               "board_mpn": placed, "datasheet_part": sr.original_part})
     return mismatches
 
 
@@ -201,8 +205,7 @@ def execute_transactional_eco(
     if provenance_mismatches:
         report.rolled_back = True
         report.errors.append(
-            f"溯源拦截：签核原器件手册厂商与板上实际器件不一致（{provenance_mismatches[0]}），"
-            "严禁跨厂商混用手册放行改版，已中止并保全原件。"
+            f"预检拦截（溯源拦截）：签核原件与板上实际器件不一致（{provenance_mismatches[0]}）"
         )
         report.diffs = {
             "provenance_mismatches": provenance_mismatches,
@@ -275,6 +278,10 @@ def execute_transactional_eco(
         cand_dev = bridge.lookup_lcsc_device(created_sid, candidate_lcsc_or_name)
         if not cand_dev:
             raise LcedaCliError(f"在系统立创库中未检索到候选器件: {candidate_lcsc_or_name}")
+        resolved_mpn = (cand_dev.get("manufacturerPart") or cand_dev.get("name") or "").strip().upper()
+        signed_mpns = {r.candidate_part.strip().upper() for r in signoff_results if r.status == SignOffStatus.PASS}
+        if not resolved_mpn or signed_mpns != {resolved_mpn}:
+            raise LcedaCliError(f"ECO 库目标料号 {resolved_mpn} 与签核候选料号 {sorted(signed_mpns)} 不一致")
 
         drc_ok_all = True
         replaced_actual: list[str] = []

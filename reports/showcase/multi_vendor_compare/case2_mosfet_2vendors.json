@@ -54,6 +54,9 @@
       "per_refdes": {
         "Q1": {
           "status": "MANUAL_REVIEW",
+          "warnings": [
+            "按 25 °C 额定值核算，未做高温降额核验"
+          ],
           "key_margins": {
             "vds_max": 8.0,
             "pd_loss": 0.6272
@@ -177,17 +180,17 @@
               "status": "PASS",
               "margin": 3.0,
               "unit": "A",
-              "formula": "id_max - id_max_a = 4.2 - 1.2 = +3.00 A",
+              "formula": "id_max - id_max_a = 4.2 - 1.2 = +3.00 A (TA = 25 °C)",
               "reason": "满足额定上限",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
                   "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Maximum Ratings",
                   "page": 2,
-                  "table_or_clause": null,
-                  "quote": "Steady TA = +25°C 4.2 Continuous Drain Current (Note 5) ID A State TA = +70°C 3.4"
+                  "table_or_clause": "ID, Value (A)",
+                  "quote": "Steady TA = +25°C 4.2"
                 }
               ],
               "missing_evidence": []
@@ -220,7 +223,7 @@
               "margin": 0.6272,
               "unit": "W",
               "formula": "Pd_est = 1.2² × 120 mΩ (@ VGS=2.5 V) = 0.1728 W；PD_limit - I²·RDS(on) = 0.8 - 0.1728 = +0.6272 W",
-              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Device mounted on FR-4 PCB, with minimum recommended pad layout.），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = +25°C。",
+              "reason": "导通损耗在额定上限内。PD_max = 0.8 W @ TA = 25 °C。手册散热测试条件（Device mounted on FR-4 PCB, with minimum recommended pad layout.），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = +25°C。",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
@@ -235,16 +238,16 @@
                   "part_number": "DMG2302U",
                   "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Thermal Characteristics",
                   "page": 2,
-                  "table_or_clause": null,
+                  "table_or_clause": "PD, Value (W)",
                   "quote": "Total Power Dissipation (Note 5) PD 0.8 W"
                 },
                 {
                   "part_number": "DMG2302U",
                   "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Power dissipation / mounting conditions",
+                  "section": "Ratings / mounting conditions",
                   "page": 2,
                   "table_or_clause": null,
                   "quote": "Device mounted on FR-4 PCB, with minimum recommended pad layout."
@@ -271,6 +274,9 @@
         },
         "Q2": {
           "status": "REJECT",
+          "warnings": [
+            "按 25 °C 额定值核算，未做高温降额核验"
+          ],
           "key_margins": {
             "vds_max": -4.0,
             "pd_loss": 0.6272
@@ -395,17 +401,17 @@
               "status": "PASS",
               "margin": 3.0,
               "unit": "A",
-              "formula": "id_max - id_max_a = 4.2 - 1.2 = +3.00 A",
+              "formula": "id_max - id_max_a = 4.2 - 1.2 = +3.00 A (TA = 25 °C)",
               "reason": "满足额定上限",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
                   "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Maximum Ratings",
                   "page": 2,
-                  "table_or_clause": null,
-                  "quote": "Steady TA = +25°C 4.2 Continuous Drain Current (Note 5) ID A State TA = +70°C 3.4"
+                  "table_or_clause": "ID, Value (A)",
+                  "quote": "Steady TA = +25°C 4.2"
                 }
               ],
               "missing_evidence": []
@@ -438,7 +444,7 @@
               "margin": 0.6272,
               "unit": "W",
               "formula": "Pd_est = 1.2² × 120 mΩ (@ VGS=2.5 V) = 0.1728 W；PD_limit - I²·RDS(on) = 0.8 - 0.1728 = +0.6272 W",
-              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Device mounted on FR-4 PCB, with minimum recommended pad layout.），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = +25°C。",
+              "reason": "导通损耗在额定上限内。PD_max = 0.8 W @ TA = 25 °C。手册散热测试条件（Device mounted on FR-4 PCB, with minimum recommended pad layout.），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = +25°C。",
               "evidence": [
                 {
                   "part_number": "DMG2302U",
@@ -453,16 +459,16 @@
                   "part_number": "DMG2302U",
                   "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Thermal Characteristics",
                   "page": 2,
-                  "table_or_clause": null,
+                  "table_or_clause": "PD, Value (W)",
                   "quote": "Total Power Dissipation (Note 5) PD 0.8 W"
                 },
                 {
                   "part_number": "DMG2302U",
                   "datasheet_file": "datasheets/dmg2302u.pdf",
                   "doc_revision": "DS31838 Rev. 5 - 3",
-                  "section": "Power dissipation / mounting conditions",
+                  "section": "Ratings / mounting conditions",
                   "page": 2,
                   "table_or_clause": null,
                   "quote": "Device mounted on FR-4 PCB, with minimum recommended pad layout."
@@ -509,6 +515,9 @@
       "per_refdes": {
         "Q1": {
           "status": "MANUAL_REVIEW",
+          "warnings": [
+            "按 25 °C 额定值核算，未做高温降额核验"
+          ],
           "key_margins": {
             "vds_max": 8.0,
             "pd_loss": 0.602
@@ -639,17 +648,17 @@
               "status": "PASS",
               "margin": 1.4,
               "unit": "A",
-              "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+              "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A (TA = 25 °C)",
               "reason": "满足额定上限",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
                   "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Maximum Ratings",
                   "page": 1,
-                  "table_or_clause": null,
-                  "quote": "2.9 2.6 TA = 25 °C Continuous drain current (TJ = 150 °C) a ID"
+                  "table_or_clause": "ID, STEADY STATE (A)",
+                  "quote": "2.9 2.6 TA = 25 °C"
                 }
               ],
               "missing_evidence": []
@@ -682,7 +691,7 @@
               "margin": 0.602,
               "unit": "W",
               "formula": "Pd_est = 1.2² × 75 mΩ (@ VGS=2.5 V) = 0.108 W；PD_limit - I²·RDS(on) = 0.71 - 0.108 = +0.602 W",
-              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Surface mounted on 1\" x 1\" FR4 board），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = 25 °C。",
+              "reason": "导通损耗在额定上限内。PD_max = 0.71 W @ TA = 25 °C。手册散热测试条件（Surface mounted on 1\" x 1\" FR4 board），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = 25 °C。",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
@@ -697,16 +706,16 @@
                   "part_number": "SI2302CDS-T1-GE3",
                   "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Maximum Ratings",
                   "page": 1,
-                  "table_or_clause": null,
-                  "quote": "0.86 0.71 TA = 25 °C Power dissipation a W PD"
+                  "table_or_clause": "PD, STEADY STATE (W)",
+                  "quote": "0.86 0.71 TA = 25 °C"
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
                   "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Power dissipation / mounting conditions",
+                  "section": "Ratings / mounting conditions",
                   "page": 1,
                   "table_or_clause": null,
                   "quote": "Surface mounted on 1\" x 1\" FR4 board"
@@ -733,6 +742,9 @@
         },
         "Q2": {
           "status": "REJECT",
+          "warnings": [
+            "按 25 °C 额定值核算，未做高温降额核验"
+          ],
           "key_margins": {
             "vds_max": -4.0,
             "pd_loss": 0.602
@@ -864,17 +876,17 @@
               "status": "PASS",
               "margin": 1.4,
               "unit": "A",
-              "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A",
+              "formula": "id_max - id_max_a = 2.6 - 1.2 = +1.40 A (TA = 25 °C)",
               "reason": "满足额定上限",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
                   "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Maximum Ratings",
                   "page": 1,
-                  "table_or_clause": null,
-                  "quote": "2.9 2.6 TA = 25 °C Continuous drain current (TJ = 150 °C) a ID"
+                  "table_or_clause": "ID, STEADY STATE (A)",
+                  "quote": "2.9 2.6 TA = 25 °C"
                 }
               ],
               "missing_evidence": []
@@ -907,7 +919,7 @@
               "margin": 0.602,
               "unit": "W",
               "formula": "Pd_est = 1.2² × 75 mΩ (@ VGS=2.5 V) = 0.108 W；PD_limit - I²·RDS(on) = 0.71 - 0.108 = +0.602 W",
-              "reason": "导通损耗在额定上限内。PD_max 的手册散热测试条件（TA = 25°C · Surface mounted on 1\" x 1\" FR4 board），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = 25 °C。",
+              "reason": "导通损耗在额定上限内。PD_max = 0.71 W @ TA = 25 °C。手册散热测试条件（Surface mounted on 1\" x 1\" FR4 board），板级散热须另核。RDS(on)_max @ VGS=2.5 V 的手册测试温度为 TA = 25 °C。",
               "evidence": [
                 {
                   "part_number": "SI2302CDS-T1-GE3",
@@ -922,16 +934,16 @@
                   "part_number": "SI2302CDS-T1-GE3",
                   "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Absolute Maximum Ratings",
+                  "section": "Maximum Ratings",
                   "page": 1,
-                  "table_or_clause": null,
-                  "quote": "0.86 0.71 TA = 25 °C Power dissipation a W PD"
+                  "table_or_clause": "PD, STEADY STATE (W)",
+                  "quote": "0.86 0.71 TA = 25 °C"
                 },
                 {
                   "part_number": "SI2302CDS-T1-GE3",
                   "datasheet_file": "datasheets/si2302cds.pdf",
                   "doc_revision": "S12-2336-Rev. D",
-                  "section": "Power dissipation / mounting conditions",
+                  "section": "Ratings / mounting conditions",
                   "page": 1,
                   "table_or_clause": null,
                   "quote": "Surface mounted on 1\" x 1\" FR4 board"

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -68,6 +68,16 @@ class RdsOnTier(EvidenceRef):
     temperature_limits: list[RdsOnTemperatureLimit] = Field(default_factory=list)
 
 
+class MosfetAmbientRating(EvidenceRef):
+    """An ambient-qualified drain current (A) or dissipation (W) from a ratings table."""
+
+    param_key: Literal["id_max", "pd_max"]
+    temp_c: float = Field(allow_inf_nan=False)
+    value: float = Field(gt=0, allow_inf_nan=False)
+    mounting_note: Optional[EvidenceRef] = None
+    steady_state: bool = True
+
+
 class DeviceSpecSheet(BaseModel):
     """单个完整料号的结构化手册约束集合。"""
 
@@ -78,6 +88,7 @@ class DeviceSpecSheet(BaseModel):
     pinout: dict[str, str] = Field(default_factory=dict)
     params: dict[str, SpecParameter] = Field(default_factory=dict)
     rds_on_tiers: list[RdsOnTier] = Field(default_factory=list)
+    ambient_ratings: list[MosfetAmbientRating] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
     datasheet_file: Optional[str] = None
     doc_revision: Optional[str] = None
@@ -215,6 +226,7 @@ class BoardSnapshot(BaseModel):
     project_dir: str
     project_name: str
     board_name: str
+    board_uuid: Optional[str] = None
     pcb_uuid: Optional[str] = None
     schematic_files: list[str] = Field(default_factory=list)
     pcb_files: list[str] = Field(default_factory=list)

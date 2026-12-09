@@ -76,6 +76,56 @@ def gate_condition(drive):
                                     vgs_drive_min_v=drive, id_max_a=1.2, id_rms_a=1.2)
 
 
+@pytest.mark.parametrize("ambient", [60, 70])
+def test_mosfet_uses_printed_steady_state_column_at_covering_ambient(ambient):
+    si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
+    assert {(r.param_key, r.temp_c, r.value, r.page) for r in si.ambient_ratings if r.steady_state} == {
+        ("id_max", 25, 2.6, 1), ("id_max", 70, 2.1, 1),
+        ("pd_max", 25, 0.71, 1), ("pd_max", 70, 0.46, 1),
+    }
+    cond = gate_condition(3.3).model_copy(update=dict(ambient_temp_max_c=ambient, id_max_a=2.5, id_rms_a=2.5))
+    result = evaluate_mosfet_substitution(si, si, cond)
+    checks = {c.check_id: c for c in result.checks}
+    assert result.status == checks["id_max"].status == checks["rds_on_power"].status == SignOffStatus.REJECT
+    assert checks["id_max"].margin == -0.4 and "-0.40 A" in checks["id_max"].formula
+    assert checks["rds_on_power"].margin == -0.00875 and "0.46 - 0.46875" in checks["rds_on_power"].formula
+    assert "2.1" in checks["id_max"].evidence[0].quote and "70 °C" in checks["id_max"].evidence[0].quote
+    assert result.condition.ambient_temp_max_c == ambient and not result.warnings
+
+
+def test_missing_hot_rating_is_reported_independently_for_id_and_pd():
+    si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
+    dmg = extract_mosfet_datasheet(DS / "dmg2302u.pdf", "DMG2302U")
+    id_tiers = {(r.temp_c, r.value, r.page) for r in dmg.ambient_ratings if r.param_key == "id_max"}
+    assert id_tiers == {(25, 4.2, 2), (70, 3.4, 2)}
+    for candidate, temp, missing in [(dmg, 70, {"rds_on_power"}), (si, 71, {"id_max", "rds_on_power"})]:
+        result = evaluate_mosfet_substitution(si, candidate, gate_condition(3.3).model_copy(update={"ambient_temp_max_c": temp}))
+        checks = {c.check_id: c for c in result.checks}
+        assert result.status == SignOffStatus.MANUAL_REVIEW
+        for key in missing:
+            assert checks[key].status == SignOffStatus.MANUAL_REVIEW and checks[key].margin is None
+            assert any(f">= {temp} °C" in gap for gap in checks[key].missing_evidence)
+        if candidate is dmg:
+            assert checks["id_max"].margin == 2.2
+    room = evaluate_mosfet_substitution(si, si, gate_condition(3.3))
+    assert room.status == SignOffStatus.PASS and "按 25 °C 额定值核算，未做高温降额核验" in room.warnings
+
+
+def test_registration_cannot_relabel_ambient_or_promote_time_limited_pd():
+    pdf = DS / "ao3400a.pdf"
+    sheet = extract_mosfet_datasheet(pdf, "AO3400A")
+    for r in sheet.ambient_ratings:
+        if r.param_key == "pd_max":
+            assert not r.steady_state and "≤10s" in r.mounting_note.quote
+            r.steady_state = True
+        else:
+            r.temp_c = 100
+    checked, rejected = verify_grounded_spec_sheet(pdf, sheet)
+    assert not checked.ambient_ratings and {r["param"] for r in rejected} == {"id_max", "pd_max"}
+    checks = evaluate_mosfet_substitution(sheet, checked, gate_condition(3.3)).checks
+    assert {c.check_id for c in checks if c.status == SignOffStatus.MANUAL_REVIEW} >= {"id_max", "rds_on_power"}
+
+
 @pytest.mark.parametrize(("drive", "gate", "resistance", "power", "margin"), [
     (2.5, 2.5, 75, 0.108, 0.602), (3.3, 2.5, 75, 0.108, 0.602),
     (4.4999, 2.5, 75, 0.108, 0.602), (4.5, 4.5, 57, 0.08208, 0.62792),
@@ -153,6 +203,21 @@ def test_numbers_in_an_unrelated_diagram_do_not_ground_an_unnumbered_package(tmp
     assert candidate.pinout == {} and "pinout" in candidate.missing_fields
 
 
+@pytest.mark.parametrize("foreign", ["TO-92", "SO-8", "DFN", "SOT-223", "TO-220", "QFN", "SOT-23-6"])
+def test_same_page_numbered_pins_belong_only_to_their_package(tmp_path, foreign):
+    pdf = tmp_path / "two-packages.pdf"
+    with pymupdf.open(DS / "dmg2302u.pdf") as doc:
+        page = doc.new_page()
+        page.insert_text((50, 60), "SOT-23 Pin Configuration\nG  S  D\n" + foreign + "\n1=G, 2=S, 3=D")
+        doc.save(pdf)
+    candidate = extract_mosfet_datasheet(pdf, "DMG2302U")
+    assert not candidate.pinout and "pinout" in candidate.missing_fields
+    si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
+    result = evaluate_mosfet_substitution(si, candidate, gate_condition(3.3))
+    assert result.status == SignOffStatus.MANUAL_REVIEW
+    assert [c.check_id for c in result.checks if c.status != SignOffStatus.PASS] == ["pinout_package"]
+
+
 def test_partial_pin_map_is_missing_evidence_even_if_both_partial_maps_match():
     si = extract_mosfet_datasheet(DS / "si2302cds.pdf", "Si2302CDS")
     partial = si.model_copy(deep=True)
@@ -169,6 +234,56 @@ def test_empty_generic_constraints_cannot_authorize_a_replacement():
     assert result.checks[0].status == SignOffStatus.PASS
     assert result.status == result.checks[1].status == SignOffStatus.MANUAL_REVIEW
     assert "未提供任何电气参数约束，不能仅凭封装与引脚签发 PASS" in result.checks[1].missing_evidence
+
+
+@pytest.mark.parametrize(("spec_value", "spec_unit", "operator", "board_value", "board_unit", "unit", "margin"), [
+    (500, "mA", "max_le", 0.6, "A", "A", -0.1),
+    (1, "A", "min_ge", 900, "mA", "A", -0.1),
+    (1800, "mV", "eq", 1.8, "V", "V", 0),
+    (0.5, "W", "max_le", 550, "mW", "W", -0.05),
+    (50, "mΩ", "max_le", 0.055, "Ω", "Ω", -0.005),
+    (100, "nF", "eq", 0.1, "µF", "F", 0),
+    (1000, "pF", "min_ge", 0.001, "uF", "F", 0),
+    (16, "MHz", "max_le", 16500, "kHz", "Hz", -500000),
+    (85, "℃", "min_ge", 84.99, "°C", "°C", -0.01),
+    (500, "mA", "max_le", 0.6, "V", None, None),
+    (500, "unknown", "max_le", 0.6, "unknown", None, None),
+])
+def test_generic_constraints_compare_physical_units(spec_value, spec_unit, operator, board_value, board_unit, unit, margin):
+    sheet = DeviceSpecSheet(part_number="IC", package="DIP", pinout={"1": "OUT"})
+    sheet.params["rating"] = SpecParameter(
+        name="rating", value=spec_value, unit=spec_unit, value_type=SpecValueType.NOMINAL,
+        evidence=EvidenceRef(part_number="IC", datasheet_file="fixture", page=1, section="Operating Conditions"))
+    con = GenericConstraint(param_key="rating", title="board limit", operator=operator, board_value=board_value, unit=board_unit)
+    result = evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1", constraints=[con]))
+    check = result.checks[-1]
+    assert check.margin == margin
+    if margin is None:
+        assert result.status == check.status == SignOffStatus.MANUAL_REVIEW and check.missing_evidence
+    else:
+        assert result.status == check.status == (SignOffStatus.REJECT if margin < 0 else SignOffStatus.PASS)
+        assert check.unit == unit
+    if spec_unit == "mA" and board_unit == "A":
+        assert "0.5 - 0.6 = -0.10 A" in check.formula
+        # A separate absolute ceiling uses the same conversion when the recommended limit is missing.
+        con.param_key, con.abs_max_param_key = "missing_recommended", "rating"
+        absolute = evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1", constraints=[con]))
+        assert absolute.status == SignOffStatus.REJECT and absolute.checks[-1].margin == -0.1
+        con.unit = "V"
+        assert evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1", constraints=[con])).status == SignOffStatus.MANUAL_REVIEW
+
+
+@pytest.mark.parametrize("field", ["package_pin_count", "pin_count", "package"])
+def test_mechanical_constraint_alone_cannot_sign_off_an_ic(field):
+    sheet = DeviceSpecSheet(part_number="IC", package="SOT-23-5", pinout={str(n): f"P{n}" for n in range(1, 6)})
+    sheet.params[field] = SpecParameter(name=field, value=5, unit="pins", value_type=SpecValueType.NOMINAL,
+        evidence=EvidenceRef(part_number="IC", datasheet_file="fixture", page=1, section="Package"))
+    con = GenericConstraint(param_key=field, operator="eq", board_value=5, unit="pins", title=field)
+    result = evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1", constraints=[con]))
+    assert result.status == SignOffStatus.MANUAL_REVIEW
+    assert [(c.check_id, c.missing_evidence[0]) for c in result.checks if c.missing_evidence] == [
+        ("electrical_constraints", "condition.constraints")]
+    assert result.checks[-1].status == SignOffStatus.PASS
 
 
 def test_real_three_vendor_mosfet_pdfs_extract_cleanly_and_signoff():

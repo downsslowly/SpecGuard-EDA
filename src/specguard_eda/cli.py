@@ -186,6 +186,10 @@ def cmd_extract_pdf(args: argparse.Namespace) -> int:
         for hot in tier.temperature_limits:
             tbl.add_row("RDS(on)_max", f"{hot.rds_on_max_mohm:g} mΩ", tier.rating_basis.value,
                         f"{gate} · TJ={hot.tj_c:g} °C", source)
+    for rating in sheet.ambient_ratings:
+        unit = "A" if rating.param_key == "id_max" else "W"
+        tbl.add_row(rating.param_key, f"{rating.value:g} {unit}", "稳态" if rating.steady_state else "限时",
+                    f"TA={rating.temp_c:g} °C", f"{rating.section} P.{rating.page}")
     console.print(tbl)
     if sheet.missing_fields:
         console.print(f"[yellow]缺证字段[/yellow]: {', '.join(sheet.missing_fields)}")

@@ -257,8 +257,8 @@ def test_inline_edits_take_precedence_over_preset_file(client):
 def test_workbench_signoff_and_eco_honor_strict_thermal_scope(client):
     payload = {"preset": "case1", "require_thermal_check": True}
     result = ok(client.post("/api/signoff", json=payload))["results"][0]
-    assert result["status"] == "MANUAL_REVIEW" and result["max_safe_ambient_c"] == 25.86
-    assert result["thermal_evaluated"] is False and "25.86 °C" in result["warnings"][0]
+    assert result["status"] == "MANUAL_REVIEW" and result["max_safe_ambient_c"] == 25.85
+    assert result["thermal_evaluated"] is False and "25.85 °C" in result["warnings"][0]
     plan = ok(client.post("/api/eco", json=payload))["plan"]
     assert plan == {"replace": [], "preserve": ["U3", "U7"]}
     page = client.get("/").text

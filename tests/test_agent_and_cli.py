@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
+
+import pytest
 
 from specguard_eda.agent_runner import ProviderConfig, SpecGuardToolSession
 from specguard_eda.benchmark_models import (
@@ -44,9 +47,12 @@ def test_tool_session_blocks_eco_before_signoff_and_extracts_real_pdfs():
     assert r_orig["ok"] and r_orig["doc_revision"] == "SBVS338H"
     assert r_cand["ok"] and r_cand["doc_revision"] == "SBVS320D"
 
+    project = str(REPO_ROOT / "cases" / "Case1_Industrial_DualLDO_Board")
+    board_uuid = session.dispatch("inspect_eprj3_board", {"project_dir": project})["board_uuid"]
     r_so = session.dispatch(
         "run_ldo_signoff",
         {
+            "project_dir": project, "board_uuid": board_uuid,
             "original_part": "TPS7A2033PDBVR",
             "candidate_part": "TLV75533PDBVR",
             "conditions": [
@@ -83,7 +89,7 @@ def test_tool_session_blocks_eco_before_signoff_and_extracts_real_pdfs():
     res_need_confirm = session.dispatch(
         "execute_sandbox_eco",
         {
-            "project_dir": str(REAL_555_PROJECT),
+            "project_dir": project,
             "candidate_lcsc_or_name": "C404027",
             "sandbox_root": str(REPO_ROOT / "reports" / "tmp"),
             "dry_run": False,
@@ -93,6 +99,83 @@ def test_tool_session_blocks_eco_before_signoff_and_extracts_real_pdfs():
     assert res_need_confirm["ok"] is False
     assert res_need_confirm.get("confirmation_required") is True
     assert any(g["refdes"] == "U7" for g in res_need_confirm.get("manual_rework_guidance", []))
+
+
+def test_agent_pass_authorizes_only_its_project_pcb_refdes_and_part_pair(tmp_path):
+    cases = REPO_ROOT / "cases"
+    project = tmp_path / "two-ldo-boards"
+    shutil.copytree(cases / "Case1_Industrial_DualLDO_Board", project)
+    other = cases / "SpecGuard-DualLDO-Case"
+    index = next(project.glob("*.eprj3"))
+    combined = json.loads(index.read_text("utf-8"))
+    extra = json.loads(next(other.glob("*.eprj3")).read_text("utf-8"))["profile"]
+    next(iter(extra["boards"].values()))["title"] = "BoardB"
+    for section in ("boards", "schematics", "sheets", "pcbs"):
+        combined["profile"][section].update(extra[section])
+    index.write_text(json.dumps(combined), encoding="utf-8")
+    shutil.copytree(other / "sch/Schematic1", project / "sch/other")
+    shutil.copy2(other / "pcb/PCB1.epcb2", project / "pcb/other.epcb2")
+
+    session = SpecGuardToolSession()
+    scope = {"project_dir": str(project)}
+    a, b = [session.dispatch("inspect_eprj3_board", {**scope, "board_name": name}) for name in ("Board1", "BoardB")]
+    original, candidate = "TPS7A2033PDBVR", "TLV75533PDBVR"
+    assert a["pcb_uuid"] != b["pcb_uuid"]
+    assert all(any(c["refdes"] == "U3" and c["manufacturer_part"] == original for c in board["components"])
+               for board in (a, b))
+    for role, pdf, part in (("original", "tps7a20.pdf", original), ("candidate", "tlv755p.pdf", candidate)):
+        assert session.dispatch("extract_datasheet_specs", dict(role=role, pdf_path=str(DATASHEETS_DIR/pdf), part_number=part))["ok"]
+    conditions = json.loads((cases / "conditions/case3_dual_u3_u7.json").read_text("utf-8"))["conditions"]
+    sign = dict(**scope, board_name="Board1", original_part=original, candidate_part=candidate, conditions=conditions)
+    sandbox = tmp_path / "eco"
+    eco = dict(**scope, sandbox_root=str(sandbox), candidate_lcsc_or_name="C404027", dry_run=False, user_confirmed=True)
+
+    assert session.dispatch("run_ldo_signoff", sign)["results"][0]["status"] == "PASS"
+    unbound = session.dispatch("execute_sandbox_eco", {**eco, "board_uuid": a["pcb_uuid"]})
+    assert not unbound["ok"] and "board_uuid" in unbound["error"]
+
+    assert session.dispatch("run_ldo_signoff", {**sign, "board_uuid": a["board_uuid"]})["results"][0]["status"] == "PASS"
+    for change in ({"board_name": "BoardB"}, {"board_uuid": b["pcb_uuid"]},
+                   {"board_name": "BoardB", "board_uuid": a["pcb_uuid"]},
+                   {"project_dir": str(cases / "Case1_Industrial_DualLDO_Board")}):
+        denied = session.dispatch("execute_sandbox_eco", {**eco, **change})
+        assert not denied["ok"] and "board_uuid" in denied["error"]
+    wrong_target = session.dispatch("execute_sandbox_eco", {**eco, "board_uuid": a["pcb_uuid"], "candidate_lcsc_or_name": "C10488"})
+    assert not wrong_target["ok"] and "料号" in wrong_target["error"]
+    assert not sandbox.exists()
+    plan = session.dispatch("execute_sandbox_eco", {**eco, "board_uuid": a["pcb_uuid"], "dry_run": True})
+    assert plan["ok"] and plan["report"]["diffs"]["planned_replace_refdes"] == ["U3"]
+
+    # A same-manufacturer board part changed after sign-off also invalidates the key.
+    schematic = project / "sch/Schematic1/P1.esch2"
+    schematic.write_text(schematic.read_text("utf-8").replace(original, "OTHER_MPN"), encoding="utf-8")
+    changed = session.dispatch("execute_sandbox_eco", {**eco, "board_uuid": a["pcb_uuid"]})
+    assert not changed["ok"] and "料号" in changed["error"]
+
+
+@pytest.mark.parametrize("wrong_role", ["original", "candidate"])
+def test_mosfet_signoff_compare_and_agent_share_pdf_identity_gate(tmp_path, wrong_role):
+    pdf = str(DATASHEETS_DIR / "si2302cds.pdf")
+    original, candidate = ("AO3400A", "Si2302CDS") if wrong_role == "original" else ("Si2302CDS", "AO3400A")
+    rows = [{"refdes": "Q1", "channel": "N", "vds_max_v": 12, "vgs_drive_min_v": 3.3,
+             "vgs_drive_max_v": 5, "id_max_a": 1.2}]
+    conditions = tmp_path / "conditions.json"
+    conditions.write_text(json.dumps(rows), encoding="utf-8")
+    out = tmp_path / "signoff.json"
+    common = ["--orig-pdf", pdf, "--orig-part", original, "--conditions", str(conditions), "--out-json", str(out)]
+    assert cli_main(["mosfet-signoff", *common, "--cand-pdf", pdf, "--cand-part", candidate]) == 2
+    single, = json.loads(out.read_text("utf-8"))
+    assert cli_main(["compare", "--category", "mosfet", *common, "--candidate", f"{pdf}::{candidate}"]) == 0
+    cell = json.loads(out.read_text("utf-8"))["ranking"][0]["per_refdes"]["Q1"]
+
+    session = SpecGuardToolSession()
+    for role, part in (("original", original), ("candidate", candidate)):
+        assert session.dispatch("extract_mosfet_specs", dict(pdf_path=pdf, role=role, part_number=part))["ok"]
+    agent, = session.dispatch("run_mosfet_signoff", dict(original_part=original, candidate_part=candidate,
+                                                        conditions=rows))["results"]
+    assert agent == single and single["status"] == cell["status"] == "MANUAL_REVIEW"
+    identity = next(c for c in single["checks"] if c["check_id"] == "datasheet_evidence")
+    assert identity["missing_evidence"] == cell["checks"]["datasheet_evidence"]["missing_evidence"] == [f"{wrong_role}.part_number"]
 
 
 def test_benchmark_suite_harness_runs_all_6_standard_cases(tmp_path: Path):

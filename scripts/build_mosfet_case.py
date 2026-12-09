@@ -14,7 +14,8 @@ from pathlib import Path
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 
 
-def build_mosfet_board(project_name: str, projects_root: Path, export_to: Path | None = None) -> Path:
+def build_mosfet_board(project_name: str, projects_root: Path, export_to: Path | None = None,
+                       board_name: str | None = None) -> Path:
     bridge = LcedaCliBridge()
     doc = bridge.doctor()
     if not (doc.get("ok") and (doc.get("value") or {}).get("connected")):
@@ -45,30 +46,39 @@ def build_mosfet_board(project_name: str, projects_root: Path, export_to: Path |
     await eda.dmt_Project.openProject(projUuid);
     await new Promise(r => setTimeout(r, 1500));
 
-    let schs = await eda.dmt_Schematic.getAllSchematicsInfo();
-    let schUuid = schs && schs[0] ? schs[0].uuid : await eda.dmt_Schematic.createSchematic();
-    await new Promise(r => setTimeout(r, 800));
-    schs = await eda.dmt_Schematic.getAllSchematicsInfo();
+    const pcbs = await eda.dmt_Pcb.getAllPcbsInfo() || [];
+    const matches = pcbs.filter(p => !a.boardName ||
+      [p.parentBoardName, p.boardUuid, p.name, p.title, p.uuid].includes(a.boardName));
+    if (matches.length > 1 || (a.boardName && matches.length !== 1)) {
+      throw new Error('无法唯一选定目标 PCB，请核对 --board');
+    }
+    const [pcb] = matches;
+    const pcbUuid = pcb ? pcb.uuid : await eda.dmt_Pcb.createPcb();
+    if (!pcbUuid || (pcbs.length > 1 && !pcb.parentBoardName)) throw new Error('缺少目标 PCB 身份');
 
-    let pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
-    let pcbUuid = pcbs && pcbs[0] ? pcbs[0].uuid : await eda.dmt_Pcb.createPcb();
+    const schs = await eda.dmt_Schematic.getAllSchematicsInfo() || [];
+    const scoped = pcbs.length > 1 ? schs.filter(s => s.parentBoardName === pcb.parentBoardName) : schs;
+    if (scoped.length > 1 || (pcbs.length > 1 && scoped.length !== 1)) throw new Error('目标原理图存在歧义');
+    const schUuid = scoped.length ? scoped[0].uuid : await eda.dmt_Schematic.createSchematic();
     await new Promise(r => setTimeout(r, 800));
-    pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+    const sch = (await eda.dmt_Schematic.getAllSchematicsInfo()).find(s => s.uuid === schUuid);
+    if (!sch) throw new Error('未找到目标原理图');
 
     let boards = await eda.dmt_Board.getAllBoardsInfo();
     if (!boards || boards.length === 0) {
       await eda.dmt_Board.createBoard(schUuid, pcbUuid);
       await new Promise(r => setTimeout(r, 800));
     }
-    let pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
-    if (!pages || pages.length === 0) {
+    const targetPages = async () => (await eda.dmt_Schematic.getAllSchematicPagesInfo())
+      .filter(p => p.parentSchematicUuid === schUuid);
+    let pages = await targetPages();
+    if (!pages.length) {
       await eda.dmt_Schematic.createSchematicPage(schUuid);
       await new Promise(r => setTimeout(r, 800));
-      pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
+      pages = await targetPages();
     }
-    const sch = schs[0];
-    const page = pages[0];
-    const pcb = pcbs[0];
+    if (pages.length !== 1) throw new Error('无法唯一选定目标图页');
+    const [page] = pages;
 
     await eda.dmt_EditorControl.openDocument(page.uuid);
     await eda.dmt_EditorControl.waitForDocumentReady(page.uuid);
@@ -141,8 +151,8 @@ def build_mosfet_board(project_name: str, projects_root: Path, export_to: Path |
     await eda.sch_Document.save();
     const drc = await eda.sch_Drc.check(true, false, true);
 
-    await eda.dmt_EditorControl.openDocument(pcb.uuid);
-    await eda.dmt_EditorControl.waitForDocumentReady(pcb.uuid);
+    await eda.dmt_EditorControl.openDocument(pcbUuid);
+    await eda.dmt_EditorControl.waitForDocumentReady(pcbUuid);
     await new Promise(r => setTimeout(r, 1200));
     const pcbImportOk = await eda.pcb_Document.importChanges(sch.uuid, true);
     await new Promise(r => setTimeout(r, 1500));
@@ -153,7 +163,8 @@ def build_mosfet_board(project_name: str, projects_root: Path, export_to: Path |
 
     return { projUuid, drcCount: Array.isArray(drc) ? drc.length : -1, pcbImportOk };
     """
-    res = bridge.invoke(host_sid, js, {"projectName": project_name, "mos": mos_dev, "res": res_dev}, timeout_ms=120000)
+    res = bridge.invoke(host_sid, js, {"projectName": project_name, "boardName": board_name,
+                                       "mos": mos_dev, "res": res_dev}, timeout_ms=120000)
     print("[INFO] MOSFET 板卡建板结果:", json.dumps(res, ensure_ascii=False, indent=2))
 
     proj_dir = projects_root / project_name
@@ -168,10 +179,11 @@ def build_mosfet_board(project_name: str, projects_root: Path, export_to: Path |
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", default="SpecGuard-MosfetSwitch-Case")
+    parser.add_argument("--board", help="唯一的目标板名、PCB 名或 UUID")
     parser.add_argument("--projects-root", default=r"D:\Backup\Documents\LCEDA-Pro\projects")
     parser.add_argument("--export-to", default="cases/SpecGuard-MosfetSwitch-Case")
     args = parser.parse_args()
-    build_mosfet_board(args.name, Path(args.projects_root), export_to=Path(args.export_to))
+    build_mosfet_board(args.name, Path(args.projects_root), export_to=Path(args.export_to), board_name=args.board)
     return 0
 
 

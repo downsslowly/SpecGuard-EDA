@@ -13,22 +13,24 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 from openai import OpenAI
 
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
-from specguard_eda.compare_engine import compare_candidates
+from specguard_eda.compare_engine import DEFAULT_LDO_CANDIDATES, DEFAULT_MOSFET_CANDIDATES, compare_candidates
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import execute_transactional_eco
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
 from specguard_eda.models import (
+    BoardSnapshot,
     DeviceSpecSheet,
     GenericOperatingCondition,
     MosfetOperatingCondition,
     OperatingCondition,
     RefdesContext,
     RefdesSignOffResult,
+    SignOffStatus,
 )
 from specguard_eda.multi_category_signoff import (
     evaluate_generic_substitution,
@@ -51,10 +53,10 @@ SYSTEM_PROMPT = """你是 SpecGuard-EDA（板级替代料适配审查与事务�
 
 你必须严格遵守以下不可违背的工程护栏：
 1. **按器件品类取证与签核**：LDO 使用 `extract_datasheet_specs` 抽取原件与候选件的原厂 PDF（或指定证据 JSON），再调用 `run_ldo_signoff`。功率 MOSFET 使用 `extract_mosfet_specs` 分别抽取两份原厂 PDF，再调用 `run_mosfet_signoff`。规格均须可追溯至手册版本与页码。
-2. **绝不凭空假设板卡工况**：每个位号仅传入工程师提供的工况。LDO 的输入范围、输出电压、负载、EN 电平、有效输出电容或 MOSFET 的漏源电压、负载电流、栅极驱动如有缺失，应传 `null`，依据工具列出的缺证项向工程师追问。若给出 LDO 最高环境温度，必须传入 `ambient_temp_max_c`，并依据 `thermal_tj` 核验结温热裕量。
+2. **绝不凭空假设板卡工况**：每个位号仅传入工程师提供的工况。LDO 的输入范围、输出电压、负载、EN 电平、有效输出电容或 MOSFET 的漏源电压、负载电流、栅极驱动如有缺失，应传 `null`，依据工具列出的缺证项向工程师追问。MOSFET 最高环境温度用于核对 ID 与 PD 的稳态降额档。若给出 LDO 最高环境温度，必须传入 `ambient_temp_max_c`，并依据 `thermal_tj` 核验结温热裕量。
 3. **严格隔离额定值等级**：绝不将 `Absolute Maximum Ratings`（绝对最大值）当作 `Recommended Operating Conditions`（推荐工作条件）；绝不将 `Typical`（典型值）当作 `Guaranteed Min/Max`（保证边界）。所有定量裕量与三态结论必须以对应签核工具返回值为依据。
 4. **同料不同位号逐个审查**：板上多个同料号位号（如 `U3` 与 `U7`）可能处于不同供电轨与负载工况，必须逐位号独立传入各自工况并分别给出结论；严禁因为 `U3` 通过而把 `U7` 一并放行。
-5. **事务级安全 ECO**：只有当用户明确要求改版，且存在 `PASS` 位号时，才可调用 `execute_sandbox_eco`；对于 `REJECT` 与 `MANUAL_REVIEW` 位号，绝不得改版，必须明确告知保留原件且原工程零改动。
+5. **事务级安全 ECO**：取得目标工程的 board_uuid 并在签核工具中传入。只有当用户明确要求改版，且存在 `PASS` 位号时，才可调用 `execute_sandbox_eco`；对于 `REJECT` 与 `MANUAL_REVIEW` 位号，绝不得改版，必须明确告知保留原件且原工程零改动。
 
 回答风格要求：使用简洁、专业、结构化的中文硬件工程表述，清晰列出每个位号的结论（`PASS` / `REJECT` / `MANUAL_REVIEW`）、量化裕量公式、原厂手册章节与页码引用、缺证清单及下一步建议。"""
 
@@ -150,6 +152,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     },
                     "project_dir": {"type": "string", "description": "可选，关联 .eprj3 工程目录以绑定真实网络与周边电容上下文"},
                     "board_name": {"type": "string"},
+                    "board_uuid": {"type": "string", "description": "目标 Board 或 PCB 的真实 UUID。用于 ECO 的签核须显式传入，可由 inspect_eprj3_board 取得。"},
                 },
                 "required": ["original_part", "candidate_part", "conditions"],
             },
@@ -239,6 +242,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                                 "id_max_a": {"type": ["number", "null"]},
                                 "id_rms_a": {"type": ["number", "null"]},
                                 "pd_budget_w": {"type": ["number", "null"]},
+                                "ambient_temp_max_c": {"type": ["number", "null"], "description": "最高环境温度，用于匹配连续 ID 与稳态 PD 降额档"},
                                 "source_note": {"type": "string"},
                             },
                             "required": ["refdes"],
@@ -246,6 +250,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     },
                     "project_dir": {"type": ["string", "null"], "description": "可选，关联 .eprj3 工程以核对每个位号的网络上下文"},
                     "board_name": {"type": "string"},
+                    "board_uuid": {"type": "string", "description": "目标 Board 或 PCB 的真实 UUID。用于 ECO 的签核须显式传入，可由 inspect_eprj3_board 取得。"},
                 },
                 "required": ["original_part", "candidate_part", "conditions"],
             },
@@ -264,6 +269,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "condition": {"type": "object", "description": "符合 GenericOperatingCondition 结构的工况对象"},
                     "project_dir": {"type": "string"},
                     "board_name": {"type": "string"},
+                    "board_uuid": {"type": "string", "description": "目标 Board 或 PCB 的真实 UUID。用于 ECO 的签核须显式传入，可由 inspect_eprj3_board 取得。"},
                 },
                 "required": ["original_part", "candidate_part", "condition"],
             },
@@ -305,7 +311,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "execute_sandbox_eco",
-            "description": "基于最近一次 run_ldo_signoff 签核结果，在整目录隔离沙箱副本中仅对 PASS 位号执行选择性 ECO（默认 dry_run=true，仅显式要求真实改版时传 dry_run=false），并输出重开四项硬断言审计报告。",
+            "description": "基于同一工程与 PCB 的最近一批签核结果，在整目录隔离沙箱副本中仅对 PASS 位号执行选择性 ECO（默认 dry_run=true，仅显式要求真实改版时传 dry_run=false），并输出重开四项硬断言审计报告。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -313,6 +319,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "candidate_lcsc_or_name": {"type": "string", "description": "候选器件立创商城编号（如 C2845238）或器件名"},
                     "sandbox_root": {"type": "string", "description": "事务工作副本输出父目录"},
                     "board_name": {"type": "string"},
+                    "board_uuid": {"type": "string", "description": "目标 Board 或 PCB 的真实 UUID。用于 ECO 的签核须显式传入，可由 inspect_eprj3_board 取得。"},
                     "dry_run": {"type": "boolean", "description": "true 表示仅做预检与沙箱副本规划，false 表示调用嘉立创EDA CLI真实写入并重开复验"},
                     "user_confirmed": {"type": "boolean", "description": "仅当用户明确确认执行改版时设为 true；当 dry_run=false 且 user_confirmed=false 时将拦截写盘并返回待确认计划"},
                     "report_dir": {"type": "string", "description": "可选，输出 Markdown 和 HTML 报告的目录"},
@@ -348,13 +355,36 @@ class ProviderConfig:
         return os.environ.get("SPECGUARD_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
 
 
+class SignoffKey(NamedTuple):
+    project_path: Path | None
+    board_uuid: str | None  # Canonical PCB document UUID, also used for the editor transaction.
+    refdes: str
+    original_mpn: str
+    candidate_mpn: str
+
+
+def _agent_board(args: dict[str, Any]) -> BoardSnapshot | None:
+    uuid = args.get("board_uuid")
+    if not args.get("project_dir"):
+        if uuid is not None:
+            raise ValueError("board_uuid 需要对应的工程目录 project_dir")
+        return None
+    selector = args.get("board_name") if args.get("board_name") is not None else uuid
+    snap = load_board_snapshot(args["project_dir"], board_name=selector)
+    if uuid is not None and (not uuid or uuid not in (snap.pcb_uuid, snap.board_uuid)):
+        raise ValueError("board_uuid 与工程中选定的 PCB 不一致")
+    return snap
+
+
 class SpecGuardToolSession:
     """持有单次 Agent 对话期间的确定性工具状态（已抽取的手册、工程快照、签核结论与审计日志）。"""
 
     def __init__(self, allowed_base_dirs: Optional[list[str | Path]] = None) -> None:
         self.sheets: dict[str, DeviceSpecSheet] = {}
-        self.last_signoff_results: list[RefdesSignOffResult] = []
-        self.signoff_by_refdes: dict[str, RefdesSignOffResult] = {}
+        self.signoff_by_key: dict[SignoffKey, RefdesSignOffResult] = {}
+        self._last_signoff_keys: list[SignoffKey] = []
+        self._library_mpns = {lcsc: part.upper() for _, part, lcsc in (*DEFAULT_LDO_CANDIDATES, *DEFAULT_MOSFET_CANDIDATES)
+                              if lcsc}
         self.last_eco_report: Optional[dict[str, Any]] = None
         self.tool_trace: list[dict[str, Any]] = []
         self.allowed_base_dirs = [Path(d).resolve() for d in (allowed_base_dirs or [])]
@@ -379,6 +409,8 @@ class SpecGuardToolSession:
             if tool_name not in handler_map:
                 result: dict[str, Any] = {"ok": False, "error": f"未知工具: {tool_name}"}
             else:
+                if tool_name in {"run_ldo_signoff", "run_mosfet_signoff", "run_generic_signoff"}:
+                    self._last_signoff_keys = []
                 result = handler_map[tool_name](arguments)
         except Exception as exc:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -410,6 +442,8 @@ class SpecGuardToolSession:
             "ok": True,
             "project_name": snap.project_name,
             "board_name": snap.board_name,
+            "board_uuid": snap.board_uuid or snap.pcb_uuid,
+            "pcb_uuid": snap.pcb_uuid,
             "component_count": len(snap.components),
             "pcb_component_count": len(snap.pcb_components),
             "pcb_track_count": snap.pcb_track_count,
@@ -441,7 +475,8 @@ class SpecGuardToolSession:
                 }
             except KeyError:
                 missing.append(ref)
-        return {"ok": len(missing) == 0, "located": located, "missing_refdes": missing}
+        return {"ok": len(missing) == 0, "located": located, "missing_refdes": missing,
+                "board_uuid": snap.board_uuid or snap.pcb_uuid, "pcb_uuid": snap.pcb_uuid}
 
     def _tool_extract_datasheet(self, args: dict[str, Any]) -> dict[str, Any]:
         pdf_path = args["pdf_path"]
@@ -487,8 +522,8 @@ class SpecGuardToolSession:
             return {"ok": False, "error": f"候选器件 {args['candidate_part']} 尚未调用 extract_datasheet_specs 抽取规格"}
 
         contexts: dict[str, RefdesContext] = {}
-        if args.get("project_dir"):
-            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
+        snap = _agent_board(args)
+        if snap:
             for cond_d in args["conditions"]:
                 ref = cond_d["refdes"]
                 if ref in snap.components:
@@ -502,7 +537,7 @@ class SpecGuardToolSession:
             contexts=contexts or None,
             require_thermal_check=args.get("require_thermal_check", False),
         )
-        return self._record_signoff_results(results)
+        return self._record_signoff_results(results, snap, args.get("board_uuid"))
 
     def _tool_search_lcsc_device(self, args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -516,6 +551,9 @@ class SpecGuardToolSession:
             hit = bridge.lookup_lcsc_device(sessions[0]["sessionId"], args["query"])
             if not hit:
                 return {"ok": False, "error": f"立创系统库未检索到: {args['query']}"}
+            mpn = hit.get("manufacturerPart") or hit.get("name")
+            if hit.get("supplierId") and mpn:
+                self._library_mpns[hit["supplierId"].strip().upper()] = mpn.strip().upper()
             return {"ok": True, "device": hit}
         except LcedaCliError as exc:
             return {"ok": False, "error": str(exc)}
@@ -568,6 +606,7 @@ class SpecGuardToolSession:
             "vgs_th_max_v": compact_params.get("vgs_th_max", {}).get("value"),
             "rds_on_max_mohm": compact_params.get("rds_on_max", {}).get("value"),
             "rds_on_tiers": [t.model_dump(mode="json") for t in sheet.rds_on_tiers],
+            "ambient_ratings": [r.model_dump(mode="json") for r in sheet.ambient_ratings],
             "pd_max_w": compact_params.get("pd_max", {}).get("value"),
             "missing_fields": sheet.missing_fields,
             "params": compact_params,
@@ -579,8 +618,8 @@ class SpecGuardToolSession:
         if orig_key not in self.sheets or cand_key not in self.sheets:
             return {"ok": False, "error": "请先调用 extract_mosfet_specs 或 verify_and_register_spec_sheet 抽取原件与候选件规格"}
         contexts: dict[str, RefdesContext] = {}
-        if args.get("project_dir"):
-            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
+        snap = _agent_board(args)
+        if snap:
             for cd in args["conditions"]:
                 if cd["refdes"] in snap.components:
                     contexts[cd["refdes"]] = locate_refdes_context(snap, cd["refdes"])
@@ -591,7 +630,7 @@ class SpecGuardToolSession:
             conditions=conditions,
             contexts=contexts or None,
         )
-        return self._record_signoff_results(results)
+        return self._record_signoff_results(results, snap, args.get("board_uuid"))
 
     def _tool_run_generic_signoff(self, args: dict[str, Any]) -> dict[str, Any]:
         orig_key = args["original_part"].strip().upper()
@@ -600,12 +639,11 @@ class SpecGuardToolSession:
             return {"ok": False, "error": "请先通过 verify_and_register_spec_sheet 注册已核验的原件与候选件规格"}
         cond = GenericOperatingCondition(**args["condition"])
         ctx = None
-        if args.get("project_dir"):
-            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
-            if cond.refdes in snap.components:
-                ctx = locate_refdes_context(snap, cond.refdes)
+        snap = _agent_board(args)
+        if snap and cond.refdes in snap.components:
+            ctx = locate_refdes_context(snap, cond.refdes)
         res = evaluate_generic_substitution(self.sheets[orig_key], self.sheets[cand_key], cond, ctx)
-        return self._record_signoff_results([res])
+        return self._record_signoff_results([res], snap, args.get("board_uuid"))
 
     def _tool_compare_candidate_substitutes(self, args: dict[str, Any]) -> dict[str, Any]:
         report = compare_candidates(
@@ -625,20 +663,53 @@ class SpecGuardToolSession:
                 "board_strategy": report["board_strategy"], "bom_plan": report["bom_plan"],
                 "strategy_summary": report["strategy_summary"]}
 
-    def _record_signoff_results(self, results: list[RefdesSignOffResult]) -> dict[str, Any]:
-        # ECO 使用最近一批签核，横评保留本次对话中每个位号的最新证据与结论。
-        self.last_signoff_results = results
+    def _record_signoff_results(self, results: list[RefdesSignOffResult], snap: BoardSnapshot | None,
+                                board_uuid: str | None) -> dict[str, Any]:
+        project = Path(snap.project_dir).resolve() if snap else None
+        pcb_uuid = snap.pcb_uuid if snap and board_uuid else None
+        self._last_signoff_keys = []
+        if len({r.refdes for r in results}) != len(results):
+            raise ValueError("同一批签核包含重复位号")
         for result in results:
-            self.signoff_by_refdes[result.refdes] = result
-        return {"ok": True, "results": [r.model_dump(mode="json") for r in results]}
+            key = SignoffKey(project, pcb_uuid, result.refdes, result.original_part.strip().upper(),
+                             result.candidate_part.strip().upper())
+            self.signoff_by_key.pop(key, None)
+            self.signoff_by_key[key] = result
+            self._last_signoff_keys.append(key)
+        return {"ok": True, "board_uuid": board_uuid, "pcb_uuid": pcb_uuid,
+                "results": [r.model_dump(mode="json") for r in results]}
+
+    @property
+    def last_signoff_results(self) -> list[RefdesSignOffResult]:
+        return [self.signoff_by_key[k] for k in self._last_signoff_keys]
 
     @property
     def structured_verdicts(self) -> dict[str, str]:
-        return {ref: result.status.value for ref, result in self.signoff_by_refdes.items()}
+        return {k.refdes: result.status.value for k, result in self.signoff_by_key.items()}
 
     def _tool_execute_eco(self, args: dict[str, Any]) -> dict[str, Any]:
-        if not self.last_signoff_results:
+        if not self._last_signoff_keys:
             return {"ok": False, "error": "尚未执行签核，严禁跳过签核直接改版"}
+
+        if any(not k.board_uuid for k in self._last_signoff_keys):
+            return {"ok": False, "error": "签核缺少 board_uuid，须带目标工程与 UUID 重新签核"}
+        snap = _agent_board(args)
+        if not snap or any((k.project_path, k.board_uuid) != (Path(snap.project_dir).resolve(), snap.pcb_uuid)
+                           for k in self._last_signoff_keys):
+            return {"ok": False, "error": "ECO 目标工程或 board_uuid 与最近签核不一致"}
+        target = args["candidate_lcsc_or_name"].strip().upper()
+        if target.startswith("C") and target[1:].isdigit() and target not in self._library_mpns:
+            self._tool_search_lcsc_device({"query": target})
+            if target not in self._library_mpns:
+                return {"ok": False, "error": f"缺少立创编号 {target} 对应的候选料号证据"}
+        target_mpn = self._library_mpns.get(target, target)
+        for key in self._last_signoff_keys:
+            if self.signoff_by_key[key].status != SignOffStatus.PASS:
+                continue
+            comp = snap.components.get(key.refdes)
+            placed = (comp.manufacturer_part or comp.device_name).strip().upper() if comp else None
+            if placed != key.original_mpn or target_mpn != key.candidate_mpn:
+                return {"ok": False, "error": f"{key.refdes} 板上原件或 ECO 库目标与签核料号不一致"}
 
         dry_run = bool(args.get("dry_run", True))
         user_confirmed = bool(args.get("user_confirmed", False))
@@ -655,11 +726,11 @@ class SpecGuardToolSession:
                 "manual_rework_guidance": build_manual_rework_guidance(self.last_signoff_results),
             }
         report = execute_transactional_eco(
-            original_project_dir=args["project_dir"],
+            original_project_dir=snap.project_dir,
             signoff_results=self.last_signoff_results,
             candidate_lcsc_or_name=args["candidate_lcsc_or_name"],
             sandbox_root=args["sandbox_root"],
-            board_name=args.get("board_name"),
+            board_name=snap.pcb_uuid,
             dry_run=dry_run,
         )
         dump = report.model_dump(mode="json")
@@ -820,7 +891,7 @@ def run_agent_task(
         "completion_tokens": total_completion_tokens,
         "tool_trace": session.tool_trace,
         "structured_verdicts": session.structured_verdicts,
-        "signoff_results": [r.model_dump(mode="json") for r in session.signoff_by_refdes.values()],
+        "signoff_results": [r.model_dump(mode="json") for r in session.signoff_by_key.values()],
         "eco_report": session.last_eco_report,
         "final_answer": final_answer,
     }

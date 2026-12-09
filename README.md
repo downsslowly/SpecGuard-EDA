@@ -55,7 +55,7 @@ flowchart LR
 
 | 位号 / 场景 | 候选器件（厂商） | 核心判定依据与量化裕量 | 签核结论 | 活体 ECO 结果 |
 | :--- | :--- | :--- | :---: | :--- |
-| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐输入裕量 `+0.25 V`。220 mA 下 `Pd=0.429 W`，反推最高允许环温 `25.86 °C` | **PASS（仅 9 项电气）** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `5ecc07febdf9` 零旁改，7/7 核验项（含 4 项重开硬断言） |
+| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐输入裕量 `+0.25 V`。220 mA 下 `Pd=0.429 W`，反推最高允许环温 `25.85 °C` | **PASS（仅 9 项电气）** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `5ecc07febdf9` 零旁改，7/7 核验项（含 4 项重开硬断言） |
 | **U7 (`VIN≤5.80V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 虽 `< 6.0V` 绝对最大值，但违反推荐上限 `5.50 - 5.80 = -0.30 V` | **REJECT** | 拦截并保留 `U7` 原件 `TPS7A2033PDBVR`，原工程字节零改动 |
 | **U7 (`VIN≤5.80V`)** | `AP2112K-3.3TRG1` (Diodes, `DS39724`) | 经 PDF 原句门控核验推荐上限 `6.00 - 5.80 = +0.20 V`，SOT-23-5 脚位一致 | **MANUAL_REVIEW** | 缺少 `candidate.cout_min_uf`、`candidate.tj_min`、`candidate.tj_max`，保留 U7 原件待补证复核 |
 | **U7 (`VIN≤5.80V`)** | `RT9193-33GB` (Richtek, `DS9193-18`) | Pin 4 为 `BP`（噪声旁路）非 `NC` + 推荐上限 `5.50V` 越限 | **REJECT** | 双重拦截，自动输出 Pin 4 外围改版人工指引 |
@@ -227,7 +227,7 @@ SpecGuard-EDA/
 │   ├── agent_runner.py            # OpenAI 兼容多模型工具调用 Agent 执行器（LDO + MOSFET + 比选）
 │   ├── benchmark_models.py        # 跨厂商多模型 6 用例同版本横评套件（含 85°C 热失控与 MOSFET）
 │   └── cli.py                     # specguard 命令行统一入口（12 个子命令）
-├── tests/                         # 200 项全链路自动化测试（解析、工况草案、PDF、签核、比选、ECO、Web UI、验收）
+├── tests/                         # 229 项全链路自动化测试（解析、工况草案、PDF、签核、比选、ECO、Web UI、验收）
 ├── providers.example.json         # 全球主流模型厂商 OpenAI-Compat 配置模板
 ├── ACCEPTANCE.md                  # G1~G5 立项目标逐项验收核对表
 └── pyproject.toml

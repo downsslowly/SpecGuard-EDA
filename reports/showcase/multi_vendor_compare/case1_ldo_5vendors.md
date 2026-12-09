@@ -27,9 +27,9 @@
 
 | 候选料号 | 位号 | 核验项 | 状态 | 原因、公式与缺证项 | 手册依据 |
 | --- | --- | --- | --- | --- | --- |
-| TLV75533PDBVR | U3 | thermal_tj | 待核验 | 未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 25.86 °C，量产前必须补齐板级最高环温。 | — |
+| TLV75533PDBVR | U3 | thermal_tj | 待核验 | 未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 25.85 °C，量产前必须补齐板级最高环温。 | — |
 | TLV75533PDBVR | U3 | vin_rec_max | PASS | 位号工况满足推荐工作边界 · vin_rec_max - vin_max_v = 5.5 - 5.25 = +0.25 V | tlv755p.pdf · SBVS320D · 5.3 Recommended Operating Conditions P.4 |
-| TLV75533PDBVR | U7 | thermal_tj | 待核验 | 未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 -2.10 °C，量产前必须补齐板级最高环温。 | — |
+| TLV75533PDBVR | U7 | thermal_tj | 待核验 | 未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 -2.11 °C，量产前必须补齐板级最高环温。 | — |
 | TLV75533PDBVR | U7 | vin_rec_max | REJECT | vin_max_v 超出推荐工作上限。虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 6.0 V，推荐上限 5.5 V） · vin_rec_max - vin_max_v = 5.5 - 5.8 = -0.30 V | tlv755p.pdf · SBVS320D · 5.3 Recommended Operating Conditions P.4 / tlv755p.pdf · SBVS320D · 5.1 Absolute Maximum Ratings P.4 |
 | AP2112K-3.3TRG1 | U3 | thermal_tj | 待核验 | 未填环境温度上限，仅完成 9 项电气初筛。缺少反推允许环温所需的工况或手册参数，量产前必须补齐板级最高环温。 | — |
 | AP2112K-3.3TRG1 | U3 | vin_rec_max | PASS | 位号工况满足推荐工作边界 · vin_rec_max - vin_max_v = 6 - 5.25 = +0.75 V | ap2112.pdf · DS39724 Rev. 2 - 2 · Recommended Operating Conditions P.3 |
@@ -65,7 +65,7 @@
 | TPS7A0233PDBVR | U3 | vin_rec_max | PASS | 位号工况满足推荐工作边界 · vin_rec_max - vin_max_v = 6 - 5.25 = +0.75 V | tps7a02.pdf · SBVS277C · 6.3 Recommended Operating Conditions P.5 |
 | TPS7A0233PDBVR | U3 | iout_max | REJECT | iout_max_ma 超出推荐工作上限 · iout_max - iout_max_ma = 200 - 220 = -20.00 mA | tps7a02.pdf · SBVS277C · 6.3 Recommended Operating Conditions P.5 |
 | TPS7A0233PDBVR | U3 | dropout | MANUAL_REVIEW | 手册测试电流 200 mA 低于板上 220 mA · TJ = –40°C to +125°C 3.3 V ≤ VOUT ≤ 5.0 V, Dropout is measured by ramping VIN down until VOUT = VOUT (nom) x 95%, with IOUT = 200 mA.；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V · candidate.dropout_v.test_current | tps7a02.pdf · SBVS277C · 6.5 Electrical Characteristics P.6 / tps7a02.pdf · SBVS277C · 6.3 Recommended Operating Conditions P.5 |
-| TPS7A0233PDBVR | U7 | thermal_tj | 待核验 | 未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 24.96 °C，量产前必须补齐板级最高环温。 | — |
+| TPS7A0233PDBVR | U7 | thermal_tj | 待核验 | 未填环境温度上限，仅完成 9 项电气初筛。按手册热阻反推最高允许环温仅 24.95 °C，量产前必须补齐板级最高环温。 | — |
 | TPS7A0233PDBVR | U7 | vin_rec_max | PASS | 位号工况满足推荐工作边界 · vin_rec_max - vin_max_v = 6 - 5.8 = +0.20 V | tps7a02.pdf · SBVS277C · 6.3 Recommended Operating Conditions P.5 |
 | TPS7A0233PDBVR | U7 | iout_max | REJECT | iout_max_ma 超出推荐工作上限 · iout_max - iout_max_ma = 200 - 220 = -20.00 mA | tps7a02.pdf · SBVS277C · 6.3 Recommended Operating Conditions P.5 |
 | TPS7A0233PDBVR | U7 | dropout | MANUAL_REVIEW | 手册测试电流 200 mA 低于板上 220 mA · TJ = –40°C to +125°C 3.3 V ≤ VOUT ≤ 5.0 V, Dropout is measured by ramping VIN down until VOUT = VOUT (nom) x 95%, with IOUT = 200 mA.；VIN_min - VOUT_expected = 4.5 - 3.3 = 1.2 V · candidate.dropout_v.test_current | tps7a02.pdf · SBVS277C · 6.5 Electrical Characteristics P.6 / tps7a02.pdf · SBVS277C · 6.3 Recommended Operating Conditions P.5 |

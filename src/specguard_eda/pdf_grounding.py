@@ -20,6 +20,7 @@ import pymupdf as fitz
 from specguard_eda.models import (
     DeviceSpecSheet,
     EvidenceRef,
+    MosfetAmbientRating,
     RdsOnTemperatureLimit,
     RdsOnTier,
     SpecParameter,
@@ -142,14 +143,29 @@ def verify_grounded_spec_sheet(
             sheet.missing_fields.append("datasheet_file")
         if sheet.category.upper() == "MOSFET":
             sheet.rds_on_tiers.clear()
+            sheet.ambient_ratings.clear()
             sheet.pinout.clear()
+            if "part_number" not in sheet.missing_fields:
+                sheet.missing_fields.append("part_number")
         return sheet, rejected_claims
 
     pin_proof = None
     with fitz.open(p) as doc:
         page_texts = [doc[i].get_text("text", sort=True) for i in range(len(doc))]
         if sheet.category.upper() == "MOSFET":
-            pin_proof, printed_tiers = _mosfet_table_evidence(doc, page_texts, sheet)
+            part = _norm_text(sheet.part_number)
+            if not part or not any(re.search(rf"(?<![\w/-]){re.escape(part)}(?![\w/-])", _norm_text(t)) for t in page_texts):
+                if "part_number" not in sheet.missing_fields:
+                    sheet.missing_fields.append("part_number")
+            pin_proof, printed_tiers, printed_ratings = _mosfet_table_evidence(doc, page_texts, sheet)
+            if "ambient_ratings" not in sheet.model_fields_set:
+                # Older registered sheets can recover missing temperature rows from the supplied PDF.
+                sheet.ambient_ratings = printed_ratings
+            for rating in sheet.ambient_ratings[:]:
+                if rating not in printed_ratings:
+                    rejected_claims.append({"param": rating.param_key, "page": rating.page,
+                                            "reason": "环境温度、稳态列或额定值与手册不符"})
+                    sheet.ambient_ratings.remove(rating)
             for tier in sheet.rds_on_tiers[:]:
                 if tier not in printed_tiers:
                     rejected_claims.append({"param": "rds_on_tiers", "page": tier.page,
@@ -227,13 +243,31 @@ _PIN_FUNCTION = r"(?:Gate|Source|Drain|G|S|D)"
 _PIN_PAIR = re.compile(rf"\b(?:Pin\s*)?([123])\s*(?:[=:–-]\s*|\s+)({_PIN_FUNCTION})\b", re.I)
 _PIN_PAIR_REVERSED = re.compile(rf"\b({_PIN_FUNCTION})\s*(?:[=:–-]\s*|\s+)(?:Pin\s*)?([123])\b", re.I)
 _VGS = re.compile(r"\bVGS\s*=\s*(\d+(?:\.\d+)?)\s*V\b", re.I)
+_PACKAGE_MARKER = re.compile(
+    r"\b(?:(?:SOT|TO)[- ]?\d+(?:[-/]\d+)?[A-Z]*|"
+    r"(?:S[SO]OP|TSSOP|MSOP|SOIC|SO|[UTW]?DFN|[TVW]?QFN|QFP|DIP|BGA|DPAK|D2PAK)"
+    r"(?:[- ]?\d+(?:-\d+)?)?)\b", re.I)
+_SOT23 = re.compile(r"SOT[- ]?23(?:-3)?", re.I)
 
 
 def _numbered_mosfet_pins(page, text):
     """Read numbered rows or adjacent stacked labels in a package drawing. Reject conflicts."""
-    pairs = []
+    groups = []
+    pairs = None
     for raw in text.splitlines():
         line = raw.strip()
+        packages = list(_PACKAGE_MARKER.finditer(line))
+        if packages:
+            pairs = None
+            if len(packages) == 1 and _SOT23.fullmatch(packages[0][0]):
+                pairs = []
+                groups.append(pairs)
+                line = line[packages[0].end():].lstrip(" :;,")
+        if pairs is None:
+            continue
+        if _ABS_MARKER_RE.search(line) or re.search(r"electrical characteristics|ordering information", line, re.I):
+            pairs = None
+            continue
         for pattern in (_PIN_PAIR, _PIN_PAIR_REVERSED):
             matches = list(pattern.finditer(line))
             if matches and not pattern.sub("", line).strip(" \t,;/|"):
@@ -241,9 +275,15 @@ def _numbered_mosfet_pins(page, text):
                     number, name = m.groups() if pattern is _PIN_PAIR else m.groups()[::-1]
                     pairs.append((number, name[0].upper(), m.group()))
                 break
+        else:
+            # Wrap only within a pin legend, not through unrelated paragraphs or figures.
+            if line and not packages and not re.fullmatch(
+                    r"(?:top|bottom) view|pin (?:configuration|assignment|description|functions?)|"
+                    r"(?:[GSD]\s*)+|pin\s+(?:name|function)", line, re.I):
+                pairs = None
 
     # Vishay prints a number and a function directly above/below each other on the top view.
-    packages = page.search_for("SOT-23")
+    packages = [fitz.Rect(w[:4]) for w in page.get_text("words") if _SOT23.fullmatch(w[4])]
     views = page.search_for("Top View") + page.search_for("Bottom View")
     for view in views:
         aligned = [p for p in packages if p.y1 < view.y0
@@ -255,6 +295,10 @@ def _numbered_mosfet_pins(page, text):
         half_width = (view.y0 - package.y1) * 0.75
         center = (view.x0 + view.x1) / 2
         region = fitz.Rect(center - half_width, package.y1, center + half_width, view.y0)
+        if _PACKAGE_MARKER.search(page.get_text("text", clip=region)):
+            continue
+        pairs = []
+        groups.append(pairs)
         labels = page.get_text("words", clip=region)
         for x0, y0, x1, y1, number, *_ in labels:
             if number not in {"1", "2", "3"}:
@@ -267,10 +311,12 @@ def _numbered_mosfet_pins(page, text):
                 if abs((sx0 + sx1 - x0 - x1) / 2) < height / 3 and 0 <= gap < height / 2:
                     quote = number + "\n" + name if y0 < sy0 else name + "\n" + number
                     pairs.append((number, name, quote))
-    mapping = {num: fn for num, fn, _ in pairs}
-    if (set(mapping) == {"1", "2", "3"} and set(mapping.values()) == {"G", "S", "D"}
-            and all(mapping[num] == fn for num, fn, _ in pairs)):
-        return mapping, " / ".join(dict.fromkeys(q for _, _, q in pairs))
+    # Require a complete legend or drawing locally. Partial maps cannot be spliced together.
+    for group in groups:
+        mapping = {num: fn for num, fn, _ in group}
+        if (set(mapping) == {"1", "2", "3"} and set(mapping.values()) == {"G", "S", "D"}
+                and all(mapping[num] == fn for entries in groups for num, fn, _ in entries)):
+            return mapping, " / ".join(dict.fromkeys(q for _, _, q in group))
     return None
 
 
@@ -341,8 +387,94 @@ def _rds_table_rows(page, text, source):
         yield from tiers
 
 
+_AMBIENT_TEMP = re.compile(r"\bTA\s*=\s*([+-]?\d+(?:\.\d+)?)\s*°C\b", re.I)
+_SHORT_DURATION = re.compile(r"(?:≤|<=|t\s*=)\s*\d+(?:\.\d+)?\s*(?:ms|s)\b", re.I)
+
+
+def _mounting_note(caption, texts, source):
+    label = re.search(r"\bNote\s+(\d+)\)|\s([a-z])$", caption, re.I)
+    if not label:
+        return None
+    marker = label[1] or label[2]
+    pattern = rf"(?im)^\s*(?:Notes:\s*)?{marker}\.\s+([^\n]*(?:mounted|thermal resistance)[^\n]*)"
+    for idx, text in enumerate(texts, 1):
+        match = re.search(pattern, text)
+        if match:
+            return EvidenceRef(**{**source, "page": idx}, section="Ratings / mounting conditions",
+                               quote=" ".join(match[1].split()))
+    return None
+
+
+def _ambient_rating_rows(page, text, texts, source):
+    """Match TA and magnitude on the same subrow of the ID or PD symbol cell."""
+    if not _ABS_MARKER_RE.search(text):
+        return
+    words = page.get_text("words")
+    lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    default = next((_AMBIENT_TEMP.search(line) for line in lines
+                    if _ABS_MARKER_RE.search(line) and _AMBIENT_TEMP.search(line)), None)
+    sections = [(r.y0, title) for title in ("Maximum Ratings", "Thermal Characteristics",
+                                             "Thermal Resistance Ratings", "Electrical Characteristics")
+                for r in page.search_for(title)]
+
+    def y(w):
+        return (w[1] + w[3]) / 2
+
+    def in_column(w, header):
+        return header[0] - 1 <= (w[0] + w[2]) / 2 <= header[2] + 1
+
+    for header in (w for w in words if w[4].lower() == "symbol"):
+        section = max((entry for entry in sections if entry[0] < header[1]), default=(0, ""))[1]
+        if section not in {"Maximum Ratings", "Thermal Characteristics"}:
+            continue
+        headings = [w for w in words if abs(y(w) - y(header)) < header[3] - header[1] and w[0] > header[2]]
+        steady = [w for w in headings if w[4].lower() == "steady"
+                  and any(s[4].lower() == "state" and in_column(s, w) for s in headings)]
+        columns = steady or [w for w in headings if w[4].lower() in {"maximum", "value"}]
+        units = [w for w in headings if w[4].lower() in {"unit", "units"}]
+        if len(columns) != 1 or len(units) != 1:
+            continue
+        end = min((top for top, _ in sections if top > header[3]), default=page.rect.y1)
+        symbols = sorted((w for w in words if header[3] < y(w) < end and in_column(w, header)), key=y)
+        for i, symbol in enumerate(symbols):
+            if symbol[4] not in {"ID", "PD"}:
+                continue
+            key, unit = ("id_max", "A") if symbol[4] == "ID" else ("pd_max", "W")
+            if not any(w[4] == unit and in_column(w, units[0]) and abs(y(w) - y(symbol)) < 2 * (symbol[3] - symbol[1])
+                       for w in words):
+                continue
+            top = (y(symbols[i-1]) + y(symbol)) / 2 if i else header[3]
+            bottom = (y(symbol) + y(symbols[i+1])) / 2 if i+1 < len(symbols) else min(end, symbol[3]+12)
+            group = [w for w in words if top < y(w) < bottom]
+            left = sorted((w for w in group if w[2] < header[0]), key=lambda w: w[0])
+            # Footnotes qualify the parameter caption, before its TA / Steady State column.
+            stop = min((w[0] for w in left if w[4].startswith("TA") or w[4].lower() == "steady"), default=header[0])
+            caption = " ".join(w[4] for w in left if w[0] < stop)
+            name = "continuous drain current" if key == "id_max" else "power dissipation"
+            if not all(word in caption.lower().split() for word in name.split()):
+                continue
+            mounting = _mounting_note(caption, texts, source)
+            values = [w for w in group if in_column(w, columns[0]) and re.fullmatch(r"\d+(?:\.\d+)?", w[4])]
+            for value in values:
+                row = " ".join(w[4] for w in left if abs(y(w) - y(value)) < (value[3] - value[1]) / 2)
+                temp = _AMBIENT_TEMP.search(row)
+                if not temp and section == "Thermal Characteristics" and len(values) == 1 and key == "pd_max":
+                    temp = default
+                if not temp or float(value[4]) <= 0:
+                    continue
+                token = re.compile(rf"(?<![\w.]){re.escape(value[4])}(?![\w.])")
+                quote = next((line for line in lines if token.search(line) and
+                              (temp[0] in line if temp is not default else caption.lower() in line.lower())), None)
+                if quote:
+                    yield MosfetAmbientRating(
+                        **source, section=section, table_or_clause=f"{symbol[4]}, {'STEADY STATE' if steady else columns[0][4]} ({unit})",
+                        quote=quote, param_key=key, temp_c=float(temp[1]), value=float(value[4]), mounting_note=mounting,
+                        steady_state=not (mounting and _SHORT_DURATION.search(mounting.quote)),
+                    )
+
+
 def _mosfet_table_evidence(doc, texts, sheet):
-    pins, tiers = [], []
+    pins, tiers, ratings = [], [], []
     for idx, text in enumerate(texts):
         page = doc[idx]
         source = dict(part_number=sheet.part_number, datasheet_file=sheet.datasheet_file,
@@ -353,8 +485,9 @@ def _mosfet_table_evidence(doc, texts, sheet):
                 mapping, quote = parsed
                 pins.append((mapping, EvidenceRef(**source, section="Package / numbered pin configuration", quote=quote)))
         tiers.extend(_rds_table_rows(page, text, source))
+        ratings.extend(_ambient_rating_rows(page, text, texts, source))
     proof = pins[0] if pins and all(mapping == pins[0][0] for mapping, _ in pins) else None
-    return proof, sorted(tiers, key=lambda t: t.vgs_test_v)
+    return proof, sorted(tiers, key=lambda t: t.vgs_test_v), ratings
 
 
 def _detect_mosfet_revision_and_maker(front_text: str, meta: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
@@ -415,7 +548,7 @@ def extract_mosfet_datasheet(
         pages = [doc[i].get_text("text", sort=True) for i in range(len(doc))]
         front = "\n".join(pages[:2])
         sheet.doc_revision, sheet.manufacturer = _detect_mosfet_revision_and_maker(front, doc.metadata or {})
-        pins, sheet.rds_on_tiers = _mosfet_table_evidence(doc, pages, sheet)
+        pins, sheet.rds_on_tiers, sheet.ambient_ratings = _mosfet_table_evidence(doc, pages, sheet)
         threshold_conditions = {}
         for idx, txt in enumerate(pages):
             if "threshold voltage" not in txt.lower():
@@ -441,11 +574,6 @@ def extract_mosfet_datasheet(
             unit="mOhm", value_type=legacy.rating_basis, condition=f"VGS = {legacy.vgs_test_v:g}V",
             evidence=EvidenceRef.model_validate(legacy.model_dump()),
         )
-
-    # 检测基础型号是否在手册内出现（例如 AO3400A / Si2302CDS / DMG2302U）
-    base_part = re.split(r"[-/]", part)[0]
-    if base_part.lower() not in _norm_text("\n".join(pages)):
-        sheet.missing_fields.append("part_number")
 
     # 沟道极性（N-Channel / P-Channel）
     channel_val: Optional[str] = None
@@ -548,73 +676,6 @@ def extract_mosfet_datasheet(
                             ),
                         )
 
-            # 3) ID（连续漏极电流，优先取 TA=25°C 稳态值，支持两行跨行表项如 Vishay / Diodes，不取脉冲电流 IDM）
-            prev_ln = lines[i - 1] if i > 0 else ""
-            next_ln = lines[i + 1] if i + 1 < len(lines) else ""
-            win_prev_low = _norm_text(prev_ln + " " + ln)
-            win_next_low = _norm_text(ln + " " + next_ln)
-
-            if "id_max" not in sheet.params and "pulsed" not in low and "idm" not in low:
-                cand_quote = None
-                cand_low = None
-                if ("continuous drain" in low and "25" in low) or ("ta=25" in low.replace(" ", "") and "id" in low and "pd" not in low):
-                    cand_quote, cand_low = ln, low
-                elif "continuous drain" in low and "25" in _norm_text(prev_ln) and "pulsed" not in _norm_text(prev_ln):
-                    cand_quote, cand_low = f"{prev_ln} {ln}", win_prev_low
-                elif "continuous drain" in low and "25" in _norm_text(next_ln) and "pulsed" not in _norm_text(next_ln):
-                    cand_quote, cand_low = f"{ln} {next_ln}", win_next_low
-
-                if cand_low is not None:
-                    # A second temperature in the wrapped Diodes row belongs to a different rating.
-                    cand_low = re.split(r"ta\s*=\s*\+?70\s*°c", cand_low)[0]
-                    cleaned_for_id = re.sub(r"(?:ta|tj)\s*=\s*\+?\d+\s*°?c", "", cand_low)
-                    cleaned_for_id = re.sub(r"note\s*\d+", "", cleaned_for_id)
-                    nums = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)(?![a-z0-9.])", cleaned_for_id)]
-                    amps = [x for x in nums if 0.2 <= x <= 100.0 and x not in (25.0, 70.0, 150.0)]
-                    if amps:
-                        val = min(amps)
-                        sheet.params["id_max"] = SpecParameter(
-                            name="id_max",
-                            value=val,
-                            max_value=val,
-                            unit="A",
-                            value_type=SpecValueType.GUARANTEED_MAX,
-                            condition="TA = 25°C continuous steady state",
-                            evidence=EvidenceRef(
-                                part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
-                                section="Absolute Maximum Ratings", page=idx, quote=cand_quote,
-                            ),
-                        )
-
-            # 4) PD（稳态耗散功率，优先 TA=25°C，支持两行跨行表项）
-            if "pd_max" not in sheet.params and ("power dissipation" in low or ("pd" in low and "25" in low and "w" in low)):
-                cand_quote, cand_low = ln, low
-                if "power dissipation" in low and not re.search(r"\d+\.\d+", low) and re.search(r"\d+\.\d+", prev_ln):
-                    cand_quote, cand_low = f"{prev_ln} {ln}", win_prev_low
-                elif "power dissipation" in low and i >= 2 and "pd" in _norm_text(prev_ln):
-                    upper_row = lines[i-2]
-                    if re.search(r"ta\s*=\s*\+?25\s*°c", upper_row, re.I):
-                        cand_quote = f"{upper_row} {prev_ln}"
-                        cand_low = _norm_text(cand_quote)
-                cleaned_for_pd = re.sub(r"(?:ta|tj)\s*=\s*\+?\d+\s*°?c", "", cand_low)
-                cleaned_for_pd = re.sub(r"note\s*\d+", "", cleaned_for_pd)
-                nums = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)(?![a-z0-9.])", cleaned_for_pd)]
-                watts = [x for x in nums if 0.1 <= x <= 20.0]
-                if watts:
-                    val = min(watts)
-                    sheet.params["pd_max"] = SpecParameter(
-                        name="pd_max",
-                        value=val,
-                        max_value=val,
-                        unit="W",
-                        value_type=SpecValueType.GUARANTEED_MAX,
-                        condition="按手册额定值表及其散热测试条件核对板级降额",
-                        evidence=EvidenceRef(
-                            part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
-                            section="Absolute Maximum Ratings", page=idx, quote=cand_quote,
-                        ),
-                    )
-
             # 5) VGS(th) 小电流阈值；满载导通须另查 RDS(on) 保证档。
             if "vgs_th_max" not in sheet.params and ("threshold voltage" in low or "vgs(th)" in low):
                 cleaned_vth = re.sub(r"id\s*=\s*\d+\s*[um]?a", "", low)
@@ -635,23 +696,20 @@ def extract_mosfet_datasheet(
                         ),
                     )
 
-    pd = sheet.params.get("pd_max")
-    if pd:
-        note_id = re.search(r"\bNote\s+(\d+)|dissipation\s+([a-z])\b|\b([A-Z])\s+PD\b",
-                            pd.evidence.quote, re.I)
-        if note_id:
-            label = next(v for v in note_id.groups() if v)
-            for idx, txt in enumerate(pages, 1):
-                note = re.search(rf"(?im)^\s*(?:Notes:\s*)?{label}\.\s+([^\n]*(?:mounted|thermal resistance)[^\n]*)", txt)
-                if note:
-                    quote = " ".join(note[1].split())
-                    pd.condition = f"TA = 25°C · {quote}"
-                    sheet.params["pd_test_conditions"] = SpecParameter(
-                        name="pd_test_conditions", unit="text", value_type=SpecValueType.NOMINAL,
-                        evidence=EvidenceRef(part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
-                                             section="Power dissipation / mounting conditions", page=idx, quote=quote),
-                    )
-                    break
+    # Preserve the 25 °C scalar API. Retain the mounting note of the selected row.
+    for key, unit in (("id_max", "A"), ("pd_max", "W")):
+        rated = min((r for r in sheet.ambient_ratings if r.param_key == key and r.temp_c == 25),
+                    key=lambda r: (not r.steady_state, r.value), default=None)
+        if rated:
+            note = rated.mounting_note
+            sheet.params[key] = SpecParameter(
+                name=key, value=rated.value, max_value=rated.value, unit=unit, value_type=SpecValueType.GUARANTEED_MAX,
+                condition="TA = 25°C" + (f" · {note.quote}" if note else ""),
+                evidence=EvidenceRef.model_validate(rated.model_dump()),
+            )
+            if key == "pd_max" and note:
+                sheet.params["pd_test_conditions"] = SpecParameter(
+                    name="pd_test_conditions", unit="text", value_type=SpecValueType.NOMINAL, evidence=note)
     required = ("channel", "vds_max", "vgs_max", "id_max", "vgs_th_max", "rds_on_max", "pd_max")
     verified_sheet, _ = verify_grounded_spec_sheet(p, sheet)
     for req in required:

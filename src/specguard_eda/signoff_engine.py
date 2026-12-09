@@ -317,7 +317,7 @@ def _thermal_tj(candidate, condition):
         ctx.prec = 64  # retain products of three decimal-valued measurements before comparison
         vin, vout, load, theta, ceiling = (Decimal(str(v)) for v in (vin, vout, load, theta, ceiling))
         power = max(Decimal(0), vin - vout) * (load / 1000)
-        safe_ambient = float(round(ceiling - power * theta, 2))
+        safe_ambient = math.floor((ceiling - power * theta) * 100) / 100
         c.formulas.append(f"Pd = max(0, {vin:g} - {vout:g}) × ({load:g} / 1000) = {power.normalize():f} W")
         c.formulas.append(f"Ta_max = Tj_max - Pd × RθJA = {ceiling:g} - {power.normalize():f} × {theta:g} ≈ {safe_ambient:.2f} °C")
         if ambient is None:

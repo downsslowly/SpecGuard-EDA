@@ -48,18 +48,31 @@ _COL_NAMES = {
 }
 _UNIT_FACTORS = {
     "V": ("V", 1), "mV": ("V", 1e-3),
-    "A": ("mA", 1000), "mA": ("mA", 1), "uA": ("mA", 1e-3),
-    "F": ("uF", 1e6), "mF": ("uF", 1000), "uF": ("uF", 1), "nF": ("uF", 1e-3),
+    "A": ("A", 1), "mA": ("A", 1e-3), "uA": ("A", 1e-6),
+    "W": ("W", 1), "mW": ("W", 1e-3),
+    "Ω": ("Ω", 1), "mΩ": ("Ω", 1e-3), "kΩ": ("Ω", 1e3), "MΩ": ("Ω", 1e6),
+    "F": ("F", 1), "mF": ("F", 1e-3), "uF": ("F", 1e-6), "nF": ("F", 1e-9), "pF": ("F", 1e-12),
+    "Hz": ("Hz", 1), "kHz": ("Hz", 1e3), "MHz": ("Hz", 1e6), "GHz": ("Hz", 1e9),
     "°C": ("°C", 1), "°C/W": ("°C/W", 1),
 }
 
 
+def _unit_definition(unit: str):
+    symbol = unit.strip().translate(_DASH).replace("Ω", "Ω").replace("Ohm", "Ω").replace("ohm", "Ω")
+    return _UNIT_FACTORS.get(symbol)
+
+
+def base_unit(unit: str) -> str | None:
+    definition = _unit_definition(unit)
+    return definition[0] if definition else None
+
+
 def quantity_in(value: float | None, unit: str, target: str) -> float | None:
-    """Convert a finite scalar to the canonical unit used by the signoff rules."""
-    source = _UNIT_FACTORS.get(unit.strip().translate(_DASH))
-    if value is None or not math.isfinite(value) or not source or source[0] != target:
+    """Convert a finite scalar between recognized units of the same dimension."""
+    source, dest = _unit_definition(unit), _unit_definition(target)
+    if value is None or not math.isfinite(value) or not source or not dest or source[0] != dest[0]:
         return None
-    result = float(Decimal(str(value)) * Decimal(str(source[1])))
+    result = float(Decimal(str(value)) * Decimal(str(source[1])) / Decimal(str(dest[1])))
     return result if math.isfinite(result) else None
 
 

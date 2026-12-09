@@ -195,7 +195,7 @@ def _check_g2(repo: Path) -> dict[str, Any]:
                                  "case5_dual_mosfet_q1_q2.json", EXPECTED_BOARDS[1][0])
     u3 = ldo["ranking"][0]["per_refdes"]["U3"]
     if not (u3["thermal_evaluated"] is False and u3["signoff_scope"] == "electrical_only_thermal_unverified"
-            and u3["max_safe_ambient_c"] == 25.86 and len(u3["checks"]) == 9 and u3["warnings"]):
+            and u3["max_safe_ambient_c"] == 25.85 and len(u3["checks"]) == 9 and u3["warnings"]):
         errors.append("U3 缺 Ta 电气初筛或允许环温异常")
     strict = evaluate_ldo_substitution(
         extract_datasheet(repo / "datasheets/tps7a20.pdf", "TPS7A2033PDBVR"),

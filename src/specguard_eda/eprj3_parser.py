@@ -617,6 +617,7 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
         project_dir=str(pdir),
         project_name=project_name,
         board_name=selected_board_title,
+        board_uuid=selected_board_uuid,
         pcb_uuid=pcb_uuid,
         schematic_files=sch_files_rel,
         pcb_files=pcb_files_rel,

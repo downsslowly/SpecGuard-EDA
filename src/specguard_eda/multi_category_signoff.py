@@ -12,11 +12,13 @@ import re
 from decimal import Decimal
 from typing import Optional
 
+from specguard_eda.datasheet_evidence import base_unit, quantity_in
 from specguard_eda.models import (
     CheckItemResult,
     DeviceSpecSheet,
     EvidenceRef,
     GenericOperatingCondition,
+    MosfetAmbientRating,
     MosfetOperatingCondition,
     OperatingCondition,
     RefdesContext,
@@ -99,7 +101,8 @@ def _check_package_and_pinout(original: DeviceSpecSheet, candidate: DeviceSpecSh
     )
 
 
-def _get_spec_val(sheet: DeviceSpecSheet, key: str, *, forbid_abs: bool = False) -> tuple[Optional[float], Optional[EvidenceRef], Optional[str]]:
+def _get_spec_val(sheet: DeviceSpecSheet, key: str, *, forbid_abs: bool = False,
+                  lower_bound: bool = False) -> tuple[Optional[float], Optional[EvidenceRef], Optional[str]]:
     p = sheet.params.get(key)
     if not p or key in sheet.missing_fields:
         return None, None, f"candidate.{key}"
@@ -108,10 +111,25 @@ def _get_spec_val(sheet: DeviceSpecSheet, key: str, *, forbid_abs: bool = False)
         return None, ev, f"candidate.{key}.abs_max_forbidden"
     if p.value_type == SpecValueType.TYPICAL:
         return None, ev, f"candidate.{key}.typical_only"
-    val = p.max_value if p.max_value is not None else (p.min_value if p.min_value is not None else p.value)
+    bound = p.min_value if lower_bound else p.max_value
+    val = bound if bound is not None else p.value
     if val is None or not math.isfinite(val):
         return None, ev, f"candidate.{key}"
     return float(val), ev, None
+
+
+def _ambient_limit(sheet: DeviceSpecSheet, key: str, ambient: float | None) -> tuple[MosfetAmbientRating | None, str | None]:
+    if ambient is not None and not math.isfinite(ambient):
+        return None, "condition.ambient_temp_max_c"
+    required = 25.0 if ambient is None else ambient
+    ratings = (r for r in sheet.ambient_ratings if r.param_key == key and r.steady_state
+               and r.temp_c >= required and (ambient is not None or r.temp_c == 25)
+               and r.part_number.casefold() == sheet.part_number.casefold() and r.doc_revision == sheet.doc_revision
+               and r.page > 0 and r.quote.strip())
+    rating = min(ratings, key=lambda r: (r.temp_c, r.value), default=None)
+    if rating and key not in sheet.missing_fields:
+        return rating, None
+    return None, f"candidate.{key}.steady_state 缺少 TA {'=' if ambient is None else '>='} {required:g} °C 的稳态额定值"
 
 
 def evaluate_mosfet_substitution(
@@ -123,6 +141,12 @@ def evaluate_mosfet_substitution(
     """功率 MOSFET（N/P 沟道）逐位号确定性三态签核引擎（7 项独立约束）。"""
     checks: list[CheckItemResult] = []
     checks.append(_check_package_and_pinout(original, candidate))
+    identity_gaps = [f"{role}.part_number" for role, spec in (("original", original), ("candidate", candidate))
+                     if not spec.part_number.strip() or "part_number" in spec.missing_fields]
+    if identity_gaps:
+        checks.append(CheckItemResult(check_id="datasheet_evidence", title="手册料号依据",
+                                      status=SignOffStatus.MANUAL_REVIEW, reason="需核实手册与所选料号的对应关系",
+                                      missing_evidence=identity_gaps))
 
     # 2. 沟道极性校验（N vs P 绝不可混替）
     orig_ch_p = original.params.get("channel")
@@ -152,7 +176,11 @@ def evaluate_mosfet_substitution(
         ))
 
     def _upper_check(cid: str, title: str, spec_key: str, board_val: Optional[float], board_name: str, unit: str) -> CheckItemResult:
-        sval, sev, sgap = _get_spec_val(candidate, spec_key)
+        if spec_key == "id_max":
+            sev, sgap = _ambient_limit(candidate, spec_key, condition.ambient_temp_max_c)
+            sval = sev.value if sev else None
+        else:
+            sval, sev, sgap = _get_spec_val(candidate, spec_key)
         gaps: list[str] = []
         if sgap:
             gaps.append(sgap)
@@ -165,6 +193,8 @@ def evaluate_mosfet_substitution(
             )
         margin = _dec_diff(sval, board_val)
         formula = f"{spec_key} - {board_name} = {sval:g} - {board_val:g} = {_fmt_signed(margin)} {unit}"
+        if isinstance(sev, MosfetAmbientRating):
+            formula += f" (TA = {sev.temp_c:g} °C)"
         st = SignOffStatus.REJECT if margin < 0 else SignOffStatus.PASS
         reason = f"{board_name} ({board_val:g} {unit}) 超出候选额定上限 {sval:g} {unit}" if st == SignOffStatus.REJECT else "满足额定上限"
         return CheckItemResult(
@@ -214,7 +244,7 @@ def evaluate_mosfet_substitution(
         ))
 
     # 7. 导通损耗与封装耗散功率校核（P_cond = I_rms^2 * RDS(on)_max <= min(PD_max, pd_budget_w)）
-    pd_val, pd_ev, pd_gap = _get_spec_val(candidate, "pd_max")
+    pd_rating, pd_gap = _ambient_limit(candidate, "pd_max", condition.ambient_temp_max_c)
     irms = condition.id_rms_a if condition.id_rms_a is not None else condition.id_max_a
     p_gaps = [pd_gap] if pd_gap else []
     if not valid_drive:
@@ -226,14 +256,15 @@ def evaluate_mosfet_substitution(
     budget = condition.pd_budget_w
     if budget is not None and (not math.isfinite(budget) or budget < 0):
         p_gaps.append("condition.pd_budget_w")
-    pd_param = candidate.params.get("pd_max")
-    mounting = candidate.params.get("pd_test_conditions")
-    pd_note = f"PD_max 的手册散热测试条件（{pd_param.condition or '待补'}），板级散热须另核。" if pd_param else ""
+    mounting = pd_rating.mounting_note if pd_rating else None
+    pd_note = ""
+    if pd_rating:
+        pd_note = f"PD_max = {pd_rating.value:g} W @ TA = {pd_rating.temp_c:g} °C。"
+        if mounting:
+            pd_note += f"手册散热测试条件（{mounting.quote}），板级散热须另核。"
     if tier and tier.temperature_condition:
         pd_note += f"RDS(on)_max {gate_label} 的手册测试温度为 {tier.temperature_condition}。"
-    if pd_param and re.search(r"≤\s*\d+\s*s\b", pd_param.condition or ""):
-        p_gaps.append("candidate.pd_max.steady_state")
-    p_evs = [e for e in (tier, pd_ev, mounting.evidence if mounting else None) if e]
+    p_evs = [e for e in (tier, pd_rating, mounting) if e]
     if p_gaps:
         checks.append(CheckItemResult(
             check_id="rds_on_power", title="导通电阻与稳态导通功耗 (I²·RDS(on) vs PD)",
@@ -244,7 +275,7 @@ def evaluate_mosfet_substitution(
     else:
         rds_ohm = Decimal(str(tier.rds_on_max_mohm)) / 1000
         p_cond = Decimal(str(irms)) ** 2 * rds_ohm
-        limit_w = min(pd_val, budget) if budget is not None else pd_val
+        limit_w = min(pd_rating.value, budget) if budget is not None else pd_rating.value
         margin_w = Decimal(str(limit_w)) - p_cond
         st = SignOffStatus.REJECT if margin_w < 0 else SignOffStatus.PASS
         checks.append(CheckItemResult(
@@ -272,6 +303,7 @@ def evaluate_mosfet_substitution(
         vin_max_v=condition.vds_max_v,
         iout_max_ma=condition.id_max_a * 1000.0 if condition.id_max_a is not None else None,
         en_high_min_v=condition.vgs_drive_min_v,
+        ambient_temp_max_c=condition.ambient_temp_max_c,
         source_note=condition.source_note,
     )
     return RefdesSignOffResult(
@@ -289,6 +321,7 @@ def evaluate_mosfet_substitution(
         gnd_net=ctx.gnd_net if ctx else None,
         associated_caps=[str(cap["refdes"]) for cap in ctx.associated_caps if cap.get("refdes")] if ctx else [],
         condition=compat_cond,
+        warnings=["按 25 °C 额定值核算，未做高温降额核验"] if condition.ambient_temp_max_c is None else [],
     )
 
 
@@ -301,6 +334,12 @@ def evaluate_multi_mosfet(
     return [evaluate_mosfet_substitution(original, candidate, c, (contexts or {}).get(c.refdes)) for c in conditions]
 
 
+def _mechanical_field(key: str) -> bool:
+    key = key.strip().lower()
+    return (key in {"pin_count", "pins", "number_of_pins", "pad_count", "pitch", "pin_pitch"}
+            or key.startswith(("package", "footprint", "pinout", "mechanical")))
+
+
 def evaluate_generic_substitution(
     original: DeviceSpecSheet,
     candidate: DeviceSpecSheet,
@@ -310,36 +349,55 @@ def evaluate_generic_substitution(
     """任意 IC 品类通用确定性三态签核引擎（DC-DC / 运放 / 电平转换 / TVS / 比较器等）。"""
     checks: list[CheckItemResult] = [_check_package_and_pinout(original, candidate)]
 
-    if not condition.constraints:
+    if not any(not _mechanical_field(c.param_key) and base_unit(c.unit) for c in condition.constraints):
         gap = "未提供任何电气参数约束，不能仅凭封装与引脚签发 PASS"
         checks.append(CheckItemResult(check_id="electrical_constraints", title="板级电气约束",
                                       status=SignOffStatus.MANUAL_REVIEW, reason=gap,
                                       missing_evidence=["condition.constraints", gap]))
 
     for con in condition.constraints:
-        sval, sev, sgap = _get_spec_val(candidate, con.param_key, forbid_abs=not con.allow_abs_max_only)
+        sval, sev, sgap = _get_spec_val(candidate, con.param_key, forbid_abs=not con.allow_abs_max_only,
+                                        lower_bound=con.operator == "min_ge")
         gaps: list[str] = []
         if sgap:
             gaps.append(sgap)
         if con.board_value is None or not math.isfinite(con.board_value):
             gaps.append(f"condition.{con.param_key}")
+        if con.operator not in {"max_le", "min_ge", "eq"}:
+            gaps.append(f"condition.{con.param_key}.operator")
+        unit = base_unit(con.unit)
+        spec = candidate.params.get(con.param_key)
+        if _mechanical_field(con.param_key) and con.unit == "pins" and spec and spec.unit == "pins":
+            board, unit = con.board_value, "pins"
+        else:
+            board = quantity_in(con.board_value, con.unit, unit) if unit else None
+            if sval is not None:
+                sval = quantity_in(sval, spec.unit, unit) if unit else None
+            if unit is None or (not sgap and sval is None):
+                gaps.append(f"{con.param_key}.unit ({spec.unit if spec else '?'} / {con.unit})")
+            if unit and board is None and con.board_value is not None:
+                gaps.append(f"condition.{con.param_key}.unit")
 
         evs = [sev] if sev else []
         if gaps:
             # 即使推荐值缺失，如果已知超过绝对最大值，仍必须确定性 REJECT！
             abs_fail = False
-            if con.abs_max_param_key and con.board_value is not None and con.operator == "max_le":
+            if sgap and con.abs_max_param_key and board is not None and con.operator == "max_le":
                 aval, aev, _ = _get_spec_val(candidate, con.abs_max_param_key, forbid_abs=False)
                 if aev and aev not in evs:
                     evs.append(aev)
-                if aval is not None and con.board_value > aval:
+                if aval is not None:
+                    aval = quantity_in(aval, candidate.params[con.abs_max_param_key].unit, unit)
+                    if aval is None:
+                        gaps.append(f"candidate.{con.abs_max_param_key}.unit")
+                if aval is not None and board > aval:
                     abs_fail = True
-                    m_abs = _dec_diff(aval, con.board_value)
+                    m_abs = _dec_diff(aval, board)
                     checks.append(CheckItemResult(
                         check_id=con.param_key, title=con.title, status=SignOffStatus.REJECT,
-                        margin=m_abs, unit=con.unit,
-                        formula=f"{con.abs_max_param_key} - board = {aval:g} - {con.board_value:g} = {_fmt_signed(m_abs)} {con.unit}",
-                        reason=f"板上工况 {con.board_value:g} {con.unit} 已超出绝对最大值 {aval:g} {con.unit}",
+                        margin=m_abs, unit=unit,
+                        formula=f"{con.abs_max_param_key} - board = {aval:g} - {board:g} = {_fmt_signed(m_abs)} {unit}",
+                        reason=f"板上工况 {board:g} {unit} 已超出绝对最大值 {aval:g} {unit}",
                         evidence=evs, missing_evidence=gaps,
                     ))
             if not abs_fail:
@@ -351,24 +409,24 @@ def evaluate_generic_substitution(
             continue
 
         if con.operator == "max_le":
-            margin = _dec_diff(sval, con.board_value)
-            formula = f"{con.param_key} - board = {sval:g} - {con.board_value:g} = {_fmt_signed(margin)} {con.unit}"
+            margin = _dec_diff(sval, board)
+            formula = f"{con.param_key} - board = {sval:g} - {board:g} = {_fmt_signed(margin)} {unit}"
             st = SignOffStatus.REJECT if margin < 0 else SignOffStatus.PASS
-            reason = f"板上工况超出推荐上限（裕量 {_fmt_signed(margin)} {con.unit}）" if st == SignOffStatus.REJECT else "满足推荐上限"
+            reason = f"板上工况超出推荐上限（裕量 {_fmt_signed(margin)} {unit}）" if st == SignOffStatus.REJECT else "满足推荐上限"
         elif con.operator == "min_ge":
-            margin = _dec_diff(con.board_value, sval)
-            formula = f"board - {con.param_key} = {con.board_value:g} - {sval:g} = {_fmt_signed(margin)} {con.unit}"
+            margin = _dec_diff(board, sval)
+            formula = f"board - {con.param_key} = {board:g} - {sval:g} = {_fmt_signed(margin)} {unit}"
             st = SignOffStatus.REJECT if margin < 0 else SignOffStatus.PASS
-            reason = f"板上工况低于推荐下限（裕量 {_fmt_signed(margin)} {con.unit}）" if st == SignOffStatus.REJECT else "满足推荐下限"
+            reason = f"板上工况低于推荐下限（裕量 {_fmt_signed(margin)} {unit}）" if st == SignOffStatus.REJECT else "满足推荐下限"
         else:
-            margin = -abs(_dec_diff(sval, con.board_value))
-            formula = f"spec({sval:g}) vs board({con.board_value:g}) {con.unit}"
+            margin = -abs(_dec_diff(sval, board))
+            formula = f"spec({sval:g}) vs board({board:g}) {unit}"
             st = SignOffStatus.REJECT if margin < 0 else SignOffStatus.PASS
             reason = "规格定值不匹配" if st == SignOffStatus.REJECT else "规格定值一致"
 
         checks.append(CheckItemResult(
             check_id=con.param_key, title=con.title, status=st, margin=margin,
-            unit=con.unit, formula=formula, reason=reason, evidence=evs,
+            unit=unit, formula=formula, reason=reason, evidence=evs,
         ))
 
     rejected = [c.check_id for c in checks if c.status == SignOffStatus.REJECT]

@@ -569,17 +569,27 @@ def test_missing_ambient_reports_scope_ceiling_and_strict_gate(strict, status, c
     (r,) = evaluate_multi_refdes(read(TPS), read(TLV), [board()], require_thermal_check=strict)
     assert r.status == status and len(r.checks) == count
     assert r.thermal_evaluated is False and r.signoff_scope == "electrical_only_thermal_unverified"
-    assert r.max_safe_ambient_c == 25.86 and any("25.86 °C" in w and "量产" in w for w in r.warnings)
+    assert r.max_safe_ambient_c == 25.85 and any("25.85 °C" in w and "量产" in w for w in r.warnings)
     if strict:
         tj = check(r, "thermal_tj")
         assert tj.status == REVIEW and tj.missing_evidence == ["condition.ambient_temp_max_c"]
         assert "0.429 W" in tj.formula and "231.1" in tj.formula
 
 
+def test_displayed_ambient_ceiling_can_be_entered_verbatim():
+    ceiling = evaluate().max_safe_ambient_c
+    assert ceiling == 25.85
+    rated = evaluate(ambient_temp_max_c=ceiling)
+    thermal = check(rated, "thermal_tj")
+    assert rated.status == thermal.status == PASS
+    assert thermal.margin == 0.0081 and "124.9919 °C" in thermal.formula
+    assert evaluate(ambient_temp_max_c=25.86).status == REJECT
+
+
 def test_thermal_evaluated_means_junction_was_actually_computed():
     measured = evaluate(ambient_temp_max_c=26)
     assert measured.status == REJECT and measured.thermal_evaluated is True
-    assert measured.signoff_scope == "electrical_and_thermal" and measured.max_safe_ambient_c == 25.86
+    assert measured.signoff_scope == "electrical_and_thermal" and measured.max_safe_ambient_c == 25.85
     assert measured.warnings == []
     missing = read(TLV).model_copy(deep=True)
     del missing.params["rtheta_ja"]
