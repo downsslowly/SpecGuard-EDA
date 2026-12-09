@@ -2,7 +2,7 @@
 
 [![SpecGuard-EDA CI](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml/badge.svg)](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml)
 
-> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道自选参赛作品 ｜ 公开仓库：[downsslowly/SpecGuard-EDA](https://github.com/downsslowly/SpecGuard-EDA)
+> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道自选参赛作品 ｜ 公开仓库：[downsslowly/SpecGuard-EDA](https://github.com/downsslowly/SpecGuard-EDA) ｜ 正式发布：[`v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 1080p 演示视频（3分25秒）：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
 
 **SpecGuard-EDA** 是面向使用 **嘉立创EDA专业版（`.eprj3`）** 的硬件工程师打造的**板级替代料适配审查与事务级 ECO 复验 Agent**。
 
