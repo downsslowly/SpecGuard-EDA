@@ -2,7 +2,7 @@
 
 > 话题标签：`#嘉立创EDA AI生态热身赛` ｜ 赛道：**AI Agent 赛道（自选命题）** ｜ 开源协议：**MIT License**
 > 公开 GitHub 仓库：**https://github.com/downsslowly/SpecGuard-EDA** ｜ 正式发布：**[`v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0)**
-> 🎬 **1080p 中文配音演示视频（3分08秒）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4
+> 🎬 **1080p 中文配音演示视频（3分14秒）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4
 
 ---
 
@@ -80,6 +80,6 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
   --datasheets-dir datasheets
 ```
 
-- **正式发布与 1080p 演示视频（3分08秒，含中文配音与字幕）**：[GitHub Release `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 视频直链：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
+- **正式发布与 1080p 演示视频（3分14秒，含中文配音与字幕）**：[GitHub Release `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 视频直链：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
 
 欢迎各位硬件工程师与评委体验、提 Issue 和 Star！`#嘉立创EDA AI生态热身赛`
