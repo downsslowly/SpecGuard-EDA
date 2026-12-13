@@ -51,8 +51,57 @@ def _norm_text(s: str) -> str:
     return s
 
 
+def _norm_text_case(s: str) -> str:
+    s = s.translate(_NORM_TRANS)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _norm_compact_case(s: str) -> str:
+    return re.sub(r"[^A-Za-z0-9.\u4e00-\u9fff+-]+", "", _norm_text_case(s))
+
+
 def _norm_compact(s: str) -> str:
     return re.sub(r"[^a-z0-9.\u4e00-\u9fff+-]+", "", _norm_text(s))
+
+
+def _bounded_substring_found(
+    needle: str,
+    haystack: str,
+    *,
+    compact: bool = False,
+    target_unit: str = "",
+) -> bool:
+    """Require numeric/word boundaries and prevent left-digit, unary-minus, or right-unit truncation."""
+    if not needle:
+        return False
+    first, last = needle[0], needle[-1]
+    if compact:
+        lead = r"(?<![0-9.])" if (first.isdigit() or first == ".") else ""
+        trail = r"(?![0-9.])" if (last.isdigit() or last == ".") else ""
+    else:
+        lead = r"(?<![0-9A-Za-z.])" if (first.isascii() and (first.isalnum() or first == ".")) else ""
+        trail = r"(?![0-9A-Za-z.])" if (last.isascii() and (last.isalnum() or last == ".")) else ""
+    pattern = re.compile(lead + re.escape(needle) + trail, re.I)
+    target_dim = base_unit(target_unit) if target_unit else None
+    for m in pattern.finditer(haystack):
+        start = m.start()
+        # Prevent sign truncation (e.g. quoting "3 A" from "-3 A"), while keeping range hyphens ("1.8-5.5V").
+        if first.isdigit() and start > 0:
+            prev = haystack[:start].rstrip()
+            if prev.endswith("-") and (len(prev) == 1 or not prev[-2].isdigit()):
+                continue
+        # Prevent right-side unit truncation (e.g. quoting "IOUT 300" from "IOUT 300 mA" to claim 300 A).
+        if last.isdigit() and target_dim is not None:
+            after = haystack[m.end():]
+            um = re.match(rf"\s*({_QUOTE_UNIT_RE})(?![A-Za-z/])", after, re.I)
+            if um:
+                cu = _canonical_quote_unit(um.group(1))
+                if base_unit(cu) is not None:
+                    factor = quantity_in(1.0, cu, target_unit)
+                    if factor is None or not math.isclose(factor, 1.0, rel_tol=1e-6, abs_tol=1e-9):
+                        continue
+        return True
+    return False
 
 
 _QUOTE_UNIT_RE = (
@@ -265,8 +314,8 @@ def verify_grounded_spec_sheet(
                 if "pinout" not in sheet.missing_fields:
                     sheet.missing_fields.append("pinout")
 
-    norm_pages = [_norm_text(t) for t in page_texts]
-    compact_pages = [_norm_compact(t) for t in page_texts]
+    norm_pages = [_norm_text_case(t) for t in page_texts]
+    compact_pages = [_norm_compact_case(t) for t in page_texts]
     n_pages = len(page_texts)
 
     for key in list(sheet.params.keys()):
@@ -284,11 +333,14 @@ def verify_grounded_spec_sheet(
         else:
             page_norm = norm_pages[ev.page - 1]
             page_compact = compact_pages[ev.page - 1]
-            quote_norm = _norm_text(ev.quote)
-            quote_compact = _norm_compact(ev.quote)
+            quote_norm = _norm_text_case(ev.quote)
+            quote_compact = _norm_compact_case(ev.quote)
 
-            # 1. 原句必须在目标页中真实出现（允许跨行/空格差异）
-            if quote_norm not in page_norm and (len(quote_compact) < 6 or quote_compact not in page_compact):
+            # 1. 原句必须在目标页中真实出现（带数字/词边界与尾随单位防截断约束）
+            unit_check = "" if key in ("channel", "pinout", "package_pin_count") else (param.unit or "")
+            if not _bounded_substring_found(quote_norm, page_norm, target_unit=unit_check) and (
+                len(quote_compact) < 6 or not _bounded_substring_found(quote_compact, page_compact, compact=True, target_unit=unit_check)
+            ):
                 fail_reason = f"引文原句在 PDF 第 {ev.page} 页未找到真实匹配"
             else:
                 # 2. 声明数值必须在已核验的原句中出现（分类/封装计数元数据如 channel/pinout/package_pin_count 除外）
@@ -667,17 +719,23 @@ def _classify_rating_scope(line: str, section_mpns: list[str], part: str, distin
 
 
 def _select_unambiguous_rating(candidates: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
-    """Order-independent rating selection: exact part match wins if unique; conflicts stay missing."""
+    """Order-independent rating selection: exact part match wins if unique; any conflict stays missing."""
     if not candidates:
+        return None
+    if any(c["scope"] == "conflict" for c in candidates):
         return None
     exact = [c for c in candidates if c["scope"] == "exact"]
     if exact:
         exact_abs = [c for c in exact if c["in_abs"]] or exact
         vals = {c["val"] for c in exact_abs}
-        return exact_abs[0] if len(vals) == 1 else None
+        if len(vals) != 1:
+            return None
+        # Reject if an unscoped Absolute Maximum Ratings row contradicts the exact-part rating.
+        abs_all = [c for c in candidates if c["in_abs"]]
+        if abs_all and len({c["val"] for c in abs_all}) > 1 and any(c["scope"] == "unscoped" for c in abs_all):
+            return None
+        return exact_abs[0]
     pool = [c for c in candidates if c["in_abs"]] or candidates
-    if any(c["scope"] == "conflict" for c in pool):
-        return None
     vals = {c["val"] for c in pool}
     return pool[0] if len(vals) == 1 else None
 
@@ -849,10 +907,14 @@ def extract_mosfet_datasheet(
                     and (in_abs or (not re.search(r"\bv_?ds\s*=", low)
                                     and re.search(r"drain-source\s+(?:breakdown\s+)?voltage|\bbv_?dss\b|\bv\(?br\)?dss\b|\bv_?dss\b|\bv_?ds\s*\(\s*v\s*\)", low)))):
                 tail = low[vds_anchor.end():]
-                # Remove test-condition qualifiers (e.g. VGS = 0 V, ID = 250 uA) before reading rating columns.
+                # Remove test-condition qualifiers and non-voltage quantities before reading voltage rating columns.
                 tail_clean = re.sub(r"\b(?:v_?gs|i_?d|t_[ja])\s*=\s*[+-]?\d+(?:\.\d+)?\s*(?:v|mv|a|ma|ua|°c|c)?", " ", tail, flags=re.I)
-                raw_nums = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)(?![a-z0-9.])", tail_clean)
-                            if 5.0 <= float(x) <= 1200.0]
+                tail_clean = re.sub(r"(?<![a-z0-9.])\d+(?:\.\d+)?\s*(?:[munp]?a|mw|w|pf|nf|uf|nc|ns|ms|us|mhz|khz|°c)\b", " ", tail_clean, flags=re.I)
+                raw_nums = [
+                    float(x)
+                    for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)(?![0-9.])(?:\s*v\b|(?![a-z]))", tail_clean)
+                    if 5.0 <= float(x) <= 1200.0
+                ]
                 distinct_vals = list(dict.fromkeys(raw_nums))
                 if distinct_vals:
                     scope = _classify_rating_scope(ln, section_mpns, part, distinct_vals)

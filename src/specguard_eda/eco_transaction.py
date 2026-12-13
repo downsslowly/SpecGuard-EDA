@@ -61,10 +61,22 @@ _MANUFACTURER_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
+_NEGATED_VENDOR_PREFIX = re.compile(
+    r"(?:(?:^|[\s(/,;:\-–—])(?:non[\s-]*|not\s+|no\s+|except\s+|without\s+)|(?:非|不是|不为|无)\s*)$",
+    re.I,
+)
+
+
 def _alias_matches(alias: str, text: str) -> bool:
-    if alias.isascii():
-        return re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", text) is not None
-    return alias in text
+    pat = (
+        re.compile(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])")
+        if alias.isascii()
+        else re.compile(re.escape(alias))
+    )
+    for m in pat.finditer(text):
+        if not _NEGATED_VENDOR_PREFIX.search(text[:m.start()]):
+            return True
+    return False
 
 
 def _canonical_manufacturer(name: Optional[str]) -> Optional[str]:

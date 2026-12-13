@@ -215,14 +215,16 @@ def evaluate_mosfet_substitution(
     vdrv_min = condition.vgs_drive_min_v
     valid_drive = vdrv_min is not None and math.isfinite(vdrv_min) and vdrv_min >= 0
     vth_gaps = ([vth_gap] if vth_gap else []) + ([] if valid_drive else ["condition.vgs_drive_min_v"])
-    tiers = (t for t in candidate.rds_on_tiers
-             if valid_drive and "rds_on_tiers" not in candidate.missing_fields
-             and t.rating_basis == SpecValueType.GUARANTEED_MAX and 0 < t.vgs_test_v <= vdrv_min
-             and math.isfinite(t.rds_on_max_mohm) and t.rds_on_max_mohm > 0
-             and t.part_number.casefold() == candidate.part_number.casefold()
-             and t.doc_revision == candidate.doc_revision and (t.page > 0 or isinstance(t, EngineerAttestation))
-             and t.section.strip() and t.quote.strip())
-    tier = max(tiers, key=lambda t: (t.vgs_test_v, t.rds_on_max_mohm), default=None)
+    valid_tiers = [t for t in candidate.rds_on_tiers
+                   if valid_drive and "rds_on_tiers" not in candidate.missing_fields
+                   and t.rating_basis == SpecValueType.GUARANTEED_MAX and 0 < t.vgs_test_v <= vdrv_min
+                   and math.isfinite(t.rds_on_max_mohm) and t.rds_on_max_mohm > 0
+                   and t.part_number.casefold() == candidate.part_number.casefold()
+                   and t.doc_revision == candidate.doc_revision and (t.page > 0 or isinstance(t, EngineerAttestation))
+                   and t.section.strip() and t.quote.strip()]
+    best_vgs = max((t.vgs_test_v for t in valid_tiers), default=None)
+    top_tiers = [t for t in valid_tiers if t.vgs_test_v == best_vgs] if best_vgs is not None else []
+    tier = max(top_tiers, key=lambda t: t.rds_on_max_mohm, default=None)
     gate_label = f"@ VGS={tier.vgs_test_v:g} V" if tier else "缺少适用保证档"
     threshold = candidate.params.get("vgs_th_max")
     test = f"（{threshold.condition}）" if threshold and threshold.condition else ""
@@ -270,12 +272,25 @@ def evaluate_mosfet_substitution(
                      and t.vgs_test_v == tier.vgs_test_v and t.rds_on_max_mohm == tier.rds_on_max_mohm)
     ambient = condition.ambient_temp_max_c
     hot_limit = None
-    if tier and ambient is not None and ambient > 25 and not p_gaps:
-        # Select the worst-case (highest guaranteed RDS(on)_max) among limits covering TA,
-        # never optimistically trusting an intermediate TJ limit (e.g. 75 °C) when TJ = TA + Pd*RθJA is unproven.
-        hot_limit = max((lim for lim in tier.temperature_limits if lim.tj_c >= ambient and lim.quote.strip()),
-                        key=lambda lim: (lim.rds_on_max_mohm, lim.tj_c), default=None)
-        if hot_limit:
+    if top_tiers and ambient is not None and ambient > 25 and not p_gaps:
+        # Aggregate across ALL qualifying tiers at best_vgs so PDF table row order can never flip the verdict.
+        hot_pairs = [
+            (t, lim)
+            for t in top_tiers
+            for lim in t.temperature_limits
+            if lim.tj_c >= ambient and lim.quote.strip()
+        ]
+        if hot_pairs:
+            chosen_tier, hot_limit = max(
+                hot_pairs,
+                key=lambda pair: (max(pair[0].rds_on_max_mohm, pair[1].rds_on_max_mohm), pair[1].tj_c, pair[0].rds_on_max_mohm),
+            )
+            if chosen_tier is not tier:
+                tier = chosen_tier
+                p_evs = [e for e in (tier, pd_rating, mounting) if e]
+                if not isinstance(tier, EngineerAttestation):
+                    p_evs.extend(t for t in candidate.rds_on_tiers if isinstance(t, EngineerAttestation)
+                                 and t.vgs_test_v == tier.vgs_test_v and t.rds_on_max_mohm == tier.rds_on_max_mohm)
             gate_label += f" @ TJ={hot_limit.tj_c:g} °C"
             p_evs.append(tier.model_copy(update={"quote": hot_limit.quote}))
     hot_tj_conservative = bool(hot_limit and hot_limit.tj_c >= 125.0)
@@ -334,22 +349,27 @@ def evaluate_mosfet_substitution(
     if ambient is None:
         scope = "ambient_25c_only_unverified_high_temp"
         warnings.append("按 25 °C 额定值核算，未做高温降额核验")
-    elif ambient > 25 and not hot_limit:
+    elif p_gaps:
+        scope = "ambient_ratings_unverified"
+    elif ambient <= 25:
+        scope = "ambient_25c_verified_hot_untested"
+        warnings.append(
+            f"按 TA = {ambient:g} °C 常温额定值核算（RDS(on)_max 仅按常温档），未涉及高温降额与高温温漂核验。"
+        )
+    elif not hot_limit:
         scope = "ambient_derated_25c_rdson_unverified"
         if tier:
             warnings.append(
                 f"高温提示（TA = {ambient:g} °C）：仅有 25 °C 档 RDS(on)_max = {tier.rds_on_max_mohm:g} mΩ，"
                 "未计入导通电阻正温度系数温漂，需复核高温损耗和板级散热裕量。"
             )
-    elif ambient > 25 and hot_limit and not hot_tj_conservative:
+    elif not hot_tj_conservative:
         scope = "ambient_derated_hot_tj_unproven"
         used_mohm = max(tier.rds_on_max_mohm, hot_limit.rds_on_max_mohm) if tier else hot_limit.rds_on_max_mohm
         warnings.append(
             f"高温提示（TA = {ambient:g} °C）：已按 TJ={hot_limit.tj_c:g} °C 档 RDS(on)_max = {used_mohm:g} mΩ 核算，"
             f"但尚未证明实际结温 TJ <= {hot_limit.tj_c:g} °C，需复核更高结温下的正温度系数温漂与板级散热裕量。"
         )
-    elif p_gaps:
-        scope = "ambient_ratings_unverified"
     else:
         scope = "ambient_and_hot_rdson_verified"
     return RefdesSignOffResult(

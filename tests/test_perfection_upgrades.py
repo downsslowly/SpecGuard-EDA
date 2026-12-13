@@ -961,7 +961,7 @@ def test_mixed_split_and_unknown_rail_stays_split_rail_high_risk():
     assert group["risk"] == "SPLIT_RAIL_HIGH_RISK"
 
 
-@pytest.mark.parametrize("price_str", ["$2.75", "€1.50", "£0.90", "USD 2.75", "EUR 1.20"])
+@pytest.mark.parametrize("price_str", ["$2.75", "€1.50", "£0.90", "USD 2.75", "EUR 1.20", "USD2.75", "2.75USD", "EUR1.50"])
 def test_foreign_currency_symbols_rejected_in_price_strings(price_str):
     with pytest.raises(ValueError, match="CNY"):
         parse_pricing_payload([{"mpn": "X", "unit_price": price_str}])
@@ -970,3 +970,165 @@ def test_foreign_currency_symbols_rejected_in_price_strings(price_str):
     ok = parse_pricing_payload([{"mpn": "X", "unit_price": "¥0.45"}, {"mpn": "Y", "unit_price": "￥1,234.50"}])
     assert ok["by_part"]["x"]["unit_price_cny"] == 0.45
     assert ok["by_part"]["y"]["unit_price_cny"] == 1234.5
+
+
+# ---------------------------------------------------------------------------
+# Round-2 Adversarial Audit Closure Tests (Astra 6.3 Max Exact Repros)
+# ---------------------------------------------------------------------------
+
+def test_mosfet_multi_column_voltage_with_attached_v_unit_triggers_conflict(tmp_path):
+    # Repro: adding "Si2302CDS VDSS 60 20V" on page 3 of real Si2302CDS PDF MUST NOT flip 24 V to PASS.
+    copy_pdf = tmp_path / "si2302_conflict.pdf"
+    with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
+        page = doc.new_page(pno=2, width=612, height=792)
+        page.insert_text((36, 60), "Absolute Maximum Ratings", fontsize=11)
+        page.insert_text((36, 80), "Si2302CDS VDSS 60 20V", fontsize=11)
+        doc.save(copy_pdf)
+    sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")
+    assert "vds_max" not in sheet.params and "vds_max" in sheet.missing_fields
+    cond = MosfetOperatingCondition(refdes="Q2", channel="N", vds_max_v=24.0, vgs_drive_max_v=5.0,
+                                    vgs_drive_min_v=3.3, id_max_a=1.2, id_rms_a=1.2)
+    assert evaluate_mosfet_substitution(sheet, sheet, cond).status != SignOffStatus.PASS
+
+
+def test_truncated_quote_cannot_bypass_grounding_on_decimal_or_negative(tmp_path):
+    from specguard_eda.models import DeviceSpecSheet, EvidenceRef, SpecParameter, SpecValueType
+    from specguard_eda.pdf_grounding import verify_grounded_spec_sheet
+
+    pdf = _pdf(tmp_path, [
+        "TRUNC-IC Rev. A",
+        "IOUT 0.3 A",
+        "Reverse Current -3 A",
+        "Max Load 300 mA",
+    ], filename="trunc_ground.pdf")
+    sheet = DeviceSpecSheet(
+        part_number="TRUNC-IC", doc_revision="Rev. A", datasheet_file=str(pdf),
+        package="SOIC-8", pinout={"1": "VIN"},
+        params={
+            "left_trunc": SpecParameter(
+                name="left_trunc", value=3.0, max_value=3.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(part_number="TRUNC-IC", datasheet_file=str(pdf),
+                                     doc_revision="Rev. A", section="Operating Conditions", page=1, quote="3 A"),
+            ),
+            "right_unit_trunc": SpecParameter(
+                name="right_unit_trunc", value=300.0, max_value=300.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(part_number="TRUNC-IC", datasheet_file=str(pdf),
+                                     doc_revision="Rev. A", section="Operating Conditions", page=1, quote="Max Load 300"),
+            ),
+        },
+    )
+    verified, rejected = verify_grounded_spec_sheet(pdf, sheet)
+    assert not verified.params and {r["param"] for r in rejected} == {"left_trunc", "right_unit_trunc"}
+
+
+@pytest.mark.parametrize("cond_text", ["10-ms only", "duty=1%", "I(PK)", "10 s only", "t_on <= 10ms"])
+def test_timed_or_duty_or_ipk_current_blocked_in_both_text_and_table(tmp_path, cond_text):
+    s_text = _ldo(tmp_path, [f"Continuous output current: 500 mA ({cond_text})."])
+    assert "iout_max" not in s_text.params
+    table = ("Recommended Operating Conditions", [_COLUMNS, ("IOUT", cond_text, "0", "", "500", "mA")])
+    s_tbl = _ldo(tmp_path, tables=[table])
+    assert "iout_max" not in s_tbl.params
+
+
+@pytest.mark.parametrize("status_text", ["EOL", "NRND", "Do not order", "Sample-only"])
+def test_diodes_catalog_order_table_rejects_unorderable_status(tmp_path, status_text):
+    lines = ["ZX9100", "Diodes Incorporated DS99999 Rev. 1 - 1", "Ordering Information"]
+    tables = [
+        ("Ordering Information", [
+            ("Package", "Condition", "Part Number", "Status"),
+            ("SOT25", "3.3V", "ZX9100-3.3", status_text),
+        ]),
+    ]
+    sheet = extract_datasheet(_pdf(tmp_path, lines, tables, filename=f"diodes_{status_text}.pdf"), "ZX9100-3.3")
+    assert "part_number" in sheet.missing_fields
+
+    # TI PACKAGE OPTION ADDENDUM with hyphenated Sample-only / EOL / NRND must also reject orderability.
+    ti_pdf = _pdf(tmp_path, [
+        "ZX9100  SBVS111A", "Texas Instruments",
+        "PACKAGE OPTION ADDENDUM",
+        f"ZX9100-3.3  {status_text}  SOT-23 (DBV) | 5",
+    ], filename=f"ti_addendum_{status_text}.pdf")
+    assert "part_number" in extract_datasheet(ti_pdf, "ZX9100-3.3").missing_fields
+
+
+def test_ti_read_tables_blocks_split_line_vout_mismatch_and_inherits_colon_temp(tmp_path):
+    lines = [
+        "ZX9200  SBVS999A",
+        "Texas Instruments",
+        "PACKAGE OPTION ADDENDUM",
+        "ZX9200-3.3  SOT-23 (DBV) | 5",
+        "Ordering Information",
+        "Orderable Part   Output Voltage   Package",
+        "ZX9200-3.3  3.3 V  SOT-23-5",
+    ]
+    tables = [
+        ("Recommended Operating Conditions", [_COLUMNS, ("TJ", "", "-40", "", "125", "°C")]),
+        ("Electrical Characteristics\nVOUT = 1.8 V, TJ: 25 °C",
+         [_COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V")]),
+        ("Electrical Characteristics\nVOUT = 3.3 V, TJ: 25 °C",
+         [_COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.45", "V")]),
+    ]
+    # Write split-line headings explicitly above each ruled table
+    path = tmp_path / "ti_split_heading.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=760, height=1000)
+        y = 30
+        for ln in lines:
+            page.insert_text((30, y), ln, fontsize=10)
+            y += 16
+        y += 10
+        for heading_block, rows in tables:
+            for hline in heading_block.splitlines():
+                page.insert_text((30, y), hline, fontsize=9)
+                y += 12
+            for row in rows:
+                x = 30
+                for value, width in zip(row, (156, 196, 62, 62, 62, 70)):
+                    page.draw_rect((x, y, x + width, y + 20))
+                    if value:
+                        page.insert_text((x + 3, y + 14), value, fontsize=8)
+                    x += width
+                y += 20
+            y += 20
+        doc.save(path, garbage=4, deflate=True)
+    sheet = extract_datasheet(path, "ZX9200-3.3")
+    assert sheet.params["dropout_v"].value == 0.45
+    assert "TJ: 25 °C" in (sheet.params["dropout_v"].condition or "")
+    cond = OperatingCondition(refdes="U1", vin_min_v=4.8, iout_max_ma=200, vout_expected_v=3.3, ambient_temp_max_c=85)
+    check = next(c for c in evaluate_ldo_substitution(sheet, sheet, cond, require_thermal_check=True).checks
+                 if c.check_id == "dropout")
+    assert check.status == SignOffStatus.MANUAL_REVIEW
+
+
+@pytest.mark.parametrize("maker", ["Active-Semi (non-TI)", "非TI", "Not Texas Instruments", "Non TI Vendor"])
+def test_negated_vendor_names_never_collapse_to_ti(maker):
+    assert eco_transaction._canonical_manufacturer(maker) != "texas instruments"
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_mosfet_duplicate_vgs_tiers_with_different_hot_limits_are_order_independent_and_25c_honest(swap):
+    si = extract_mosfet_datasheet(ROOT / "datasheets/si2302cds.pdf", "Si2302CDS")
+    base_25 = next(t for t in si.rds_on_tiers if t.vgs_test_v == 2.5)
+    tier_75 = base_25.model_copy(deep=True)
+    tier_75.temperature_limits = [RdsOnTemperatureLimit(tj_c=75, rds_on_max_mohm=90, quote="TJ=75C 90 mOhm")]
+    tier_125 = base_25.model_copy(deep=True)
+    tier_125.temperature_limits = [RdsOnTemperatureLimit(tj_c=125, rds_on_max_mohm=105, quote="TJ=125C 105 mOhm")]
+    si.rds_on_tiers = [tier_125, tier_75] if swap else [tier_75, tier_125]
+
+    cond_hot = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                        vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                        ambient_temp_max_c=70)
+    res_hot = evaluate_mosfet_substitution(si, si, cond_hot)
+    assert res_hot.status == SignOffStatus.REJECT
+    assert res_hot.checks[-1].pd_est_w == 0.42 and res_hot.checks[-1].margin == -0.02
+
+    # At TA=25°C, MUST NOT claim ambient_and_hot_rdson_verified!
+    cond_25 = cond_hot.model_copy(update={"ambient_temp_max_c": 25})
+    res_25 = evaluate_mosfet_substitution(si, si, cond_25)
+    assert res_25.signoff_scope == "ambient_25c_verified_hot_untested"
+    assert any("未涉及高温" in w for w in res_25.warnings)
+
+
+@pytest.mark.parametrize("net", ["GROUND_3V3", "GROUND_5V25", "1VSS_3V3", "AGROUND_5V"])
+def test_ground_and_digit_vss_variants_never_parse_as_positive_rail(net):
+    assert _parse_voltage_from_net(net) is None

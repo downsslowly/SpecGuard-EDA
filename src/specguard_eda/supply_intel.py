@@ -19,7 +19,7 @@ DEFAULT_NOTICE = (
 )
 
 _FOREIGN_CURRENCY_RE = re.compile(
-    r"[$€£₩₹]|\b(?:USD|EUR|GBP|JPY|KRW|HKD|TWD|AUD|CAD|CHF|SGD)\b",
+    r"[$€£₩₹]|(?<![A-Za-z])(?:USD|EUR|GBP|JPY|KRW|HKD|TWD|AUD|CAD|CHF|SGD)(?![A-Za-z])",
     re.I,
 )
 

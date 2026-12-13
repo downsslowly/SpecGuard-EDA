@@ -769,7 +769,7 @@ def _parse_voltage_from_net(net_name: Optional[str]) -> Optional[float]:
     if not net_name:
         return None
     upper = net_name.upper().strip()
-    if (any(re.fullmatch(r"[A-Z0-9]*GND[A-Z0-9]*|[A-Z]*VSS[A-Z0-9]*", tok) for tok in re.split(r"[^A-Z0-9]+", upper))
+    if (any(re.fullmatch(r"[A-Z0-9]*(?:GND|GROUND|VSS)[A-Z0-9]*", tok) for tok in re.split(r"[^A-Z0-9]+", upper))
             or re.search(r"[-−]\s*(?:\d|V\d)", upper)):
         return None
     values = []

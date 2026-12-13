@@ -91,13 +91,14 @@ def rated_load_current(text: str) -> tuple[float, SpecValueType, str] | None:
 
 
 _CURRENT_EXCLUSIONS = re.compile(
-    r"(?:\b(?:peaks?|i_?p(?:k|eak)|puls(?:e[ds]?|ing)|typ(?:ical(?:ly)?)?|"
+    r"(?:\b(?:peaks?|puls(?:e[ds]?|ing)|typ(?:ical(?:ly)?)?|"
     r"absolute[\s-]+max(?:imum)?|abs\.?[\s-]*max(?:imum)?|"
-    r"duty[\s-]*cycle|duty[\s-]*factor|surge|burst|momentary|repetitive|single[\s-]*shot|"
+    r"duty|surge|burst|momentary|repetitive|single[\s-]*(?:shot|pulse)|one[\s-]*shot|"
     r"current[\s-]*limit\w*|short[\s-]*circuit\w*|fold[\s-]*back|shut[\s-]*down|quiescent|"
     r"transient|inrush|intermittent|non[\s-]*continuous|not|cannot)\b|"
-    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?\s*(?:ms|us|µs|μs|ns)\b|"
-    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?\s*%\s*(?:duty|d\.?c\.?)\b)",
+    r"(?<![A-Za-z0-9])i(?:_|\s*\(\s*)?p(?:k|eak)\b|"
+    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?[\s-]*(?:ms|us|µs|μs|ns|sec(?:onds?)?|s)\b|"
+    r"\bt_?(?:on|p|pulse)\s*[=≤<:])",
     re.I,
 )
 
@@ -213,9 +214,9 @@ _ORDER_HEADER = re.compile(
     r"Device Options|Orderable Devices|Selection (?:Table|Guide)|Part Number Selection)(?:\s*\(continued\))?", re.I,
 )
 _UNORDERABLE_STATUS = re.compile(
-    r"\b(?:example|obsolete|discontinued|not\s+available|not\s+orderable|"
-    r"do\s+not\s+order|nrnd|not\s+recommended(?:\s+for\s+new\s+designs?)?|"
-    r"end[\s-]+of[\s-]+life|eol|lifebuy|last[\s-]+time[\s-]+buy|preview(?:\s+only)?|sample\s+only)\b",
+    r"\b(?:example|obsolete|discontinued|not[\s-]+available|not[\s-]+orderable|"
+    r"do[\s-]+not[\s-]+order|nrnd|not[\s-]+recommended(?:[\s-]+for[\s-]+new[\s-]+designs?)?|"
+    r"end[\s-]+of[\s-]+life|eol|lifebuy|last[\s-]+time[\s-]+buy|preview(?:[\s-]+only)?|sample[\s-]+only)\b",
     re.I,
 )
 _VOUT_HEADER_RE = re.compile(r"\bV_?(?:OUT|O)(?:\(NOM\))?\s*[:=<>≤≥]", re.I)
@@ -708,8 +709,14 @@ def _read_tables(doc, pages, sheet, style, drawing, codes):
                 continue
             heading_index = max(i for i, line in enumerate(previous) if line == heading)
             intro = " ".join(previous[heading_index + 1:])
-            temp = re.search(r"TJ\s*=\s*[−–+-]?\d+\s*(?:℃|°C)\s+to\s*[+]?\d+\s*(?:℃|°C)", intro, re.I)
-            typical = re.search(r"(?:all )?typical values (?:are )?at TJ\s*=\s*[+−–-]?\d+\s*(?:℃|°C)", intro, re.I)
+            voltage = sheet.params.get("vout_nom")
+            if voltage and dropout_voltage_applies(intro, voltage.value) is False:
+                continue
+            typical = re.search(r"(?:all )?typical values (?:are )?at TJ\s*[:=]\s*[+−–-]?\d+\s*(?:℃|°C)", intro, re.I)
+            temp = re.search(r"TJ\s*[:=]\s*[−–+-]?\d+\s*(?:℃|°C)\s+to\s*[+]?\d+\s*(?:℃|°C)", intro, re.I)
+            if not temp:
+                intro_no_typ = intro.replace(typical[0], " ") if typical else intro
+                temp = _TEMP_CONDITION.search(intro_no_typ.translate(_DASH))
             rows = list(_ruled_rows(table, words))
             if rows:
                 parsed.append(table.bbox)
@@ -1154,6 +1161,8 @@ def _catalog_order(doc, pages, sheet):
             saw_table = True
             for row in grid[1:]:
                 if row[header.index(part_col)].upper() != part:
+                    continue
+                if _UNORDERABLE_STATUS.search(" ".join(row)):
                     continue
                 volts = re.fullmatch(rf"({_NUM})\s*V(?:\(\w+\))?", row[header.index(volt_col)])
                 package = row[header.index("package")]
