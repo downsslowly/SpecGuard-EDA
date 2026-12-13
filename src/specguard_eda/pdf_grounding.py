@@ -112,21 +112,24 @@ def _quote_matches_page(
     page_compact: str,
     page_map: list[int],
     target_unit: str,
-) -> bool:
-    """Match quote in page text; never use compact fallback to bypass a boundary/unit rejection."""
+) -> Optional[str]:
+    """Match quote in page text and return the verbatim matched PDF substring (never caller-mangled text)."""
     if not quote_case:
-        return False
+        return None
     literal_hits = list(re.finditer(re.escape(quote_case), page_case, re.I))
     if literal_hits:
-        return any(_verify_match_boundaries(page_case, m.start(), m.end(), target_unit) for m in literal_hits)
+        for m in literal_hits:
+            if _verify_match_boundaries(page_case, m.start(), m.end(), target_unit):
+                return page_case[m.start():m.end()]
+        return None
     if len(quote_compact) < 6:
-        return False
+        return None
     for m in re.finditer(re.escape(quote_compact), page_compact, re.I):
         orig_start = page_map[m.start()]
         orig_end = page_map[m.end() - 1] + 1
         if _verify_match_boundaries(page_case, orig_start, orig_end, target_unit):
-            return True
-    return False
+            return page_case[orig_start:orig_end]
+    return None
 
 
 _QUOTE_UNIT_RE = (
@@ -372,22 +375,23 @@ def verify_grounded_spec_sheet(
                     for t in sheet.rds_on_tiers
                 )
             )
-            # 1. 原句必须在目标页中真实出现（空间映射回带空格原页文本，严禁截断数字/负号/尾随单位）
+            # 1. 原句必须在目标页中真实出现；后续数值与物理单位必须基于 PDF 实际匹配片段解析，严禁受调用方拆分单位空格欺骗（如 "500 m A"）
             unit_check = (
                 "" if (key in ("channel", "pinout", "package_pin_count") or verified_mos_rds)
                 else (param.unit or "")
             )
-            if not _quote_matches_page(quote_norm, quote_compact, page_norm, page_compact, page_map, unit_check):
+            matched_pdf_span = _quote_matches_page(quote_norm, quote_compact, page_norm, page_compact, page_map, unit_check)
+            if matched_pdf_span is None:
                 fail_reason = f"引文原句在 PDF 第 {ev.page} 页未找到真实匹配"
             else:
-                # 2. 声明数值必须在已核验的原句中出现（分类/封装计数元数据及已表格核验的 MOSFET rds_on_max 除外）
+                # 2. 声明数值必须在 PDF 实际匹配片段中以一致量级与物理单位出现（分类/封装计数元数据及已表格核验的 MOSFET rds_on_max 除外）
                 if key not in ("channel", "pinout", "package_pin_count") and not verified_mos_rds:
                     nums = [v for v in (param.value, param.min_value, param.max_value) if v is not None]
                     for v in nums:
                         if not math.isfinite(v):
                             fail_reason = f"声明数值非有限实数: {v}"
                             break
-                        if not _quote_supports_value(ev.quote, v, param.unit):
+                        if not _quote_supports_value(matched_pdf_span, v, param.unit):
                             fail_reason = f"声明数值 {v:g} {param.unit or ''} 未在已核验的 PDF 原句中以一致量级与单位出现".strip()
                             break
 
@@ -496,11 +500,15 @@ def _rds_table_rows(page, text, source):
     heading = re.search(r"(?:Electrical Characteristics|SPECIFICATIONS\s*\()[^\n]*", text, re.I)
     if not heading:
         return
-    temp_pattern = r"T[AJ]\s*=\s*[+-]?\d+(?:\.\d+)?\s*°C"
+    temp_pattern = r"T[AJ]\s*[:=]\s*[+-]?\d+(?:\.\d+)?\s*°C"
     default_temp = re.search(temp_pattern, heading[0], re.I)
     words = page.get_text("words")
-    for symbol in (w for w in words if w[4].upper() == "RDS(ON)"):
-        y = (symbol[1] + symbol[3]) / 2
+    rds_symbols = [w for w in words if w[4].upper() == "RDS(ON)"]
+    if not rds_symbols:
+        return
+    page_tables = page.find_tables().tables
+    for symbol in rds_symbols:
+        cx, y = (symbol[0] + symbol[2]) / 2, (symbol[1] + symbol[3]) / 2
         headers = [w for w in words if w[3] < y and w[4].lower().rstrip(".") == "max"]
         if not headers:
             continue
@@ -509,10 +517,24 @@ def _rds_table_rows(page, text, source):
                  and abs(w[1] - maximum[1]) < maximum[3] - maximum[1]]
         if len(units) != 1:
             continue
-        # The preceding and following symbols bound the merged resistance cell vertically.
-        neighbours = [w for w in words if w[0] < symbol[2] and w[2] > symbol[0] and w != symbol]
-        top = max((w[3] for w in neighbours if w[3] < y), default=y)
-        bottom = min((w[1] for w in neighbours if w[1] > y), default=y)
+        enclosing = next(
+            (t for t in page_tables if t.bbox[0] <= cx <= t.bbox[2] and t.bbox[1] <= y <= t.bbox[3]),
+            None,
+        )
+        # Bound vertically by neighbouring symbols inside the same table, falling back to real table bounds
+        # (never collapsing bottom/top to `y` when RDS(on) is the first or last row of a table).
+        neighbours = [
+            w for w in words
+            if w[0] < symbol[2] and w[2] > symbol[0] and w != symbol
+            and (enclosing is None or (enclosing.bbox[1] <= (w[1] + w[3]) / 2 <= enclosing.bbox[3]))
+        ]
+        default_top = max(maximum[3], enclosing.bbox[1]) if enclosing else maximum[3]
+        default_bottom = enclosing.bbox[3] if enclosing else page.rect.y1
+        top = max((w[3] for w in neighbours if w[3] < y), default=default_top)
+        bottom = min((w[1] for w in neighbours if w[1] > y), default=default_bottom)
+        if enclosing is not None:
+            top = max(top, enclosing.bbox[1])
+            bottom = min(bottom, enclosing.bbox[3])
         group = [w for w in words if top < (w[1] + w[3]) / 2 < bottom]
         unit_words = {w[4] for w in group if units[0][0] - 1 <= (w[0] + w[2]) / 2 <= units[0][2] + 1}
         # AOS prints Ω as 'W' in Adobe Symbol. Accept that glyph only in its actual font.

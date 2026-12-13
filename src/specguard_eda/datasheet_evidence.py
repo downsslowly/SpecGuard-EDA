@@ -94,10 +94,11 @@ _CURRENT_EXCLUSIONS = re.compile(
     r"(?:\b(?:peaks?|puls(?:e[ds]?|ing)|typ(?:ical(?:ly)?)?|"
     r"absolute[\s-]+max(?:imum)?|abs\.?[\s-]*max(?:imum)?|"
     r"duty|surge|burst|momentary|repetitive|single[\s-]*(?:shot|pulse)|one[\s-]*shot|"
+    r"pulse[\s-]*width|duration|on[\s-]*time|limited\s+to|must\s+not\s+exceed|"
     r"current[\s-]*limit\w*|short[\s-]*circuit\w*|fold[\s-]*back|shut[\s-]*down|quiescent|"
-    r"transient|inrush|intermittent|non[\s-]*continuous|must\s+not\s+exceed|not|cannot)\b|"
+    r"transient|inrush|intermittent|non[\s-]*continuous|not|cannot)\b|"
     r"(?<![A-Za-z0-9])i(?:_|\s*\(\s*)?p(?:k|eak)\b|"
-    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?[\s-]*(?:(?:m|u|µ|μ|n)?sec(?:ond)?s?|ms|us|µs|μs|ns|min(?:ute)?s?|s)\b|"
+    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?[\s-]*(?:(?:milli|micro|nano|kilo)?seconds?|(?:m|u|µ|μ|n)?sec(?:ond)?s?|ms|us|µs|μs|ns|min(?:ute)?s?|hr?s?|hours?|s)\b|"
     r"\bt_?(?:on|p|pulse)\s*[=≤<:])",
     re.I,
 )
@@ -149,13 +150,19 @@ def dropout_voltage_applies(condition: str, voltage: float) -> bool | None:
         "≥": lambda a, b: a >= b, ">": lambda a, b: a > b, "=": lambda a, b: a == b, ":": lambda a, b: a == b,
     }
     found = False
-    for m in re.finditer(rf"({_NUM})\s*V\s*([≤<≥>])\s*{var}", text, re.I):
+    for m in re.finditer(rf"({_NUM})\s*(m?V)\s*([≤<≥>])\s*{var}", text, re.I):
+        bound_v = quantity_in(float(m[1]), "mV" if m[2].lower() == "mv" else "V", "V")
+        if bound_v is None:
+            return None
         found = True
-        if not comparisons[m[2]](float(m[1]), voltage):
+        if not comparisons[m[3]](bound_v, voltage):
             return False
-    for m in re.finditer(rf"{var}\s*([≤<≥>=:])\s*({_NUM})\s*V\b", text, re.I):
+    for m in re.finditer(rf"{var}\s*([≤<≥>=:])\s*({_NUM})\s*(m?V)\b", text, re.I):
+        bound_v = quantity_in(float(m[2]), "mV" if m[3].lower() == "mv" else "V", "V")
+        if bound_v is None:
+            return None
         found = True
-        if not comparisons[m[1]](voltage, float(m[2])):
+        if not comparisons[m[1]](voltage, bound_v):
             return False
     if found:
         return True
@@ -557,26 +564,40 @@ def _section_footnotes(after_text: str) -> tuple[dict[str, str], list[str]]:
 
 def _iout_footnote_excludes(row: _Row, table_notes: tuple[dict[str, str], list[str]] | None) -> bool:
     """Return True if a referenced or IOUT-specific post-table footnote qualifies the rating as non-continuous."""
+    row_text = " ".join((row.label, *row.conditions, row.quote))
+    max_raw = row.values.get("MAX", "").strip()
+    max_ma = quantity_in(float(max_raw), row.unit, "mA") if (max_raw and re.fullmatch(_NUM, max_raw.translate(_DASH))) else None
+
+    def _conflicting_continuous_ceiling(text: str) -> bool:
+        """Detect explicit continuous/DC current cap lower than the printed MAX value (e.g. 'continuous limit 100 mA')."""
+        if max_ma is None or not re.search(r"\b(?:continuous|dc)\b", text, re.I):
+            return False
+        for cm in re.finditer(rf"(?<![A-Za-z0-9.])({_NUM})\s*(mA|A)\b", text.translate(_DASH), re.I):
+            cur_ma = quantity_in(float(cm.group(1)), "mA" if cm.group(2).lower() == "ma" else "A", "mA")
+            if cur_ma is not None and 0 < cur_ma < max_ma - 1e-6:
+                return True
+        return False
+
+    if _conflicting_continuous_ceiling(row_text):
+        return True
     if not table_notes:
         return False
     notes_map, free_notes = table_notes
-    row_text = " ".join((row.label, *row.conditions, row.quote))
     refs = set(re.findall(r"\((\d+|[a-z])\)", row_text, re.I))
     refs.update(re.findall(r"\bnotes?\s*(\d+)\b", row_text, re.I))
     refs.update(re.findall(r"(?:output\s+current|i_?out)\s+(\d+)\b", row_text, re.I))
-    for r in refs:
-        note = notes_map.get(r.lower())
-        if note and _CURRENT_EXCLUSIONS.search(note):
-            return True
-    max_raw = row.values.get("MAX", "").strip()
     val_pat = (
         re.compile(rf"(?<![\d.]){re.escape(max_raw)}\s*{re.escape(row.unit)}\b", re.I)
         if max_raw and row.unit else None
     )
+    for r in refs:
+        note = notes_map.get(r.lower())
+        if note and (_CURRENT_EXCLUSIONS.search(note) or _conflicting_continuous_ceiling(note)):
+            return True
     for note in free_notes:
-        if not _CURRENT_EXCLUSIONS.search(note):
+        if not (_CURRENT_EXCLUSIONS.search(note) or _conflicting_continuous_ceiling(note)):
             continue
-        if (re.search(r"\b(?:i_?out|output\s+current|load\s+current|continuous\s+(?:output\s+|load\s+)?current)\b", note, re.I)
+        if (re.search(r"\b(?:i_?out|output\s+current|load\s+current|continuous\s+(?:output\s+|load\s+)?current|continuous\s+limit)\b", note, re.I)
                 or (val_pat and val_pat.search(note))):
             return True
     return False
@@ -786,7 +807,7 @@ def _read_tables(doc, pages, sheet, style, drawing, codes):
             heading_index = max(i for i, line in enumerate(previous) if line == heading)
             intro = " ".join(previous[heading_index + 1:])
             voltage = sheet.params.get("vout_nom")
-            if voltage and dropout_voltage_applies(intro, voltage.value) is False:
+            if voltage and dropout_voltage_applies(intro, voltage.value) is not True:
                 parsed.append(table.bbox)
                 continue
             typical = re.search(r"(?:all )?typical values (?:are )?at TJ\s*[:=]\s*[+−–-]?\d+\s*(?:℃|°C)", intro, re.I)
@@ -808,7 +829,7 @@ def _read_tables(doc, pages, sheet, style, drawing, codes):
                        and y0 <= (w[1] + w[3]) / 2 < y1 for x0, y0, x1, y1 in parsed)]
             voltage = sheet.params.get("vout_nom")
             for section, intro, row in _plain_rows(outside, include_intro=True):
-                if voltage and intro and dropout_voltage_applies(intro, voltage.value) is False:
+                if voltage and intro and dropout_voltage_applies(intro, voltage.value) is not True:
                     continue
                 t_m = _TEMP_CONDITION.search(intro.translate(_DASH)) if intro else None
                 _read_row(sheet, n, section, row, drawing, codes, t_m[0] if t_m else "", "", dropouts, ambiguous)

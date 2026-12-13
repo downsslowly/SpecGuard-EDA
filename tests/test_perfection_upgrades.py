@@ -1103,6 +1103,7 @@ def test_ti_read_tables_blocks_split_line_vout_mismatch_and_inherits_colon_temp(
 @pytest.mark.parametrize("maker", [
     "Active-Semi (non-TI)", "非TI", "Not Texas Instruments", "Non TI Vendor",
     "Not TI (Texas Instruments)", "非TI（德州仪器）",
+    "Not made by TI (Texas Instruments)", "非由TI（德州仪器）生产", "Not manufactured by Texas Instruments",
 ])
 def test_negated_vendor_names_never_collapse_to_ti(maker):
     assert eco_transaction._canonical_manufacturer(maker) != "texas instruments"
@@ -1162,7 +1163,7 @@ def test_unmodified_tlv755p_truncated_unit_cannot_forge_500a_pass():
                     quote="IOUT Output current 0 500",
                 ),
             ),
-            # Also try space-mangled quote to trigger compact fallback path directly.
+            # Also try space-mangled compact bypass AND SI-prefix splitting ("500 m A" for "500 mA")!
             "iout_compact": SpecParameter(
                 name="iout_compact", value=500.0, max_value=500.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
                 evidence=EvidenceRef(
@@ -1171,10 +1172,18 @@ def test_unmodified_tlv755p_truncated_unit_cannot_forge_500a_pass():
                     quote="IOUTOutputcurrent0500",
                 ),
             ),
+            "iout_split_si": SpecParameter(
+                name="iout_split_si", value=500.0, max_value=500.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="TLV75533PDBVR", datasheet_file=str(tlv_pdf), doc_revision="SBVS320D",
+                    section="Recommended Operating Conditions", page=4,
+                    quote="IOUT Output current 0 500 m A",
+                ),
+            ),
         },
     )
     verified, rejected = verify_grounded_spec_sheet(tlv_pdf, cand_raw)
-    assert {r["param"] for r in rejected} == {"iout_max", "iout_compact"}
+    assert {r["param"] for r in rejected} == {"iout_max", "iout_compact", "iout_split_si"}
     assert "iout_max" not in verified.params
 
     # Honest 500 mA quote still passes grounding and REJECTS a 1.2 A board load (-0.70 A).
@@ -1292,9 +1301,9 @@ def test_ti_read_tables_path_excludes_1v8_table_from_plain_rows_and_blocks_msec_
             (["5.3 Recommended Operating Conditions"], [_COLUMNS, ("VIN", "", "1.5", "", "5.5", "V"),
                                                         ("IOUT Output current", "", "0", "", "500", "mA"),
                                                         ("TJ", "", "-40", "", "125", "°C")]),
-            (["5.5 Electrical Characteristics", "VOUT = 1.8 V, TJ = -40°C to +125°C"],
+            (["5.5 Electrical Characteristics", "VOUT = 1800 mV, TJ = -40°C to +125°C"],
              [_COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V")]),
-            (["5.5 Electrical Characteristics", "VOUT = 3.3 V, TJ = -40°C to +125°C"],
+            (["5.5 Electrical Characteristics", "VOUT = 3300 mV, TJ = -40°C to +125°C"],
              [_COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.45", "V")]),
         ]:
             y += 8
@@ -1317,12 +1326,15 @@ def test_ti_read_tables_path_excludes_1v8_table_from_plain_rows_and_blocks_msec_
                        if c.check_id == "dropout")
     assert dcheck_full.status == SignOffStatus.REJECT and dcheck_full.margin == -0.35
 
-    # Case B: 10 msec only / mixed DC+10msec / timed post-table footnote MUST all exclude iout_max!
+    # Case B: 10 msec / milliseconds / mixed DC+timed / timed post-table footnote MUST all exclude iout_max!
     for idx, (row, notes) in enumerate([
         (("IOUT Output current", "10 msec only", "0", "", "500", "mA"), ()),
         (("IOUT Output current", "DC 100 mA; 500 mA for 10 msec only", "0", "", "500", "mA"), ()),
+        (("IOUT Output current", "DC 100 mA; 500 mA for 10 milliseconds only", "0", "", "500", "mA"), ()),
         (("IOUT Output current (1)", "", "0", "", "500", "mA"),
          ("(1) 500 mA is for 10 ms only; continuous output current must not exceed 100 mA.",)),
+        (("IOUT Output current (1)", "", "0", "", "500", "mA"),
+         ("(1) Continuous limit 100 mA; 500 mA is for 10 milliseconds only.",)),
     ]):
         bad_pdf = _build_ti_pdf(f"ti_bad_{idx}.pdf", row, notes)
         s_bad = extract_datasheet(bad_pdf, "ZX930033PDBVR")
@@ -1358,6 +1370,53 @@ def test_mosfet_pdf_repeated_vgs_hot_row_still_governs_70c_signoff(tmp_path, swa
             page.insert_text((510, y), unit_s, fontname="uni", fontsize=9)
             y += 18
         page.insert_text((170, 150), "gfs", fontname="uni", fontsize=9)
+        doc.save(copy_pdf)
+
+    sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")
+    cond = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                    ambient_temp_max_c=70)
+    res = evaluate_mosfet_substitution(sheet, sheet, cond)
+    power = next(c for c in res.checks if c.check_id == "rds_on_power")
+    assert res.status == power.status == SignOffStatus.REJECT
+    assert power.pd_est_w == 0.42 and power.margin == -0.02 and "@ TJ=125 °C" in power.formula
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_mosfet_bordered_table_last_row_rdson_captures_all_temp_subrows(tmp_path, swap):
+    # Exact P0 #4 repro: RDS(on) is the LAST item in a bordered PDF table (NO parameter symbol below it!).
+    # Both row orders (75°C -> 125°C and 125°C -> 75°C) MUST capture 125°C / 105 mΩ and output REJECT 0.42 W.
+    copy_pdf = tmp_path / f"si_bordered_last_{swap}.pdf"
+    with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
+        page = doc.new_page(pno=2, width=612, height=792)
+        font = pymupdf.Font("cjk")
+        page.insert_font(fontname="uni", fontbuffer=font.buffer)
+        page.insert_text((36, 48), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
+        cols = [(36, 130), (166, 70), (236, 210), (446, 54), (500, 54)]
+        # Header row
+        y = 64
+        for (x, w), text in zip(cols, ("Parameter", "Symbol", "Test Conditions", "Max", "Unit")):
+            page.draw_rect((x, y, x + w, y + 20))
+            page.insert_text((x + 4, y + 14), text, fontname="uni", fontsize=9)
+        y += 20
+        # RDS(on) merged cell as the FINAL row of the bordered table (no row below it!)
+        rows = [
+            ("VGS = 2.5 V, ID = 2 A, TJ = 75 °C", "90", "mΩ"),
+            ("VGS = 2.5 V, ID = 2 A, TJ = 125 °C", "105", "mΩ"),
+        ]
+        if swap:
+            rows.reverse()
+        row_h = 20
+        total_h = row_h * len(rows)
+        page.draw_rect((36, y, 166, y + total_h))
+        page.insert_text((40, y + 14), "On-Resistance", fontname="uni", fontsize=9)
+        page.draw_rect((166, y, 236, y + total_h))
+        page.insert_text((170, y + 14), "RDS(on)", fontname="uni", fontsize=9)
+        for idx_r, (cond_s, val_s, unit_s) in enumerate(rows):
+            ry = y + idx_r * row_h
+            for (x, w), text in zip(cols[2:], (cond_s, val_s, unit_s)):
+                page.draw_rect((x, ry, x + w, ry + row_h))
+                page.insert_text((x + 4, ry + 14), text, fontname="uni", fontsize=8)
         doc.save(copy_pdf)
 
     sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")

@@ -61,10 +61,11 @@ _MANUFACTURER_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
-_NEGATED_VENDOR_PREFIX = re.compile(
-    r"(?:(?:^|[\s(/,;:\-–—])(?:non[\s-]*|not\s+|no\s+|except\s+|without\s+)|(?:非|不是|不为|无)\s*)$",
+_NEGATED_CLAUSE_RE = re.compile(
+    r"(?:\b(?:non|not|never|neither|without|except|other\s+than)\b|\bno\s+|(?:非|不是|不为|并非|绝非|无|除))",
     re.I,
 )
+_CLAUSE_BREAK_RE = re.compile(r"[,;/(（]")
 
 
 def _alias_negated(alias: str, text: str) -> bool:
@@ -73,7 +74,15 @@ def _alias_negated(alias: str, text: str) -> bool:
         if alias.isascii()
         else re.compile(re.escape(alias))
     )
-    return any(_NEGATED_VENDOR_PREFIX.search(text[:m.start()]) for m in pat.finditer(text))
+    for m in pat.finditer(text):
+        prefix = text[:m.start()]
+        # Inspect the active clause preceding the alias match so natural negations like
+        # "Not made by TI (Texas Instruments)" or "非由TI（德州仪器）生产" are caught reliably.
+        parts = _CLAUSE_BREAK_RE.split(prefix)
+        clause = parts[-1] if parts else prefix
+        if _NEGATED_CLAUSE_RE.search(clause):
+            return True
+    return False
 
 
 def _alias_matches(alias: str, text: str) -> bool:
@@ -83,7 +92,10 @@ def _alias_matches(alias: str, text: str) -> bool:
         else re.compile(re.escape(alias))
     )
     for m in pat.finditer(text):
-        if not _NEGATED_VENDOR_PREFIX.search(text[:m.start()]):
+        prefix = text[:m.start()]
+        parts = _CLAUSE_BREAK_RE.split(prefix)
+        clause = parts[-1] if parts else prefix
+        if not _NEGATED_CLAUSE_RE.search(clause):
             return True
     return False
 
