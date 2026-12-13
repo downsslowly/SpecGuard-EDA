@@ -91,9 +91,14 @@ def rated_load_current(text: str) -> tuple[float, SpecValueType, str] | None:
 
 
 _CURRENT_EXCLUSIONS = re.compile(
-    r"\b(?:peaks?|puls(?:e[ds]?|ing)|typ(?:ical(?:ly)?)?|absolute\s+max(?:imum)?|abs\.?\s*max(?:imum)?|"
+    r"(?:\b(?:peaks?|i_?p(?:k|eak)|puls(?:e[ds]?|ing)|typ(?:ical(?:ly)?)?|"
+    r"absolute[\s-]+max(?:imum)?|abs\.?[\s-]*max(?:imum)?|"
+    r"duty[\s-]*cycle|duty[\s-]*factor|surge|burst|momentary|repetitive|single[\s-]*shot|"
     r"current[\s-]*limit\w*|short[\s-]*circuit\w*|fold[\s-]*back|shut[\s-]*down|quiescent|"
-    r"transient|inrush|intermittent|non[\s-]*continuous|not|cannot)\b", re.I,
+    r"transient|inrush|intermittent|non[\s-]*continuous|not|cannot)\b|"
+    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?\s*(?:ms|us|µs|μs|ns)\b|"
+    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?\s*%\s*(?:duty|d\.?c\.?)\b)",
+    re.I,
 )
 
 
@@ -140,14 +145,14 @@ def dropout_voltage_applies(condition: str, voltage: float) -> bool | None:
     var = r"\bV_?(?:OUT|O)(?:\(NOM\))?"
     comparisons = {
         "≤": lambda a, b: a <= b, "<": lambda a, b: a < b,
-        "≥": lambda a, b: a >= b, ">": lambda a, b: a > b, "=": lambda a, b: a == b,
+        "≥": lambda a, b: a >= b, ">": lambda a, b: a > b, "=": lambda a, b: a == b, ":": lambda a, b: a == b,
     }
     found = False
     for m in re.finditer(rf"({_NUM})\s*V\s*([≤<≥>])\s*{var}", text, re.I):
         found = True
         if not comparisons[m[2]](float(m[1]), voltage):
             return False
-    for m in re.finditer(rf"{var}\s*([≤<≥>=])\s*({_NUM})\s*V\b", text, re.I):
+    for m in re.finditer(rf"{var}\s*([≤<≥>=:])\s*({_NUM})\s*V\b", text, re.I):
         found = True
         if not comparisons[m[1]](voltage, float(m[2])):
             return False
@@ -155,14 +160,15 @@ def dropout_voltage_applies(condition: str, voltage: float) -> bool | None:
         return True
     # A percentage of nominal output defines the measurement rather than a voltage option.
     text = re.sub(rf"{var}\s*=\s*{_NUM}\s*%\s*[x×*]\s*{var}", "", text, flags=re.I)
-    if re.search(rf"{var}\s*[=<>≤≥]|[<>≤≥]\s*{var}", text, re.I):
+    if re.search(rf"{var}\s*[=<>≤≥:]|[<>≤≥]\s*{var}", text, re.I):
         return None
     return True
 
 
 _TEMP_CONDITION = re.compile(
     rf"(?:{_NUM}\s*(?:°\s*C|℃)\s*(?:≤|<=)\s*T_?[JA]\s*(?:≤|<=)\s*{_NUM}\s*(?:°\s*C|℃)"
-    rf"|\bT_?[JA]\s*=\s*{_NUM}\s*(?:°\s*C|℃)(?:\s*(?:to|~)\s*{_NUM}\s*(?:°\s*C|℃))?)", re.I,
+    rf"|\bT_?[JA]\s*[:=]\s*{_NUM}\s*(?:°\s*C|℃)?\s*(?:to|~)\s*{_NUM}\s*(?:°\s*C|℃)"
+    rf"|\bT_?[JA]\s*[:=]\s*{_NUM}\s*(?:°\s*C|℃))", re.I,
 )
 
 
@@ -206,6 +212,13 @@ _ORDER_HEADER = re.compile(
     r"(?:[•●■\d.]+\s*)?(?:Ordering (?:Information|Guide)|Package Option Addendum|"
     r"Device Options|Orderable Devices|Selection (?:Table|Guide)|Part Number Selection)(?:\s*\(continued\))?", re.I,
 )
+_UNORDERABLE_STATUS = re.compile(
+    r"\b(?:example|obsolete|discontinued|not\s+available|not\s+orderable|"
+    r"do\s+not\s+order|nrnd|not\s+recommended(?:\s+for\s+new\s+designs?)?|"
+    r"end[\s-]+of[\s-]+life|eol|lifebuy|last[\s-]+time[\s-]+buy|preview(?:\s+only)?|sample\s+only)\b",
+    re.I,
+)
+_VOUT_HEADER_RE = re.compile(r"\bV_?(?:OUT|O)(?:\(NOM\))?\s*[:=<>≤≥]", re.I)
 _SECTION_END = re.compile(
     r"^(?:[\d.]+\s+)?(?:Absolute|Operating|Recommended|Electrical|Thermal|Pin |DC Characteristics|"
     r"Application|Description|Features|Typical|Marking|Package Dimensions|Specifications)", re.I,
@@ -228,7 +241,7 @@ def _order_information(sheet, pages):
                 pkg = _PACKAGE.search(line)
                 if pkg:
                     codes.add(pkg[2])
-                if not pkg or not re.match(rf"^{part}\s", line, re.I) or orderable:
+                if not pkg or not re.match(rf"^{part}\s", line, re.I) or orderable or _UNORDERABLE_STATUS.search(line):
                     continue
                 style, drawing, pins = pkg.groups()
                 sheet.package = f"{style}-{pins} ({drawing})"
@@ -257,7 +270,7 @@ def _order_information(sheet, pages):
             if _SECTION_END.match(line):
                 order_heading = ""
             if (not order_heading or not token.search(line)
-                    or re.search(r"\b(?:example|obsolete|discontinued|not available|not orderable)\b", line, re.I)):
+                    or _UNORDERABLE_STATUS.search(line)):
                 continue
             orderable = True
             if not token.match(line):
@@ -365,7 +378,10 @@ def _plain_rows(words, *, generic=False):
         if _SPEC_HEADING.fullmatch(text) or (generic and _GENERIC_HEADING.search(text)):
             section, columns = text, []
             continue
-        if generic and section and not columns and (_TEMP_CONDITION.search(text) or (_CURRENT_EXCLUSIONS.search(text) and not re.search(r"\bunits?\b", text, re.I))):
+        if generic and section and not columns and (
+                _TEMP_CONDITION.search(text.translate(_DASH))
+                or _VOUT_HEADER_RE.search(text)
+                or (_CURRENT_EXCLUSIONS.search(text) and not re.search(r"\bunits?\b", text, re.I))):
             section += " " + text
             continue
         if re.match(r"^(?:\d+(?:\.\d+)+\s+\w|Typical Characteristics|Thermal Information|ESD Ratings)\b", text, re.I):
@@ -876,7 +892,7 @@ def _generic_current(sheet, pages, grade_ok):
         sheet.params["iout_max"] = found[0]
 
 
-def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant):
+def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant, fixed_voltage=None):
     """One path for ruled and unruled rows. Both inherit the same variant and temperature gates."""
     dropouts, ambiguous, thermal = [], set(), []
     for n, page in enumerate(doc, 1):
@@ -892,7 +908,9 @@ def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant):
             intro = before[before.rfind("\n", 0, headings[-1].start()) + 1:]
             for header in table.rows[:3]:
                 title = _words_text(_in_rect(words, header.bbox))
-                if _TEMP_CONDITION.search(title.translate(_DASH)) or re.search(rf"\b{re.escape(family)}", title, re.I):
+                if (_TEMP_CONDITION.search(title.translate(_DASH))
+                        or _VOUT_HEADER_RE.search(title)
+                        or re.search(rf"\b{re.escape(family)}", title, re.I)):
                     intro += " " + title
                 if re.search(r"\bunits?\b", title, re.I):
                     break
@@ -908,6 +926,11 @@ def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant):
                 continue
             context = " ".join([heading, row.label, *row.conditions])
             if not grade_ok(context):
+                continue
+            target_vout = fixed_voltage if fixed_voltage is not None else (
+                sheet.params["vout_nom"].value if "vout_nom" in sheet.params else None
+            )
+            if target_vout is not None and dropout_voltage_applies(heading, target_vout) is not True:
                 continue
             variants = re.findall(rf"\b({re.escape(family)}[A-Z0-9]+)\b", context, re.I)
             if any(v.upper() != variant for v in variants):
@@ -1017,6 +1040,8 @@ def _extract_generic_ldo_fallback(doc, pages, sheet, *, listed=False):
                 if not re.search(r"ordering\s+information|product\s+classification", page_text, re.I):
                     continue
                 for line in page_text.splitlines():
+                    if _UNORDERABLE_STATUS.search(line):
+                        continue
                     for code_tok in candidate_codes:
                         for pattern, pkg_name, pins in package_patterns:
                             m_map = re.search(rf"(?<![A-Z0-9]){re.escape(code_tok)}(?:\s*-\s*[A-Z0-9]+)?\s*(?::|\s{{2,}})\s*({pattern})", line, re.I)
@@ -1050,7 +1075,7 @@ def _extract_generic_ldo_fallback(doc, pages, sheet, *, listed=False):
 
     _fallback_pin_table(doc, pages, sheet)
 
-    ambiguous = _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant)
+    ambiguous = _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant, fixed_voltage=fixed_voltage)
     if "iout_max" not in sheet.params and "iout_max" not in ambiguous:
         _generic_current(sheet, pages, grade_ok)
     return listed or decoded

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -60,6 +61,12 @@ _MANUFACTURER_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
+def _alias_matches(alias: str, text: str) -> bool:
+    if alias.isascii():
+        return re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", text) is not None
+    return alias in text
+
+
 def _canonical_manufacturer(name: Optional[str]) -> Optional[str]:
     if not name:
         return None
@@ -67,7 +74,7 @@ def _canonical_manufacturer(name: Optional[str]) -> Optional[str]:
     if not low:
         return None
     for canon, aliases in _MANUFACTURER_ALIASES.items():
-        if any(a in low for a in aliases):
+        if any(_alias_matches(a, low) for a in aliases):
             return canon
     return low
 

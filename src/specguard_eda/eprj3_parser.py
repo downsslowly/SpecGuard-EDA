@@ -769,7 +769,7 @@ def _parse_voltage_from_net(net_name: Optional[str]) -> Optional[float]:
     if not net_name:
         return None
     upper = net_name.upper().strip()
-    if (any(re.fullmatch(r"(?:A|D|P)?GND\d*|VSS[A-Z0-9]*", tok) for tok in re.split(r"[^A-Z0-9]+", upper))
+    if (any(re.fullmatch(r"[A-Z0-9]*GND[A-Z0-9]*|[A-Z]*VSS[A-Z0-9]*", tok) for tok in re.split(r"[^A-Z0-9]+", upper))
             or re.search(r"[-−]\s*(?:\d|V\d)", upper)):
         return None
     values = []
@@ -836,12 +836,17 @@ def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
         if passive:
             risk = "PASSIVE_REVIEW"
             action = "无源/接插件 · 仅核额定耐压/容值。"
+        elif len(voltages) >= 2:
+            risk = "SPLIT_RAIL_HIGH_RISK"
+            has_unknown = any(p["inferred_voltage_v"] is None for p in placements)
+            action = (
+                "已识别多档不同供电轨（且含未标电压轨），必须逐位号核对实际电压范围并分别签核。"
+                if has_unknown else
+                "供电轨不同，逐位号核对实际电压范围并分别签核。"
+            )
         elif len(refs) > 1 and any(p["inferred_voltage_v"] is None for p in placements):
             risk = "MULTI_INSTANCE_CHECK_RAIL"
             action = "电压标识不完整，逐位号核对实际轨压、极性与负载。"
-        elif len(voltages) >= 2:
-            risk = "SPLIT_RAIL_HIGH_RISK"
-            action = "供电轨不同，逐位号核对实际电压范围并分别签核。"
         elif len(refs) > 1 and len(voltages) == 1:
             risk = "SAME_VOLTAGE_MULTI_RAIL"
             action = "各位号推断为同一电压，核对负载与手册额定值。"

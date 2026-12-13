@@ -271,13 +271,19 @@ def evaluate_mosfet_substitution(
     ambient = condition.ambient_temp_max_c
     hot_limit = None
     if tier and ambient is not None and ambient > 25 and not p_gaps:
-        hot_limit = min((lim for lim in tier.temperature_limits if lim.tj_c >= ambient and lim.quote.strip()),
-                        key=lambda lim: (lim.tj_c, -lim.rds_on_max_mohm), default=None)
+        # Select the worst-case (highest guaranteed RDS(on)_max) among limits covering TA,
+        # never optimistically trusting an intermediate TJ limit (e.g. 75 °C) when TJ = TA + Pd*RθJA is unproven.
+        hot_limit = max((lim for lim in tier.temperature_limits if lim.tj_c >= ambient and lim.quote.strip()),
+                        key=lambda lim: (lim.rds_on_max_mohm, lim.tj_c), default=None)
         if hot_limit:
             gate_label += f" @ TJ={hot_limit.tj_c:g} °C"
             p_evs.append(tier.model_copy(update={"quote": hot_limit.quote}))
+    hot_tj_conservative = bool(hot_limit and hot_limit.tj_c >= 125.0)
     if hot_limit:
-        pd_note += f"已使用 TJ={hot_limit.tj_c:g} °C 的保证电阻 {hot_limit.rds_on_max_mohm:g} mΩ。"
+        used_mohm = max(tier.rds_on_max_mohm, hot_limit.rds_on_max_mohm) if tier else hot_limit.rds_on_max_mohm
+        pd_note += f"已使用较保守的 TJ={hot_limit.tj_c:g} °C 保证电阻 {used_mohm:g} mΩ。"
+        if not hot_tj_conservative:
+            pd_note += f"实际结温尚未证明 <= {hot_limit.tj_c:g} °C，仍需复核更高结温裕量。"
     elif tier and tier.temperature_condition:
         pd_note += f"RDS(on)_max {gate_label} 的手册测试温度为 {tier.temperature_condition}。"
     if p_gaps:
@@ -288,7 +294,7 @@ def evaluate_mosfet_substitution(
             selected_rds_on_tier=tier, evidence=p_evs, missing_evidence=p_gaps,
         ))
     else:
-        resistance = hot_limit.rds_on_max_mohm if hot_limit else tier.rds_on_max_mohm
+        resistance = max(tier.rds_on_max_mohm, hot_limit.rds_on_max_mohm) if hot_limit else tier.rds_on_max_mohm
         selected = tier.model_copy(update={"rds_on_max_mohm": resistance, "quote": hot_limit.quote,
                                           "temperature_condition": f"TJ={hot_limit.tj_c:g} °C"}) if hot_limit else tier
         rds_ohm = Decimal(str(resistance)) / 1000
@@ -335,6 +341,13 @@ def evaluate_mosfet_substitution(
                 f"高温提示（TA = {ambient:g} °C）：仅有 25 °C 档 RDS(on)_max = {tier.rds_on_max_mohm:g} mΩ，"
                 "未计入导通电阻正温度系数温漂，需复核高温损耗和板级散热裕量。"
             )
+    elif ambient > 25 and hot_limit and not hot_tj_conservative:
+        scope = "ambient_derated_hot_tj_unproven"
+        used_mohm = max(tier.rds_on_max_mohm, hot_limit.rds_on_max_mohm) if tier else hot_limit.rds_on_max_mohm
+        warnings.append(
+            f"高温提示（TA = {ambient:g} °C）：已按 TJ={hot_limit.tj_c:g} °C 档 RDS(on)_max = {used_mohm:g} mΩ 核算，"
+            f"但尚未证明实际结温 TJ <= {hot_limit.tj_c:g} °C，需复核更高结温下的正温度系数温漂与板级散热裕量。"
+        )
     elif p_gaps:
         scope = "ambient_ratings_unverified"
     else:

@@ -744,3 +744,229 @@ def test_recommended_current_must_not_override_an_ambiguous_max_column(tmp_path)
         ("Parameter", "Conditions", "Min", "Max", "Max", "Unit"),
         ("IOUT", "", "0", "700", "100", "mA")])
     assert "iout_max" not in _ldo(tmp_path, tables=[table]).params
+
+
+# ---------------------------------------------------------------------------
+# Adversarial Audit Closure Tests (10 Surgical Security Loopholes)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("first_k", [True, False])
+def test_mosfet_multipart_vds_vgs_order_independent_and_rejects_ambiguous(tmp_path, first_k):
+    rows = [
+        ("2N7002K Drain-Source Voltage VDSS 60 V", "2N7002K Gate-Source Voltage VGSS ±20 V"),
+        ("2N7002 Drain-Source Voltage VDSS 20 V", "2N7002 Gate-Source Voltage VGSS ±12 V"),
+    ]
+    if not first_k:
+        rows.reverse()
+    lines = [
+        "2N7002 / 2N7002K N-Channel MOSFET Rev. A",
+        "SOT-23",
+        "1=Gate, 2=Source, 3=Drain",
+        "Absolute Maximum Ratings",
+        rows[0][0], rows[0][1],
+        rows[1][0], rows[1][1],
+    ]
+    pdf = _pdf(tmp_path, lines, filename=f"multipart_{first_k}.pdf")
+    s_base = extract_mosfet_datasheet(pdf, "2N7002")
+    s_k = extract_mosfet_datasheet(pdf, "2N7002K")
+    assert s_base.params["vds_max"].value == 20.0 and s_base.params["vgs_max"].value == 12.0
+    assert s_k.params["vds_max"].value == 60.0 and s_k.params["vgs_max"].value == 20.0
+    cond = MosfetOperatingCondition(refdes="Q2", channel="N", vds_max_v=24.0, vgs_drive_max_v=5.0,
+                                    vgs_drive_min_v=3.3, id_max_a=0.2, id_rms_a=0.2)
+    res = evaluate_mosfet_substitution(s_base, s_base, cond)
+    vds_check = next(c for c in res.checks if c.check_id == "vds_max")
+    assert res.status == vds_check.status == SignOffStatus.REJECT and vds_check.margin == -4.0
+
+    # Unscoped conflicting multi-part rows or multi-column rows MUST stay missing (never first-match-wins).
+    ambig_pdf = _pdf(tmp_path, [
+        "2N7002 / 2N7002K N-Channel MOSFET Rev. A",
+        "Absolute Maximum Ratings",
+        "Drain-Source Voltage VDSS 60 V",
+        "Drain-Source Voltage VDSS 20 V",
+        "Gate-Source Voltage VGSS ±20 ±12 V",
+    ], filename=f"ambig_{first_k}.pdf")
+    s_amb = extract_mosfet_datasheet(ambig_pdf, "2N7002")
+    assert "vds_max" not in s_amb.params and "vds_max" in s_amb.missing_fields
+    assert "vgs_max" not in s_amb.params and "vgs_max" in s_amb.missing_fields
+
+
+def test_verify_grounded_spec_sheet_rejects_substring_and_unit_mismatch(tmp_path):
+    from specguard_eda.models import DeviceSpecSheet, EvidenceRef, SpecParameter, SpecValueType
+    from specguard_eda.pdf_grounding import verify_grounded_spec_sheet
+
+    pdf = _pdf(tmp_path, [
+        "TESTIC-3000 Rev. A",
+        "Output Current 0.3 A",
+        "Standby Current 3 mA",
+        "Voltage Reference 3 V",
+        "Continuous Load 3000 mA",
+        "IOUT 1 3 mA",
+        "Operating Input Voltage VIN = 1.8-5.5V",
+    ], filename="grounding_units.pdf")
+
+    def _p(name, val, unit, quote):
+        return SpecParameter(
+            name=name, value=val, max_value=val, unit=unit, value_type=SpecValueType.GUARANTEED_MAX,
+            evidence=EvidenceRef(part_number="TESTIC-3000", datasheet_file=str(pdf),
+                                 doc_revision="Rev. A", section="Operating Conditions", page=1, quote=quote),
+        )
+
+    sheet = DeviceSpecSheet(
+        part_number="TESTIC-3000", doc_revision="Rev. A", datasheet_file=str(pdf),
+        package="SOIC-8", pinout={"1": "VIN"},
+        params={
+            "bad_sub": _p("bad_sub", 3.0, "A", "Output Current 0.3 A"),
+            "bad_unit": _p("bad_unit", 3.0, "A", "Standby Current 3 mA"),
+            "bad_dim": _p("bad_dim", 3.0, "A", "Voltage Reference 3 V"),
+            "bad_row_unit": _p("bad_row_unit", 3.0, "A", "IOUT 1 3 mA"),
+            "good_si": _p("good_si", 3.0, "A", "Continuous Load 3000 mA"),
+            "good_range": _p("good_range", 5.5, "V", "Operating Input Voltage VIN = 1.8-5.5V"),
+        },
+    )
+    verified, rejected = verify_grounded_spec_sheet(pdf, sheet)
+    assert {r["param"] for r in rejected} == {"bad_sub", "bad_unit", "bad_dim", "bad_row_unit"}
+    assert set(verified.params) == {"good_si", "good_range"}
+
+
+def test_ldo_vin_abs_max_enforced_even_when_vin_rec_max_passes_across_entries(tmp_path):
+    orig = extract_datasheet(ROOT / "datasheets/tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(ROOT / "datasheets/tlv755p.pdf", "TLV75533PDBVR")
+    # Force contradictory vin_abs_max = 5.0 V while vin_rec_max = 5.5 V, tested at board 5.25 V.
+    cand_mod = cand.model_copy(deep=True)
+    cand_mod.params["vin_abs_max"] = cand_mod.params["vin_abs_max"].model_copy(update={"value": 5.0, "max_value": 5.0})
+    cond = OperatingCondition(refdes="U3", vin_min_v=4.5, vin_max_v=5.25, vout_expected_v=3.3,
+                              iout_max_ma=220.0, en_high_min_v=1.8, en_low_max_v=0.15, cout_effective_uf=1.4)
+
+    direct = evaluate_ldo_substitution(orig, cand_mod, cond)
+    vin_check = next(c for c in direct.checks if c.check_id == "vin_rec_max")
+    assert direct.status == vin_check.status == SignOffStatus.REJECT
+    assert vin_check.margin == -0.25 and "超出绝对最大值" in vin_check.reason
+
+    # Verify CLI and compare_candidates also enforce vin_abs_max when supplied via evidence JSON.
+    overlay = tmp_path / "tight_abs.json"
+    overlay.write_text(json.dumps({
+        "part_number": cand_mod.part_number,
+        "params": {"vin_abs_max": cand_mod.params["vin_abs_max"].model_dump(mode="json")},
+    }), encoding="utf-8")
+    out_cli = tmp_path / "cli_abs.json"
+    rc = cli.main([
+        "signoff", "--project", str(LDO_BOARD),
+        "--orig-part", "TPS7A2033PDBVR", "--cand-part", "TLV75533PDBVR",
+        "--orig-pdf", str(ROOT / "datasheets/tps7a20.pdf"),
+        "--cand-pdf", str(ROOT / "datasheets/tlv755p.pdf"),
+        "--cand-evidence", str(overlay),
+        "--conditions", str(ROOT / "cases/conditions/case1_u3_pass.json"),
+        "--out-json", str(out_cli),
+    ])
+    assert rc == 2
+    cli_rows = json.loads(out_cli.read_text(encoding="utf-8"))
+    assert cli_rows[0]["status"] == "REJECT"
+
+
+@pytest.mark.parametrize("line", [
+    "Continuous output current: 800 mA (10 ms only, duty cycle 1%).",
+    "Continuous output current: 800 mA (Ipk).",
+    "Continuous output current: 800 mA (I_peak).",
+    "Continuous output current: 800 mA (absolute-max).",
+    "Continuous output current: 800 mA (500 µs surge).",
+    "Continuous output current: 800 mA (1% duty).",
+])
+def test_current_exclusions_block_duration_duty_cycle_ipk_and_hyphenated_abs_max(tmp_path, line):
+    s = _ldo(tmp_path, [line])
+    assert "iout_max" not in s.params and "iout_max" in s.missing_fields
+
+
+@pytest.mark.parametrize("status_text", [
+    "Do not order", "NRND", "Not recommended for new designs",
+    "End of life", "EOL", "Preview only", "Sample only",
+])
+def test_unorderable_rows_do_not_order_and_nrnd_rejected(tmp_path, status_text):
+    s = _ldo(tmp_path, order=f"ZX9100-3.3  ({status_text})")
+    assert "part_number" in s.missing_fields
+    assert evaluate_ldo_substitution(s, s, OperatingCondition(refdes="U1")).status != SignOffStatus.PASS
+
+
+def test_table_header_vout_mismatch_and_colon_temperature_syntax(tmp_path):
+    tables = [
+        ("Recommended Operating Conditions", [_COLUMNS, ("TJ", "", "-40", "", "125", "°C")]),
+        ("Electrical Characteristics (VOUT = 1.8 V, TJ: 25 °C)",
+         [_COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V")]),
+        ("Electrical Characteristics (VOUT = 3.3 V, TJ: 25 °C)",
+         [_COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.45", "V")]),
+    ]
+    s = _ldo(tmp_path, tables=tables)
+    assert s.params["dropout_v"].value == 0.45
+    assert "TJ: 25 °C" in (s.params["dropout_v"].condition or "")
+    cond = OperatingCondition(refdes="U1", vin_min_v=4.8, iout_max_ma=200, vout_expected_v=3.3, ambient_temp_max_c=85)
+    check = next(c for c in evaluate_ldo_substitution(s, s, cond, require_thermal_check=True).checks
+                 if c.check_id == "dropout")
+    assert check.status == SignOffStatus.MANUAL_REVIEW
+
+    # If only the mismatched VOUT = 1.8 V table exists, 3.3 V candidate MUST NOT inherit its dropout.
+    only_wrong = _ldo(tmp_path, tables=tables[:2])
+    assert "dropout_v" not in only_wrong.params
+
+
+def test_canonical_manufacturer_uses_word_boundaries():
+    assert eco_transaction._canonical_manufacturer("Lattice Semiconductor") == "lattice semiconductor"
+    assert eco_transaction._canonical_manufacturer("Active-Semi") == "active-semi"
+    assert eco_transaction._canonical_manufacturer("Chaos Electronics") == "chaos electronics"
+    assert eco_transaction._canonical_manufacturer("TI") == "texas instruments"
+    assert eco_transaction._canonical_manufacturer("TI (Texas Instruments)") == "texas instruments"
+    assert eco_transaction._canonical_manufacturer("德州仪器") == "texas instruments"
+    assert eco_transaction._canonical_manufacturer("AOS") == "alpha & omega semiconductor"
+
+
+def test_mosfet_multi_temp_rdson_picks_worst_case_and_warns_if_tj_unproven():
+    si = extract_mosfet_datasheet(ROOT / "datasheets/si2302cds.pdf", "Si2302CDS")
+    cond = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                    ambient_temp_max_c=70)
+    tier = next(t for t in si.rds_on_tiers if t.vgs_test_v == 2.5)
+
+    # Case 1: Both 75 °C (90 mΩ) and 125 °C (105 mΩ) present -> MUST choose conservative 105 mΩ -> REJECT!
+    tier.temperature_limits = [
+        RdsOnTemperatureLimit(tj_c=75, rds_on_max_mohm=90, quote="Synthetic 75 C 90 mOhm"),
+        RdsOnTemperatureLimit(tj_c=125, rds_on_max_mohm=105, quote="Synthetic 125 C 105 mOhm"),
+    ]
+    res_both = evaluate_mosfet_substitution(si, si, cond)
+    power_both = res_both.checks[-1]
+    assert res_both.status == SignOffStatus.REJECT
+    assert power_both.selected_rds_on_tier.rds_on_max_mohm == 105
+    assert power_both.pd_est_w == 0.42 and power_both.margin == -0.02
+
+    # Case 2: Only 75 °C (90 mΩ) present at TA=70 °C -> uses 90 mΩ but MUST NOT declare hot_rdson_verified!
+    tier.temperature_limits = [
+        RdsOnTemperatureLimit(tj_c=75, rds_on_max_mohm=90, quote="Synthetic 75 C 90 mOhm"),
+    ]
+    res_mid = evaluate_mosfet_substitution(si, si, cond)
+    assert res_mid.signoff_scope == "ambient_derated_hot_tj_unproven"
+    assert any("尚未证明实际结温" in w for w in res_mid.warnings)
+    assert res_mid.checks[-1].pd_est_w == 0.36
+
+
+@pytest.mark.parametrize("net", ["GNDA_3V3", "GNDD_5V", "SGND_12V", "AVSS_3V3", "GNDREF_3V3"])
+def test_gnda_variants_never_parse_as_positive_rail(net):
+    assert _parse_voltage_from_net(net) is None
+
+
+def test_mixed_split_and_unknown_rail_stays_split_rail_high_risk():
+    snap = load_board_snapshot(LDO_BOARD)
+    snap.components["U9"] = snap.components["U3"].model_copy(update={
+        "refdes": "U9", "pin_nets": {"1": "VBAT", "2": "GND", "3": "EN", "5": "OUT_9"},
+    })
+    part_key = next(k for k, refs in snap.bom_groups.items() if "U3" in refs and "U7" in refs)
+    snap.bom_groups[part_key] = [*snap.bom_groups[part_key], "U9"]
+    group = next(g for g in scan_board_substitution_risks(snap)["groups"] if g["part"] == part_key)
+    assert group["risk"] == "SPLIT_RAIL_HIGH_RISK"
+
+
+@pytest.mark.parametrize("price_str", ["$2.75", "€1.50", "£0.90", "USD 2.75", "EUR 1.20"])
+def test_foreign_currency_symbols_rejected_in_price_strings(price_str):
+    with pytest.raises(ValueError, match="CNY"):
+        parse_pricing_payload([{"mpn": "X", "unit_price": price_str}])
+    with pytest.raises(ValueError, match="CNY"):
+        parse_pricing_payload(f"mpn,unit_price\nX,{price_str}\n")
+    ok = parse_pricing_payload([{"mpn": "X", "unit_price": "¥0.45"}, {"mpn": "Y", "unit_price": "￥1,234.50"}])
+    assert ok["by_part"]["x"]["unit_price_cny"] == 0.45
+    assert ok["by_part"]["y"]["unit_price_cny"] == 1234.5

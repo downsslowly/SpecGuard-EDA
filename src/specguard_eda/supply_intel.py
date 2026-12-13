@@ -9,6 +9,7 @@ import csv
 import io
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,12 +18,22 @@ DEFAULT_NOTICE = (
     "离线参考报价快照（非实时立创商城数据；采购下单前请核对商城实时价格与库存）"
 )
 
+_FOREIGN_CURRENCY_RE = re.compile(
+    r"[$€£₩₹]|\b(?:USD|EUR|GBP|JPY|KRW|HKD|TWD|AUD|CAD|CHF|SGD)\b",
+    re.I,
+)
+
 
 def _finite_nonneg(value: Any, *, integer: bool = False) -> float | int | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, str):
-        text = value.strip().replace(",", "").lstrip("¥￥$")
+        raw = value.strip()
+        if not raw:
+            return None
+        if _FOREIGN_CURRENCY_RE.search(raw):
+            raise ValueError(f"报价仅支持 CNY/人民币，禁止将外币标识直接按 CNY 处理: {raw!r}")
+        text = raw.replace(",", "").lstrip("¥￥").strip()
         if not text:
             return None
         try:

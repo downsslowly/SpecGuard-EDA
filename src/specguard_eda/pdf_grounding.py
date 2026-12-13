@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 import pymupdf as fitz
 
+from specguard_eda.datasheet_evidence import base_unit, quantity_in
 from specguard_eda.models import (
     DeviceSpecSheet,
     EvidenceRef,
@@ -54,16 +55,97 @@ def _norm_compact(s: str) -> str:
     return re.sub(r"[^a-z0-9.\u4e00-\u9fff+-]+", "", _norm_text(s))
 
 
-def _num_tokens(val: float) -> list[str]:
-    """生成同一数值在原厂手册中可能出现的等价书写形式（如 0.057 -> 57, 1.0 -> 1, 5.5 -> 5.5）。"""
-    cands = {f"{val:g}", f"{abs(val):g}"}
-    if val != 0 and abs(val) < 1:
-        cands.add(f"{abs(val) * 1000:g}")  # 0.057 Ω <-> 57 mΩ, 0.238 V <-> 238 mV
-    if abs(val) >= 1000:
-        cands.add(f"{abs(val) / 1000:g}")
-    if float(val).is_integer():
-        cands.add(str(int(abs(val))))
-    return sorted(cands, key=len, reverse=True)
+_QUOTE_UNIT_RE = (
+    r"°\s*C\s*/\s*W|℃\s*/\s*W|°\s*C|℃|"
+    r"(?:[munpμµkMG])?(?:ohm|Ω|Ω|V|A|W|F|Hz)|%"
+)
+_QUOTE_QTY_RE = re.compile(
+    rf"(?<![0-9A-Za-z.])([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?![0-9.])"
+    rf"(?:(?:\s*({_QUOTE_UNIT_RE})(?![A-Za-z/]))|(?![A-Za-z]))",
+    re.I,
+)
+_BARE_UNIT_RE = re.compile(rf"(?<![A-Za-z0-9/])({_QUOTE_UNIT_RE})(?![A-Za-z0-9/])", re.I)
+
+
+def _canonical_quote_unit(raw: str) -> str:
+    """Preserve SI prefix case (m vs M) while normalizing symbols like Ω/µ/°C."""
+    u = raw.strip().replace(" ", "").replace("℃", "°C").replace("Ω", "Ω").replace("μ", "u").replace("µ", "u")
+    low = u.lower()
+    if low == "°c/w":
+        return "°C/W"
+    if low == "°c":
+        return "°C"
+    if low == "%":
+        return "%"
+    for suffix_low, suffix_canon in (("ohm", "Ω"), ("ω", "Ω"), ("hz", "Hz"), ("v", "V"), ("a", "A"), ("w", "W"), ("f", "F")):
+        if low.endswith(suffix_low):
+            prefix = u[: len(u) - len(suffix_low)]
+            if prefix in ("", "m", "u", "n", "p", "k", "M", "G"):
+                return prefix + suffix_canon
+            if prefix in ("K",):
+                return "k" + suffix_canon
+    return u
+
+
+def _quote_supports_value(quote: str, target_val: float, target_unit: str) -> bool:
+    """Strictly verify target_val appears in quote with numeric boundaries and consistent physical unit."""
+    raw = re.sub(r"\s+", " ", quote.translate(_NORM_TRANS)).strip()
+    target_dim = base_unit(target_unit) if target_unit else None
+
+    # Collect units of the same physical dimension appearing anywhere in the quote (e.g. "(mA)" or trailing "V").
+    row_same_dim_units: list[str] = []
+    if target_dim is not None:
+        for um in _BARE_UNIT_RE.finditer(raw):
+            cu = _canonical_quote_unit(um.group(1))
+            if base_unit(cu) == target_dim and cu not in row_same_dim_units:
+                row_same_dim_units.append(cu)
+
+    for m in _QUOTE_QTY_RE.finditer(raw):
+        num_str = m.group(1)
+        start = m.start(1)
+        is_pm = False
+        # Handle "+/- 12" or "+/-12" where "-" sits immediately before digits.
+        prefix_ctx = raw[max(0, start - 4):start + 1]
+        if "+/-" in prefix_ctx:
+            is_pm = True
+            if num_str.startswith(("-", "+")):
+                num_str = num_str[1:]
+        elif num_str.startswith("-") and start > 0 and raw[start - 1].isdigit():
+            # Range hyphen like "1.8-5.5V": the second number is +5.5, not -5.5.
+            num_str = num_str[1:]
+        try:
+            num = float(num_str)
+        except ValueError:
+            continue
+
+        unit_raw = m.group(2)
+        candidates = (abs(num), -abs(num)) if is_pm else (num,)
+        if unit_raw:
+            cu = _canonical_quote_unit(unit_raw)
+            if target_dim is not None:
+                if base_unit(cu) != target_dim:
+                    continue
+                for cand in candidates:
+                    conv = quantity_in(cand, cu, target_unit)
+                    if conv is not None and math.isclose(conv, target_val, rel_tol=1e-6, abs_tol=1e-9):
+                        return True
+            else:
+                if any(math.isclose(cand, target_val, rel_tol=1e-6, abs_tol=1e-9) for cand in candidates):
+                    return True
+        else:
+            # Bare number with no immediately attached unit:
+            # If the quote specifies unit(s) of the target dimension, convert via those row unit(s)
+            # instead of accepting raw magnitude mismatch (e.g. "IOUT 1 3 mA" != 3 A).
+            if target_dim is not None and row_same_dim_units:
+                for ru in row_same_dim_units:
+                    for cand in candidates:
+                        conv = quantity_in(cand, ru, target_unit)
+                        if conv is not None and math.isclose(conv, target_val, rel_tol=1e-6, abs_tol=1e-9):
+                            return True
+            else:
+                if any(math.isclose(cand, target_val, rel_tol=1e-6, abs_tol=1e-9) for cand in candidates):
+                    return True
+    return False
 
 
 def search_pdf_evidence(
@@ -210,15 +292,26 @@ def verify_grounded_spec_sheet(
                 fail_reason = f"引文原句在 PDF 第 {ev.page} 页未找到真实匹配"
             else:
                 # 2. 声明数值必须在已核验的原句中出现（分类/封装计数元数据如 channel/pinout/package_pin_count 除外）
-                if key not in ("channel", "pinout", "package_pin_count"):
+                #    MOSFET 的 rds_on_max 若已精确对应通过表格核验的 rds_on_tiers，则无需再做文本单位复核（兼容 Symbol 字体 Ω->W）。
+                verified_mos_rds = (
+                    sheet.category.upper() == "MOSFET"
+                    and key == "rds_on_max"
+                    and any(
+                        t.page == ev.page
+                        and t.quote == ev.quote
+                        and param.value is not None
+                        and math.isclose(t.rds_on_max_mohm, param.value, rel_tol=1e-6, abs_tol=1e-9)
+                        for t in sheet.rds_on_tiers
+                    )
+                )
+                if key not in ("channel", "pinout", "package_pin_count") and not verified_mos_rds:
                     nums = [v for v in (param.value, param.min_value, param.max_value) if v is not None]
                     for v in nums:
                         if not math.isfinite(v):
                             fail_reason = f"声明数值非有限实数: {v}"
                             break
-                        toks = _num_tokens(v)
-                        if not any(tok in quote_norm for tok in toks):
-                            fail_reason = f"声明数值 {v:g} 未出现在已核验的 PDF 原句中"
+                        if not _quote_supports_value(ev.quote, v, param.unit):
+                            fail_reason = f"声明数值 {v:g} {param.unit or ''} 未在已核验的 PDF 原句中以一致量级与单位出现".strip()
                             break
 
                 # 3. 严禁把“绝对最大值/极限参数”引文冒充推荐工作条件参数
@@ -467,6 +560,9 @@ def _ambient_rating_rows(page, text, texts, source):
                 quote = next((line for line in lines if token.search(line) and
                               (temp[0] in line if temp is not default else caption.lower() in line.lower())), None)
                 if quote:
+                    q_mpns = _extract_part_tokens(quote)
+                    if q_mpns and not any(_part_token_matches(m, source["part_number"]) for m in q_mpns):
+                        continue
                     yield MosfetAmbientRating(
                         **source, section=section, table_or_clause=f"{symbol[4]}, {'STEADY STATE' if steady else columns[0][4]} ({unit})",
                         quote=quote, param_key=key, temp_c=float(temp[1]), value=float(value[4]), mounting_note=mounting,
@@ -531,6 +627,59 @@ def _detect_mosfet_revision_and_maker(front_text: str, meta: dict[str, Any]) -> 
 
 _THRESHOLD_COLUMNS = re.compile(r"\b(MIN(?:IMUM)?|TYP(?:ICAL)?|MAX(?:IMUM)?)\b\.?", re.I)
 _MODEL_TOKEN = re.compile(r"\b(?:\d+[A-Z]+[0-9]+|[A-Z]+\d{3,})[A-Z0-9-]*\b", re.I)
+_NON_PART_TOKEN = re.compile(
+    r"^(?:DS\d+|S\d{2}-\d{4}|SOT\d+[A-Z0-9-]*|TO\d+[A-Z0-9-]*|SC\d+[A-Z0-9-]*|"
+    r"DFN\d+[A-Z0-9-]*|QFN\d+[A-Z0-9-]*|SOIC\d+[A-Z0-9-]*|MSOP\d+[A-Z0-9-]*|TSSOP\d+[A-Z0-9-]*|"
+    r"BGA\d+[A-Z0-9-]*|JEDEC\d*|AEC-?Q\d+|ISO\d+|IEC\d+|UL\d+|IPC\d+|FR\d+|REV\d+)$",
+    re.I,
+)
+_VDS_EXCLUDE_RE = re.compile(
+    r"\b(?:igss|idss|vgs\(th\)|rds\(on\)|gfs|qgs|qgd|qg|ciss|coss|crss|"
+    r"leakage|threshold|capacitance|charge|transconductance)\b",
+    re.I,
+)
+_VGS_EXCLUDE_RE = re.compile(r"\b(?:igss|leakage|current)\b", re.I)
+
+
+def _extract_part_tokens(text: str) -> list[str]:
+    return [tok for tok in _MODEL_TOKEN.findall(text) if not _NON_PART_TOKEN.match(tok)]
+
+
+def _part_token_matches(token: str, part: str) -> bool:
+    t, p = token.upper(), part.upper()
+    return t == p or p.startswith(t + "-")
+
+
+def _classify_rating_scope(line: str, section_mpns: list[str], part: str, distinct_vals: list[float]) -> Optional[str]:
+    """Return 'exact', 'shared', 'unscoped', 'conflict', or None (belongs strictly to another part)."""
+    mpns = _extract_part_tokens(line) or section_mpns
+    if mpns:
+        matched = [t for t in mpns if _part_token_matches(t, part)]
+        others = [t for t in mpns if not _part_token_matches(t, part)]
+        if others and not matched:
+            return None
+        if len(distinct_vals) > 1:
+            return "conflict"
+        return "exact" if matched and not others else "shared"
+    if len(distinct_vals) > 1:
+        return "conflict"
+    return "unscoped"
+
+
+def _select_unambiguous_rating(candidates: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """Order-independent rating selection: exact part match wins if unique; conflicts stay missing."""
+    if not candidates:
+        return None
+    exact = [c for c in candidates if c["scope"] == "exact"]
+    if exact:
+        exact_abs = [c for c in exact if c["in_abs"]] or exact
+        vals = {c["val"] for c in exact_abs}
+        return exact_abs[0] if len(vals) == 1 else None
+    pool = [c for c in candidates if c["in_abs"]] or candidates
+    if any(c["scope"] == "conflict" for c in pool):
+        return None
+    vals = {c["val"] for c in pool}
+    return pool[0] if len(vals) == 1 else None
 
 
 def _threshold_max(lines, index, part):
@@ -667,66 +816,108 @@ def extract_mosfet_datasheet(
         break
 
     thresholds = []
-    # 逐页扫描绝对最大额定值与静态电气特性行
+    vds_candidates: list[dict[str, Any]] = []
+    vgs_candidates: list[dict[str, Any]] = []
+    # 逐页扫描绝对最大额定值与静态电气特性行（全量收集后按料号归属与唯一性裁决，消除行序依赖）
     for idx, txt in enumerate(pages[:4], 1):
         lines = [" ".join(ln.split()) for ln in txt.splitlines() if ln.strip()]
         in_abs = False
         in_elec = False
+        section_mpns: list[str] = []
         for i, ln in enumerate(lines):
             low = _norm_text(ln)
             if _ABS_MARKER_RE.search(low):
                 in_abs = True
                 in_elec = False
+                section_mpns = _extract_part_tokens(ln)
             elif re.search(r"electrical\s+characteristics|specifications\s*\(|电气特性", low):
                 in_elec = True
                 in_abs = False
+                section_mpns = _extract_part_tokens(ln)
+            else:
+                # 独立小节头若仅标明单个料号（不含参数数值），更新当前子表料号作用域
+                ln_mpns = _extract_part_tokens(ln)
+                if ln_mpns and len(ln.split()) <= 4 and not re.search(r"drain-source|gate-source|vds|vgs|bvdss|vgss", low):
+                    section_mpns = ln_mpns
 
             # 1) VDS / VDSS / BVDSS（最大漏源耐压）
-            if "vds_max" not in sheet.params:
-                m_vds = re.search(
-                    r"(?:drain-source\s+(?:breakdown\s+)?voltage|bv_?dss|v_?dss|v_?ds)\b[^0-9\n]{0,40}(\d+(?:\.\d+)?)\b",
-                    low,
-                )
-                if m_vds and ("vds" in low or "bvdss" in low or "drain-source" in low):
-                    val = float(m_vds.group(1))
-                    if 5.0 <= val <= 1200.0:
-                        sec = "Absolute Maximum Ratings" if in_abs else "Electrical Characteristics"
-                        sheet.params["vds_max"] = SpecParameter(
-                            name="vds_max",
-                            value=val,
-                            max_value=val,
-                            unit="V",
-                            value_type=SpecValueType.GUARANTEED_MAX,
-                            evidence=EvidenceRef(
-                                part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
-                                section=sec, page=idx, quote=ln,
-                            ),
-                        )
+            vds_anchor = re.search(
+                r"(?:drain-source\s+(?:breakdown\s+)?voltage|bv_?dss|v\(?br\)?dss|v_?dss|v_?ds(?:\s*\(\s*v\s*\))?)\b",
+                low,
+            )
+            if (vds_anchor and not _VDS_EXCLUDE_RE.search(low)
+                    and (in_abs or (not re.search(r"\bv_?ds\s*=", low)
+                                    and re.search(r"drain-source\s+(?:breakdown\s+)?voltage|\bbv_?dss\b|\bv\(?br\)?dss\b|\bv_?dss\b|\bv_?ds\s*\(\s*v\s*\)", low)))):
+                tail = low[vds_anchor.end():]
+                # Remove test-condition qualifiers (e.g. VGS = 0 V, ID = 250 uA) before reading rating columns.
+                tail_clean = re.sub(r"\b(?:v_?gs|i_?d|t_[ja])\s*=\s*[+-]?\d+(?:\.\d+)?\s*(?:v|mv|a|ma|ua|°c|c)?", " ", tail, flags=re.I)
+                raw_nums = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)(?![a-z0-9.])", tail_clean)
+                            if 5.0 <= float(x) <= 1200.0]
+                distinct_vals = list(dict.fromkeys(raw_nums))
+                if distinct_vals:
+                    scope = _classify_rating_scope(ln, section_mpns, part, distinct_vals)
+                    if scope is not None:
+                        vds_candidates.append({
+                            "val": distinct_vals[0],
+                            "page": idx,
+                            "quote": ln,
+                            "section": "Absolute Maximum Ratings" if in_abs else "Electrical Characteristics",
+                            "in_abs": in_abs,
+                            "scope": scope,
+                        })
 
             # 2) VGS / VGSS（栅源最大耐压，如 ±12V 或 ±8V）
-            if "vgs_max" not in sheet.params and ("gate-source voltage" in low or "vgss" in low or ("vgs" in low and "+/-" in low)):
-                m_vgs = re.search(r"\+/-\s*(\d+(?:\.\d+)?)", low)
-                if m_vgs:
-                    val = float(m_vgs.group(1))
-                    if 4.0 <= val <= 40.0:
-                        sheet.params["vgs_max"] = SpecParameter(
-                            name="vgs_max",
-                            value=val,
-                            max_value=val,
-                            unit="V",
-                            value_type=SpecValueType.GUARANTEED_MAX,
-                            condition=f"±{val:g} V",
-                            evidence=EvidenceRef(
-                                part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
-                                section="Absolute Maximum Ratings", page=idx, quote=ln,
-                            ),
-                        )
+            if (("gate-source voltage" in low or "vgss" in low or (in_abs and "vgs" in low and "+/-" in low))
+                    and not _VGS_EXCLUDE_RE.search(low)):
+                vgs_nums = [float(x) for x in re.findall(r"\+/-\s*(\d+(?:\.\d+)?)", low)
+                            if 4.0 <= float(x) <= 40.0]
+                distinct_vgs = list(dict.fromkeys(vgs_nums))
+                if distinct_vgs:
+                    scope = _classify_rating_scope(ln, section_mpns, part, distinct_vgs)
+                    if scope is not None:
+                        vgs_candidates.append({
+                            "val": distinct_vgs[0],
+                            "page": idx,
+                            "quote": ln,
+                            "section": "Absolute Maximum Ratings",
+                            "in_abs": in_abs,
+                            "scope": scope,
+                        })
 
             # Use the printed MAX column only, never the largest number left on the row.
             if "threshold voltage" in low or "vgs(th)" in low:
                 val = _threshold_max(lines, i, part)
                 if val is not None:
                     thresholds.append((idx, ln, val))
+
+    chosen_vds = _select_unambiguous_rating(vds_candidates)
+    if chosen_vds:
+        sheet.params["vds_max"] = SpecParameter(
+            name="vds_max",
+            value=chosen_vds["val"],
+            max_value=chosen_vds["val"],
+            unit="V",
+            value_type=SpecValueType.GUARANTEED_MAX,
+            evidence=EvidenceRef(
+                part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
+                section=chosen_vds["section"], page=chosen_vds["page"], quote=chosen_vds["quote"],
+            ),
+        )
+
+    chosen_vgs = _select_unambiguous_rating(vgs_candidates)
+    if chosen_vgs:
+        sheet.params["vgs_max"] = SpecParameter(
+            name="vgs_max",
+            value=chosen_vgs["val"],
+            max_value=chosen_vgs["val"],
+            unit="V",
+            value_type=SpecValueType.GUARANTEED_MAX,
+            condition=f"±{chosen_vgs['val']:g} V",
+            evidence=EvidenceRef(
+                part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
+                section=chosen_vgs["section"], page=chosen_vgs["page"], quote=chosen_vgs["quote"],
+            ),
+        )
 
     if len(thresholds) == 1:
         idx, ln, val = thresholds[0]

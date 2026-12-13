@@ -205,13 +205,23 @@ def _operating_limit(candidate, condition, key, board_key, title, unit, upper):
         c.compare(rating, board, key + " - " + board_key, f"{board_key} 超出推荐工作上限")
     else:
         c.compare(board, rating, board_key + " - " + key, f"{board_key} 低于推荐工作下限")
-    if key == "vin_rec_max" and board is not None and (c.failures or rating is None):
-        absolute = c.spec(candidate, "candidate", "vin_abs_max", _MAX, "V", section=_ABS)
-        if absolute is not None:
-            if board > absolute:
-                c.failures.append(f"最高输入 {board:g} V 超出绝对最大值 {absolute} V")
-            elif rating is not None:
-                c.failures.append(f"虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 {absolute} V，推荐上限 {rating:g} V）")
+    if key == "vin_rec_max" and board is not None:
+        if c.failures or rating is None:
+            absolute = c.spec(candidate, "candidate", "vin_abs_max", _MAX, "V", section=_ABS)
+            if absolute is not None:
+                if board > absolute:
+                    c.compare(absolute, board, "vin_abs_max - " + board_key,
+                              f"最高输入 {board:g} V 超出绝对最大值 {absolute} V")
+                elif rating is not None:
+                    c.failures.append(f"虽未超绝对最大值，但已违反推荐工作上限（绝对最大值 {absolute} V，推荐上限 {rating:g} V）")
+        else:
+            probe = _Check("vin_abs_max", title, "V")
+            absolute = probe.spec(candidate, "candidate", "vin_abs_max", _MAX, "V", section=_ABS)
+            if absolute is not None and board > absolute:
+                for ev in probe.evidence:
+                    c.cite(ev)
+                c.compare(absolute, board, "vin_abs_max - " + board_key,
+                          f"最高输入 {board:g} V 超出绝对最大值 {absolute} V")
     return c.result("位号工况满足推荐工作边界")
 
 
