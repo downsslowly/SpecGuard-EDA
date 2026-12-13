@@ -84,11 +84,25 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
 <details>
-<summary>点击展开更多 CLI 复现命令（14 个子命令：工程拓扑、风险雷达、PDF 抽取、单料/通用 IC 签核、多厂商比选、多模型评测）</summary>
+<summary>点击展开更多 CLI 与 MCP 接入命令（16 个子命令 + 18 项 Agent/MCP 工具：含安全工作包络反推、交互式多轮审查与零依赖 MCP Server）</summary>
 
-CLI 共 14 个子命令（含新增 `generic-signoff`）。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco` 均支持 `--manual-evidence <json>`（人工留痕补证复用）与 `--pricing <json|csv>`（离线参考报价/库存），且四个签核/ECO 命令可组合 `--project` 与 `--out-bom-csv` 导出全板配单。
+CLI 共 **16 个子命令**（新增 `envelope` 安全工作包络反推与 `mcp` 零外部依赖 Stdio MCP Server），Agent 与 MCP 统一暴露 **18 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`export_signoff_deliverables`、`get_session_audit_state`），并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；支持 `--allowed-dir` 目录白名单）。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope` 均支持 `--manual-evidence <json>`（人工留痕补证复用），`signoff`/`compare`/`eco` 等支持 `--pricing <json|csv>`（离线参考报价/库存）与 `--out-bom-csv` 导出全板配单。
 
 ```powershell
+# 作为标准 MCP Server 接入 Claude Code / Cursor / Codex / T3 Code（零额外依赖，默认只读+Dry-Run）
+.\.venv\Scripts\specguard.exe mcp --allowed-dir .
+
+# 启动多轮交互式 Agent 审查会话（支持 /state、/export 与终端带外 YES 确认写盘 ECO）
+.\.venv\Scripts\specguard.exe agent --model deepseek-chat --base-url https://api.deepseek.com/v1 --interactive
+
+# 确定性安全工作包络与边界敏感度反推（反推最高允许环温 Ta_max 与 25/45/65/85°C 降额极限）
+.\.venv\Scripts\specguard.exe envelope `
+  --category ldo `
+  --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR `
+  --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR `
+  --conditions cases/conditions/case3_dual_u3_u7.json `
+  --project cases/Case1_Industrial_DualLDO_Board
+
 # 环境与嘉立创EDA CLI 自检
 .\.venv\Scripts\specguard.exe doctor
 
@@ -232,7 +246,7 @@ Case 5 是单独的 200 mA 热核验工况，耗散功率为 0.390 W，85°C 环
 | **供应链报价与库存** | 内置快照和自备 JSON/CSV 仅支持 CNY，报价与器件身份分开。BOM 排除 `Add into BOM = no` 器件 | 价格、库存为离线参考。仅 5 个实板编号通过目录核验。`C6186` 只拦截与 `AMS1117-3.3` 冲突的绑定，导出仍带 `UNVERIFIED_USER_SKU` | 可另行接入授权报价服务 |
 | **测试环境与真机复现** | 本机离线回归见下文 | 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。 | 真机 ECO 需连接嘉立创 EDA 专业版桌面端 |
 
-本地 `python -m pytest -q` 实测 **501 项通过，0 失败，0 跳过**。
+本地 `python -m pytest -q` 实测 **508 项通过，0 失败，0 跳过**。
 
 ---
 

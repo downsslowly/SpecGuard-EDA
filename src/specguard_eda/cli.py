@@ -1,6 +1,6 @@
 """SpecGuard-EDA 统一命令行入口（`specguard`）。
 
-提供 14 个面向硬件工程师与评委复现的子命令：
+提供 16 个面向硬件工程师与评委复现的子命令：
 - `specguard ui`             ：启动零额外依赖本地交互式 Web Workbench 工作台
 - `specguard doctor`         ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
 - `specguard inspect`        ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
@@ -8,12 +8,14 @@
 - `specguard extract-pdf`    ：从真实原厂 PDF 抽取带文档版本、热阻与页码引用的结构化规格
 - `specguard pdf-search`     ：面向任意中英文原厂 PDF 的通用额定值/引脚证据检索
 - `specguard signoff`        ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
+- `specguard envelope`       ：确定性安全工作包络与边界敏感度反推（LDO 最高环温/降额曲线、MOSFET 电流/RDS(on) 预算）
 - `specguard compare`        ：按位号比较多个厂商的 LDO 或 MOSFET 并生成 BOM 策略与参考报价对照
 - `specguard eco`            ：在整目录隔离工作副本执行 LDO 选择性替代料 ECO 与重开四项硬断言审计
 - `specguard mosfet-signoff` ：执行功率 MOSFET 7 项确定性三态签核并生成报告
 - `specguard mosfet-eco`     ：在整目录隔离工作副本执行功率 MOSFET 选择性 ECO 与重开审计
 - `specguard generic-signoff`：面向任意 IC 品类（DC-DC / 运放 / 电平转换等）的通用三态签核
-- `specguard agent`          ：使用任意 OpenAI 兼容模型运行多轮工具调用 Agent
+- `specguard agent`          ：使用任意 OpenAI 兼容模型运行单轮或多轮交互式工具调用 Agent（含宿主带外 ECO 确认门控）
+- `specguard mcp`            ：启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向 Claude Code/Cursor/Codex/T3 Code 暴露全部 18 项工具）
 - `specguard benchmark`      ：跨多家主流大模型厂商运行 6 用例同版本兼容性横评
 """
 from __future__ import annotations
@@ -28,7 +30,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from specguard_eda.agent_runner import ProviderConfig, run_agent_task
+from specguard_eda.agent_runner import ProviderConfig, run_agent_task, run_interactive_agent_session
 from specguard_eda.benchmark_models import (
     DeterministicHarnessClient,
     build_standard_benchmark_cases,
@@ -39,8 +41,10 @@ from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown, validate_conditions
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
 from specguard_eda.eco_transaction import apply_board_provenance_gate, execute_transactional_eco, render_eco_markdown
+from specguard_eda.envelope_analyzer import analyze_ldo_envelope, analyze_mosfet_envelope
 from specguard_eda.eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context, scan_board_substitution_risks
 from specguard_eda.manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
+from specguard_eda.mcp_server import serve_stdio_mcp
 from specguard_eda.models import DeviceSpecSheet, MosfetOperatingCondition, OperatingCondition, RefdesContext, SignOffStatus
 from specguard_eda.multi_category_signoff import evaluate_generic_substitution, evaluate_multi_mosfet, validate_generic_conditions
 from specguard_eda.pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence, verify_grounded_spec_sheet
@@ -581,7 +585,19 @@ def cmd_mosfet_eco(args: argparse.Namespace) -> int:
     return 0 if report.success or (args.dry_run and not report.errors) else 1
 
 
+def _terminal_oob_eco_confirm(plan: dict) -> bool:
+    console.print(
+        f"\n[bold yellow]宿主带外 ECO 写盘确认[/bold yellow]：将在隔离副本（{plan['sandbox_root']}）"
+        f"仅替换 [green]{plan['pass_refdes']}[/green]，保留原件 [red]{plan['preserve_refdes'] or '无'}[/red]（原工程绝不改动）。"
+    )
+    ans = input("请输入 YES 确认执行隔离副本写盘 ECO（其他任意输入取消）: ").strip()
+    return ans == "YES"
+
+
 def cmd_agent(args: argparse.Namespace) -> int:
+    if not args.interactive and not args.prompt:
+        console.print("[red]非交互模式必须提供 --prompt，或传入 --interactive 进入多轮审查会话[/red]")
+        return 2
     provider = ProviderConfig(
         vendor=args.vendor,
         model=args.model,
@@ -589,12 +605,140 @@ def cmd_agent(args: argparse.Namespace) -> int:
         api_key=args.api_key,
         api_key_env=args.api_key_env,
     )
-    run_log = run_agent_task(provider=provider, user_prompt=args.prompt, max_rounds=args.max_rounds)
-    console.print(run_log["final_answer"])
+    confirm_cb = None
+    if not args.allow_write_eco and sys.stdin.isatty():
+        confirm_cb = _terminal_oob_eco_confirm
+
+    if args.interactive:
+        run_log = run_interactive_agent_session(
+            provider=provider,
+            max_rounds=args.max_rounds,
+            initial_prompt=args.prompt,
+            allow_write_eco=args.allow_write_eco,
+            confirm_eco_callback=confirm_cb,
+            allowed_base_dirs=args.allowed_dir or None,
+        )
+    else:
+        run_log = run_agent_task(
+            provider=provider,
+            user_prompt=args.prompt,
+            max_rounds=args.max_rounds,
+            allow_write_eco=args.allow_write_eco,
+            confirm_eco_callback=confirm_cb,
+            allowed_base_dirs=args.allowed_dir or None,
+        )
+        console.print(run_log["final_answer"])
     if args.out_log:
         Path(args.out_log).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out_log).write_text(json.dumps(run_log, ensure_ascii=False, indent=2), encoding="utf-8")
         console.print(f"[dim]完整运行轨迹已保存至 {args.out_log}[/dim]")
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    return serve_stdio_mcp(
+        allowed_base_dirs=args.allowed_dir or None,
+        allow_write_eco=bool(args.allow_write_eco),
+    )
+
+
+def cmd_envelope(args: argparse.Namespace) -> int:
+    try:
+        overrides = _load_manual_evidence(getattr(args, "manual_evidence", None))
+        snap = load_board_snapshot(args.project, board_name=args.board) if args.project else None
+        if args.category == "ldo":
+            orig = load_evidence_json(args.orig_pdf) if Path(args.orig_pdf).suffix.lower() == ".json" else extract_datasheet(args.orig_pdf, args.orig_part)
+            cand = load_evidence_json(args.cand_pdf) if Path(args.cand_pdf).suffix.lower() == ".json" else extract_datasheet(args.cand_pdf, args.cand_part)
+            conditions = _load_conditions(args.conditions)
+            contexts = {}
+            if snap:
+                for cond in conditions:
+                    if cond.refdes not in snap.components:
+                        raise ValueError(f"工程中没有位号 {cond.refdes}")
+                    contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+            audit_warnings: list[str] = []
+            if overrides:
+                base_res = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None,
+                                                 require_thermal_check=args.require_thermal_check)
+                orig, cand, audit_warnings = apply_manual_overrides(orig, cand, "ldo", overrides)
+                upd_res = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None,
+                                                require_thermal_check=args.require_thermal_check)
+                assert_manual_overrides_did_not_clear_reject(base_res, upd_res)
+            reports = []
+            for cond in conditions:
+                rep = analyze_ldo_envelope(
+                    orig, cand, cond, contexts.get(cond.refdes),
+                    require_thermal_check=args.require_thermal_check,
+                )
+                if audit_warnings:
+                    rep["warnings"] = [*rep.get("warnings", []), *audit_warnings]
+                reports.append(rep)
+        else:
+            orig = extract_mosfet_datasheet(args.orig_pdf, args.orig_part)
+            cand = extract_mosfet_datasheet(args.cand_pdf, args.cand_part)
+            conditions_m = _load_mosfet_conditions(args.conditions)
+            contexts = {}
+            if snap:
+                for cond in conditions_m:
+                    if cond.refdes not in snap.components:
+                        raise ValueError(f"工程中没有位号 {cond.refdes}")
+                    contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+            audit_warnings = []
+            if overrides:
+                base_res = evaluate_multi_mosfet(orig, cand, conditions_m, contexts=contexts or None)
+                orig, cand, audit_warnings = apply_manual_overrides(orig, cand, "mosfet", overrides)
+                upd_res = evaluate_multi_mosfet(orig, cand, conditions_m, contexts=contexts or None)
+                assert_manual_overrides_did_not_clear_reject(base_res, upd_res)
+            reports = []
+            for cond in conditions_m:
+                rep = analyze_mosfet_envelope(orig, cand, cond, contexts.get(cond.refdes))
+                if audit_warnings:
+                    rep["warnings"] = [*rep.get("warnings", []), *audit_warnings]
+                reports.append(rep)
+    except (ValueError, OSError) as exc:
+        console.print(Text(str(exc), style="red"))
+        return 1
+
+    payload = {
+        "category": args.category,
+        "original_part": orig.part_number,
+        "candidate_part": cand.part_number,
+        "envelopes": reports,
+    }
+    if args.out_json:
+        out_p = Path(args.out_json)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    tbl = Table(title=f"SpecGuard-EDA 安全工作包络反推 ({args.category.upper()})")
+    tbl.add_column("位号", style="bold")
+    tbl.add_column("结论")
+    tbl.add_column("最紧瓶颈")
+    if args.category == "ldo":
+        tbl.add_column("最高安全环温 Ta_max")
+        tbl.add_column("板级环温安全 Iout_max")
+    else:
+        tbl.add_column("功耗极限 Id_rms_max")
+        tbl.add_column("RDS(on) 最大预算")
+    tbl.add_column("工程建议")
+    color_map = {"PASS": "green", "REJECT": "red", "MANUAL_REVIEW": "yellow"}
+    for rep in reports:
+        env = rep["envelope"]
+        bn = rep.get("tightest_bottleneck") or {}
+        bn_str = f"{bn.get('check_id', '—')} ({bn.get('margin'):+g} {bn.get('unit', '')})" if bn.get("margin") is not None else bn.get("check_id", "—")
+        c = color_map.get(rep["verdict"], "white")
+        if args.category == "ldo":
+            ta_str = f"{env['ta_max_safe_c']:.2f} °C" if env.get("ta_max_safe_c") is not None else "—"
+            i_str = f"{env['iout_max_combined_at_board_ta_ma']:.2f} mA" if env.get("iout_max_combined_at_board_ta_ma") is not None else "—"
+            tbl.add_row(rep["refdes"], f"[{c}]{rep['verdict']}[/{c}]", bn_str, ta_str, i_str, " ".join(rep.get("recommendations", [])))
+        else:
+            id_str = f"{env['id_rms_max_by_pd_a']:.2f} A" if env.get("id_rms_max_by_pd_a") is not None else "—"
+            rds_str = f"{env['rds_on_max_budget_mohm']:.2f} mΩ" if env.get("rds_on_max_budget_mohm") is not None else "—"
+            tbl.add_row(rep["refdes"], f"[{c}]{rep['verdict']}[/{c}]", bn_str, id_str, rds_str, " ".join(rep.get("recommendations", [])))
+    console.print(tbl)
     return 0
 
 
@@ -777,16 +921,39 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (p_so, p_ms):
         command.add_argument("--candidate-lcsc", help="导出 BOM 时使用的目标立创编号")
 
-    p_ag = sub.add_parser("agent", help="调用 OpenAI 兼容大模型运行工具调用 Agent")
+    p_ag = sub.add_parser("agent", help="调用 OpenAI 兼容大模型运行工具调用 Agent（支持单轮与 --interactive 多轮会话）")
     p_ag.add_argument("--vendor", default="openai-compat", help="模型厂商名称")
     p_ag.add_argument("--model", required=True, help="模型名称")
     p_ag.add_argument("--base-url", help="OpenAI 兼容 API Base URL")
     p_ag.add_argument("--api-key", help="API Key（建议优先用环境变量）")
     p_ag.add_argument("--api-key-env", help="存放 API Key 的环境变量名")
-    p_ag.add_argument("--prompt", required=True, help="工程师提问内容")
+    p_ag.add_argument("--prompt", help="工程师提问内容（非交互模式必填，交互模式可作首轮提问）")
+    p_ag.add_argument("--interactive", "-i", action="store_true", help="启动多轮交互式硬件替代审查会话（支持 /state 与 /export）")
+    p_ag.add_argument("--allow-write-eco", action="store_true", help="显式授权宿主写盘隔离副本 ECO（默认需终端带外 YES 确认或拦截）")
+    p_ag.add_argument("--allowed-dir", action="append", default=[], metavar="DIR", help="可选，限制 Agent 可访问的文件目录白名单（可重复）")
     p_ag.add_argument("--max-rounds", type=int, default=12)
     p_ag.add_argument("--out-log", help="保存完整轨迹 JSON 路径")
     p_ag.set_defaults(func=cmd_agent)
+
+    p_mcp = sub.add_parser("mcp", help="启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向外部 AI IDE/CLI 暴露全部 18 项工具）")
+    p_mcp.add_argument("--allow-write-eco", action="store_true", help="显式允许隔离副本写盘 ECO（默认关闭，仅开放 Dry-Run 与只读审查）")
+    p_mcp.add_argument("--allowed-dir", action="append", default=[], metavar="DIR", help="限制 MCP Server 可访问的工作目录白名单（可重复）")
+    p_mcp.set_defaults(func=cmd_mcp)
+
+    p_env = sub.add_parser("envelope", help="确定性安全工作包络与边界敏感度反推（LDO 最高环温/降额曲线、MOSFET 电流/RDS(on) 预算）")
+    p_env.add_argument("--category", choices=("ldo", "mosfet"), default="ldo")
+    p_env.add_argument("--orig-pdf", required=True, help="原器件 PDF 手册路径")
+    p_env.add_argument("--orig-part", required=True, help="原器件完整订货料号")
+    p_env.add_argument("--cand-pdf", required=True, help="候选器件 PDF 手册路径")
+    p_env.add_argument("--cand-part", required=True, help="候选器件完整订货料号")
+    p_env.add_argument("--conditions", required=True, help="逐位号工况 JSON 文件路径")
+    p_env.add_argument("--project", help="可选，关联 .eprj3 工程目录")
+    p_env.add_argument("--board", help="可选，精确匹配板名、标题或 UUID")
+    p_env.add_argument("--manual-evidence", metavar="JSON", help="工程师人工核对补证 JSON 文件路径")
+    p_env.add_argument("--require-thermal-check", action="store_true", help="仅 LDO：强制要求结温核验")
+    p_env.add_argument("--out-json", help="输出结构化安全包络 JSON 路径")
+    p_env.add_argument("--json", action="store_true", help="直接向 stdout 打印结构化 JSON")
+    p_env.set_defaults(func=cmd_envelope)
 
     p_ui = sub.add_parser("ui", help="启动零依赖本地交互式 Web Workbench 工作台")
     p_ui.add_argument("--repo-root", default=".", help="SpecGuard-EDA 工程根目录（默认当前目录）")

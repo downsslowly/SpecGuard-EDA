@@ -24,7 +24,7 @@
 
 ## 二、普通人 4 步就能用起来
 
-从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser`，即可载入自己的工程。重复 `--project` 可以授权多个目录。CLI 共 14 个子命令（含 `generic-signoff` 与 `scan`），其中 `specguard scan "D:\MyBoard" --json` 可以在准备手册前扫描全板并自动折叠电阻/电容/排针等无源件。
+从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser`，即可载入自己的工程；也可运行 `specguard mcp --allowed-dir "D:\MyBoard"` 直接接入 Claude Code / Cursor / Codex 等主流 AI IDE，或用 `specguard agent --interactive` 启动多轮审查会话。CLI 共 16 个子命令（含 `envelope` 安全工作包络反推、`mcp`、`generic-signoff` 与 `scan`），统一提供 **18 项确定性 Agent / MCP 工具**与**宿主带外写盘 ECO 门控**。其中 `specguard scan "D:\MyBoard" --json` 可以在准备手册前扫描全板并自动折叠电阻/电容/排针等无源件。
 
 1. **① 看懂板子接线 & 有源/无源降噪雷达**：选中 `.eprj3` 工程，风险雷达自动把无源器件折叠，主表直指跨轨高危有源组（如 Case 1 仅 1 行 `U3/U7`）；画布标出每颗芯片的供电网与外围电容，一键生成零幻觉工况草案。
 2. **一键体检、通用 IC 与报价对照**。内置 6 家原厂 9 份 PDF。另用 PyMuPDF 现场生成四类非目录 LDO 版式做回归。通用 IC 提供两个独立预设。按 MPS 与 TI 引脚表转录的 `MP1584EN → TPS54331DR` 因脚序冲突被拒绝。虚构的 `DEMO-BUCK-3A → DEMO-BUCK-3A-ALT` 标记为 `synthetic_demo`，用 `capability_ge` 比较保证下限与板上要求。要求从 `2.5 A` 调至 `3.2 A` 时，`3000 mA` 的裕量由 `+0.5 A` 变为 `−0.2 A`，另有 `500 kHz = 0.5 MHz` 的定值示例。也可导入自己的两份结构化规格，选择手册核对引文。离线 CNY 参考报价独立展示，排序按电气安全性决定。
@@ -52,7 +52,7 @@
 - **6 家原厂 9 份真实 PDF 零配置离线抽取**（6 LDO + 3 MOSFET），支持 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**一键比选（`U7 → AP2112` 推荐输入 `+0.20V` 通过但因缺 `cout_min_uf`/`tj_min`/`tj_max` 转 `MANUAL_REVIEW`）。
 - **MOSFET 严格物理选档与高温降额**：在 `Q1` 的 `3.3V / 1.2A` 下强制按 `VGS_test ≤ VGS_drive_min` 匹配 **`2.5V` 保证档**（`DMG2302U 120 mΩ / +0.6272 W`、`Si2302CDS 75 mΩ / +0.602 W`；历史 `bbaa115` 同引擎日志按 `4.5V` 档计 `+0.6279 W`），并在 `70°C` 工况下强制匹配高温降额档（`Si2302CDS 70°C → 2.1A / 0.46W`）；彻底禁止盲猜 `1=G, 2=S, 3=D`（原件 AO3400A 本地 PDF 缺编号脚序，当前引擎诚实转 `MANUAL_REVIEW`）并隔离同页多封装编号串扰。 MOSFET 先按环境温度选择连续电流和耗散功率档，再用适用的高温保证电阻计算 `I²R`。缺少高温电阻时按 `25°C` 档初筛并提示温漂。
 - **Generic IC 物理单位归一化 & 多 PCB 跨板防复用**：统一 `mA`/`A`、`mV`/`V` 等物理量纲，禁止空约束或纯机械字段冒充电气约束放行 `PASS`；多 PCB 按板名/标题/UUID 唯一绑定，Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)` 杜绝跨板误放行。
-- **质量与可复验性**：本地全量回归 **501 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+- **质量与可复验性**：本地全量回归 **508 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 ---
 
