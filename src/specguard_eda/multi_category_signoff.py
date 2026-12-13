@@ -22,6 +22,8 @@ from specguard_eda.models import (
     MosfetAmbientRating,
     MosfetOperatingCondition,
     OperatingCondition,
+    RdsOnTemperatureLimit,
+    RdsOnTier,
     RefdesContext,
     RefdesSignOffResult,
     SignOffStatus,
@@ -42,6 +44,13 @@ def _fmt_signed(v: float) -> str:
 
 def _norm_pkg(pkg: str) -> str:
     return re.sub(r"[\s_-]+", "", pkg.upper())
+
+
+def _tier_tj_c(tier: RdsOnTier) -> Optional[float]:
+    if not tier.temperature_condition:
+        return None
+    m = re.search(r"\bTJ\s*[:=]\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*C\b", tier.temperature_condition, re.I)
+    return float(m.group(1)) if m else None
 
 
 def _norm_pin_fn(fn: str) -> str:
@@ -224,7 +233,8 @@ def evaluate_mosfet_substitution(
                    and t.section.strip() and t.quote.strip()]
     best_vgs = max((t.vgs_test_v for t in valid_tiers), default=None)
     top_tiers = [t for t in valid_tiers if t.vgs_test_v == best_vgs] if best_vgs is not None else []
-    tier = max(top_tiers, key=lambda t: t.rds_on_max_mohm, default=None)
+    room_tiers = [t for t in top_tiers if (_tier_tj_c(t) is None or _tier_tj_c(t) <= 25.0)] or top_tiers
+    tier = max(room_tiers, key=lambda t: t.rds_on_max_mohm, default=None)
     gate_label = f"@ VGS={tier.vgs_test_v:g} V" if tier else "缺少适用保证档"
     threshold = candidate.params.get("vgs_th_max")
     test = f"（{threshold.condition}）" if threshold and threshold.condition else ""
@@ -273,13 +283,21 @@ def evaluate_mosfet_substitution(
     ambient = condition.ambient_temp_max_c
     hot_limit = None
     if top_tiers and ambient is not None and ambient > 25 and not p_gaps:
-        # Aggregate across ALL qualifying tiers at best_vgs so PDF table row order can never flip the verdict.
-        hot_pairs = [
+        # Aggregate across ALL qualifying tiers at best_vgs (both nested temperature_limits
+        # AND standalone hot tiers whose own temperature_condition specifies TJ >= ambient).
+        hot_pairs: list[tuple[RdsOnTier, RdsOnTemperatureLimit]] = [
             (t, lim)
             for t in top_tiers
             for lim in t.temperature_limits
             if lim.tj_c >= ambient and lim.quote.strip()
         ]
+        for t in top_tiers:
+            tj_self = _tier_tj_c(t)
+            if tj_self is not None and tj_self >= ambient and tj_self > 25.0 and t.quote.strip():
+                hot_pairs.append((
+                    t,
+                    RdsOnTemperatureLimit(tj_c=tj_self, rds_on_max_mohm=t.rds_on_max_mohm, quote=t.quote),
+                ))
         if hot_pairs:
             chosen_tier, hot_limit = max(
                 hot_pairs,
@@ -292,7 +310,8 @@ def evaluate_mosfet_substitution(
                     p_evs.extend(t for t in candidate.rds_on_tiers if isinstance(t, EngineerAttestation)
                                  and t.vgs_test_v == tier.vgs_test_v and t.rds_on_max_mohm == tier.rds_on_max_mohm)
             gate_label += f" @ TJ={hot_limit.tj_c:g} °C"
-            p_evs.append(tier.model_copy(update={"quote": hot_limit.quote}))
+            if hot_limit.quote != tier.quote:
+                p_evs.append(tier.model_copy(update={"quote": hot_limit.quote}))
     hot_tj_conservative = bool(hot_limit and hot_limit.tj_c >= 125.0)
     if hot_limit:
         used_mohm = max(tier.rds_on_max_mohm, hot_limit.rds_on_max_mohm) if tier else hot_limit.rds_on_max_mohm

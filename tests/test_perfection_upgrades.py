@@ -1100,7 +1100,10 @@ def test_ti_read_tables_blocks_split_line_vout_mismatch_and_inherits_colon_temp(
     assert check.status == SignOffStatus.MANUAL_REVIEW
 
 
-@pytest.mark.parametrize("maker", ["Active-Semi (non-TI)", "非TI", "Not Texas Instruments", "Non TI Vendor"])
+@pytest.mark.parametrize("maker", [
+    "Active-Semi (non-TI)", "非TI", "Not Texas Instruments", "Non TI Vendor",
+    "Not TI (Texas Instruments)", "非TI（德州仪器）",
+])
 def test_negated_vendor_names_never_collapse_to_ti(maker):
     assert eco_transaction._canonical_manufacturer(maker) != "texas instruments"
 
@@ -1132,3 +1135,236 @@ def test_mosfet_duplicate_vgs_tiers_with_different_hot_limits_are_order_independ
 @pytest.mark.parametrize("net", ["GROUND_3V3", "GROUND_5V25", "1VSS_3V3", "AGROUND_5V"])
 def test_ground_and_digit_vss_variants_never_parse_as_positive_rail(net):
     assert _parse_voltage_from_net(net) is None
+
+
+# ---------------------------------------------------------------------------
+# Round-3 Structural P0 Closure Tests (Exact Astra 6.3 Max Repros)
+# ---------------------------------------------------------------------------
+
+def test_unmodified_tlv755p_truncated_unit_cannot_forge_500a_pass():
+    # Exact P0 #1 repro on unmodified repository PDF datasheets/tlv755p.pdf:
+    # Truncating "mA" off "IOUT Output current 0 500 mA" to claim 500 A MUST be rejected even when
+    # page text continues with "CIN ..." on the next line (no compact-mode bypass).
+    from specguard_eda.models import DeviceSpecSheet, EvidenceRef, GenericConstraint, GenericOperatingCondition, SpecParameter, SpecValueType
+    from specguard_eda.multi_category_signoff import evaluate_generic_substitution
+    from specguard_eda.pdf_grounding import verify_grounded_spec_sheet
+
+    tlv_pdf = ROOT / "datasheets/tlv755p.pdf"
+    cand_raw = DeviceSpecSheet(
+        part_number="TLV75533PDBVR", doc_revision="SBVS320D", datasheet_file=str(tlv_pdf),
+        package="SOT-23-5", pinout={"1": "IN", "2": "GND", "3": "EN", "4": "NC", "5": "OUT"},
+        params={
+            "iout_max": SpecParameter(
+                name="iout_max", value=500.0, max_value=500.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="TLV75533PDBVR", datasheet_file=str(tlv_pdf), doc_revision="SBVS320D",
+                    section="Recommended Operating Conditions", page=4,
+                    quote="IOUT Output current 0 500",
+                ),
+            ),
+            # Also try space-mangled quote to trigger compact fallback path directly.
+            "iout_compact": SpecParameter(
+                name="iout_compact", value=500.0, max_value=500.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="TLV75533PDBVR", datasheet_file=str(tlv_pdf), doc_revision="SBVS320D",
+                    section="Recommended Operating Conditions", page=4,
+                    quote="IOUTOutputcurrent0500",
+                ),
+            ),
+        },
+    )
+    verified, rejected = verify_grounded_spec_sheet(tlv_pdf, cand_raw)
+    assert {r["param"] for r in rejected} == {"iout_max", "iout_compact"}
+    assert "iout_max" not in verified.params
+
+    # Honest 500 mA quote still passes grounding and REJECTS a 1.2 A board load (-0.70 A).
+    honest = cand_raw.model_copy(deep=True)
+    honest.params = {
+        "iout_max": SpecParameter(
+            name="iout_max", value=500.0, max_value=500.0, unit="mA", value_type=SpecValueType.GUARANTEED_MAX,
+            evidence=EvidenceRef(
+                part_number="TLV75533PDBVR", datasheet_file=str(tlv_pdf), doc_revision="SBVS320D",
+                section="Recommended Operating Conditions", page=4,
+                quote="IOUT Output current 0 500 mA",
+            ),
+        ),
+    }
+    honest_v, honest_rej = verify_grounded_spec_sheet(tlv_pdf, honest)
+    assert not honest_rej and "iout_max" in honest_v.params
+    orig = extract_datasheet(ROOT / "datasheets/tps7a20.pdf", "TPS7A2033PDBVR")
+    honest_v.params["package_pin_count"] = orig.params["package_pin_count"]
+    honest_v.params["pinout"] = orig.params["pinout"]
+    res = evaluate_generic_substitution(
+        orig, honest_v,
+        GenericOperatingCondition(
+            refdes="U3",
+            constraints=[GenericConstraint(param_key="iout_max", title="负载电流", operator="max_le", board_value=1.2, unit="A")],
+        ),
+    )
+    assert res.status == SignOffStatus.REJECT and res.checks[-1].margin == -0.7
+
+
+def test_ti_read_tables_path_excludes_1v8_table_from_plain_rows_and_blocks_msec_footnote(tmp_path):
+    # Exact P0 #2 & #3 repros inside the dedicated TI _read_tables path (triggered via Device Nomenclature):
+    # 1) Excluded 1.8 V ruled table MUST be registered in `parsed` so _plain_rows cannot re-read 0.05 V!
+    # 2) IOUT row qualified by "10 msec only", "DC 100 mA; 500 mA for 10 msec only", or a post-table
+    #    footnote ("(1) 500 mA for 10 ms only; continuous output current must not exceed 100 mA.") MUST be rejected.
+    def _build_ti_pdf(filename, iout_row, footnote_lines=()):
+        path = tmp_path / filename
+        with pymupdf.open() as doc:
+            page = doc.new_page(width=760, height=1100)
+            y = 30
+            header_lines = [
+                "ZX9300  SBVS999A",
+                "Texas Instruments",
+                "PACKAGE OPTION ADDENDUM",
+                "ZX930033PDBVR  ACTIVE  SOT-23 (DBV) | 5",
+                "8.1 Device Nomenclature",
+                "ZX9300xxPyyyz",
+                "xx is the nominal output voltage. three digits are used for example (33 = 3.3 V).",
+            ]
+            for ln in header_lines:
+                page.insert_text((30, y), ln, fontsize=9)
+                y += 14
+            tables = [
+                (["5.3 Recommended Operating Conditions"], [
+                    _COLUMNS,
+                    ("VIN", "", "1.5", "", "5.5", "V"),
+                    iout_row,
+                    ("TJ", "", "-40", "", "125", "°C"),
+                ], footnote_lines),
+                (["5.5 Electrical Characteristics", "VOUT = 1.8 V, TJ: 25 °C"], [
+                    _COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V"),
+                ], ()),
+                (["5.5 Electrical Characteristics", "VOUT = 3.3 V, TJ: 25 °C"], [
+                    _COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.45", "V"),
+                ], ()),
+            ]
+            for hlines, rows, fnotes in tables:
+                y += 8
+                for hl in hlines:
+                    page.insert_text((30, y), hl, fontsize=9)
+                    y += 13
+                for row in rows:
+                    x = 30
+                    for value, width in zip(row, (156, 220, 56, 56, 56, 60)):
+                        page.draw_rect((x, y, x + width, y + 18))
+                        if value:
+                            page.insert_text((x + 3, y + 13), value, fontsize=8)
+                        x += width
+                    y += 18
+                for fn in fnotes:
+                    y += 12
+                    page.insert_text((30, y), fn, fontsize=8)
+                y += 12
+            doc.save(path, garbage=4, deflate=True)
+        return path
+
+    # Case A1: 1.8 V ruled table MUST NOT leak 0.05 V into 3.3 V device; 3.3 V keeps 0.45 V + TJ: 25 °C -> MANUAL_REVIEW at 85 °C.
+    ok_pdf = _build_ti_pdf("ti_ok.pdf", ("IOUT Output current", "", "0", "", "500", "mA"))
+    s_ok = extract_datasheet(ok_pdf, "ZX930033PDBVR")
+    assert s_ok.params["iout_max"].value == 500.0
+    assert s_ok.params["dropout_v"].value == 0.45
+    assert "TJ: 25 °C" in (s_ok.params["dropout_v"].condition or "")
+    cond = OperatingCondition(refdes="U3", vin_min_v=3.40, vin_max_v=3.75, vout_expected_v=3.3,
+                              iout_max_ma=200.0, ambient_temp_max_c=85.0)
+    dcheck = next(c for c in evaluate_ldo_substitution(s_ok, s_ok, cond, require_thermal_check=True).checks
+                  if c.check_id == "dropout")
+    assert dcheck.status == SignOffStatus.MANUAL_REVIEW and "candidate.dropout_v.test_temperature" in dcheck.missing_evidence
+
+    # Case A2: Same TI _read_tables path when 3.3 V covers full TJ range (-40..125°C) while 1.8 V table offers 0.05 V:
+    # 1.8 V table MUST stay excluded so 3.40 V board input gets REJECT (-0.35 V), never PASS (+0.05 V)!
+    full_pdf = tmp_path / "ti_full_temp.pdf"
+    with pymupdf.open(ok_pdf) as doc:
+        page = doc[0]
+        # Replace second 3.3 V heading with full-temp range by rebuilding cleanly:
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=760, height=1100)
+        y = 30
+        for ln in [
+            "ZX9300  SBVS999A", "Texas Instruments", "PACKAGE OPTION ADDENDUM",
+            "ZX930033PDBVR  ACTIVE  SOT-23 (DBV) | 5", "8.1 Device Nomenclature", "ZX9300xxPyyyz",
+            "xx is the nominal output voltage. three digits are used for example (33 = 3.3 V).",
+        ]:
+            page.insert_text((30, y), ln, fontsize=9)
+            y += 14
+        for hlines, rows in [
+            (["5.3 Recommended Operating Conditions"], [_COLUMNS, ("VIN", "", "1.5", "", "5.5", "V"),
+                                                        ("IOUT Output current", "", "0", "", "500", "mA"),
+                                                        ("TJ", "", "-40", "", "125", "°C")]),
+            (["5.5 Electrical Characteristics", "VOUT = 1.8 V, TJ = -40°C to +125°C"],
+             [_COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V")]),
+            (["5.5 Electrical Characteristics", "VOUT = 3.3 V, TJ = -40°C to +125°C"],
+             [_COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.45", "V")]),
+        ]:
+            y += 8
+            for hl in hlines:
+                page.insert_text((30, y), hl, fontsize=9)
+                y += 13
+            for row in rows:
+                x = 30
+                for value, width in zip(row, (156, 220, 56, 56, 56, 60)):
+                    page.draw_rect((x, y, x + width, y + 18))
+                    if value:
+                        page.insert_text((x + 3, y + 13), value, fontsize=8)
+                    x += width
+                y += 18
+            y += 12
+        doc.save(full_pdf, garbage=4, deflate=True)
+    s_full = extract_datasheet(full_pdf, "ZX930033PDBVR")
+    assert s_full.params["dropout_v"].value == 0.45
+    dcheck_full = next(c for c in evaluate_ldo_substitution(s_full, s_full, cond, require_thermal_check=True).checks
+                       if c.check_id == "dropout")
+    assert dcheck_full.status == SignOffStatus.REJECT and dcheck_full.margin == -0.35
+
+    # Case B: 10 msec only / mixed DC+10msec / timed post-table footnote MUST all exclude iout_max!
+    for idx, (row, notes) in enumerate([
+        (("IOUT Output current", "10 msec only", "0", "", "500", "mA"), ()),
+        (("IOUT Output current", "DC 100 mA; 500 mA for 10 msec only", "0", "", "500", "mA"), ()),
+        (("IOUT Output current (1)", "", "0", "", "500", "mA"),
+         ("(1) 500 mA is for 10 ms only; continuous output current must not exceed 100 mA.",)),
+    ]):
+        bad_pdf = _build_ti_pdf(f"ti_bad_{idx}.pdf", row, notes)
+        s_bad = extract_datasheet(bad_pdf, "ZX930033PDBVR")
+        assert "iout_max" not in s_bad.params and "iout_max" in s_bad.missing_fields
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_mosfet_pdf_repeated_vgs_hot_row_still_governs_70c_signoff(tmp_path, swap):
+    # Exact P0 #4 repro: real Si2302CDS copy with an RDS(on) block where 125°C / 105 mΩ repeats "VGS = 2.5 V"
+    # while 75°C / 90 mΩ is a subrow or separate row -> MUST ALWAYS pick 105 mΩ (0.42 W -> REJECT -0.02 W).
+    copy_pdf = tmp_path / f"si_hot_repeat_{swap}.pdf"
+    with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
+        page = doc.new_page(pno=2, width=612, height=792)
+        font = pymupdf.Font("cjk")
+        page.insert_font(fontname="uni", fontbuffer=font.buffer)
+        page.insert_text((36, 50), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
+        page.insert_text((36, 75), "Parameter", fontname="uni", fontsize=9)
+        page.insert_text((170, 75), "Symbol", fontname="uni", fontsize=9)
+        page.insert_text((240, 75), "Test Conditions", fontname="uni", fontsize=9)
+        page.insert_text((450, 75), "Max", fontname="uni", fontsize=9)
+        page.insert_text((510, 75), "Unit", fontname="uni", fontsize=9)
+        page.insert_text((170, 110), "RDS(on)", fontname="uni", fontsize=9)
+        rows = [
+            ("VGS = 2.5 V, ID = 2 A, TJ = 75 °C", "90", "mΩ"),
+            ("VGS = 2.5 V, ID = 2 A, TJ = 125 °C", "105", "mΩ"),
+        ]
+        if swap:
+            rows.reverse()
+        y = 95
+        for cond_s, val_s, unit_s in rows:
+            page.insert_text((240, y), cond_s, fontname="uni", fontsize=9)
+            page.insert_text((450, y), val_s, fontname="uni", fontsize=9)
+            page.insert_text((510, y), unit_s, fontname="uni", fontsize=9)
+            y += 18
+        page.insert_text((170, 150), "gfs", fontname="uni", fontsize=9)
+        doc.save(copy_pdf)
+
+    sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")
+    cond = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                    ambient_temp_max_c=70)
+    res = evaluate_mosfet_substitution(sheet, sheet, cond)
+    power = next(c for c in res.checks if c.check_id == "rds_on_power")
+    assert res.status == power.status == SignOffStatus.REJECT
+    assert power.pd_est_w == 0.42 and power.margin == -0.02 and "@ TJ=125 °C" in power.formula

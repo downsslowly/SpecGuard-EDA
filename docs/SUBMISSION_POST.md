@@ -52,7 +52,7 @@
 - **6 家原厂 9 份真实 PDF 零配置离线抽取**（6 LDO + 3 MOSFET），支持 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**一键比选（`U7 → AP2112` 推荐输入 `+0.20V` 通过但因缺 `cout_min_uf`/`tj_min`/`tj_max` 转 `MANUAL_REVIEW`）。
 - **MOSFET 严格物理选档与高温降额**：在 `Q1` 的 `3.3V / 1.2A` 下强制按 `VGS_test ≤ VGS_drive_min` 匹配 **`2.5V` 保证档**（`DMG2302U 120 mΩ / +0.6272 W`、`Si2302CDS 75 mΩ / +0.602 W`；历史 `bbaa115` 同引擎日志按 `4.5V` 档计 `+0.6279 W`），并在 `70°C` 工况下强制匹配高温降额档（`Si2302CDS 70°C → 2.1A / 0.46W`）；彻底禁止盲猜 `1=G, 2=S, 3=D`（原件 AO3400A 本地 PDF 缺编号脚序，当前引擎诚实转 `MANUAL_REVIEW`）并隔离同页多封装编号串扰。 MOSFET 先按环境温度选择连续电流和耗散功率档，再用适用的高温保证电阻计算 `I²R`。缺少高温电阻时按 `25°C` 档初筛并提示温漂。
 - **Generic IC 物理单位归一化 & 多 PCB 跨板防复用**：统一 `mA`/`A`、`mV`/`V` 等物理量纲，禁止空约束或纯机械字段冒充电气约束放行 `PASS`；多 PCB 按板名/标题/UUID 唯一绑定，Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)` 杜绝跨板误放行。
-- **质量与可复验性**：本地全量回归 **479 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+- **质量与可复验性**：本地全量回归 **485 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 ---
 

@@ -56,51 +56,76 @@ def _norm_text_case(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def _norm_compact_case(s: str) -> str:
-    return re.sub(r"[^A-Za-z0-9.\u4e00-\u9fff+-]+", "", _norm_text_case(s))
+def _norm_compact_with_map(text_case: str) -> tuple[str, list[int]]:
+    """Compact text for space-tolerant PDF matching while preserving exact index mapping back to text_case."""
+    chars: list[str] = []
+    idx_map: list[int] = []
+    for i, ch in enumerate(text_case):
+        if ("A" <= ch <= "Z" or "a" <= ch <= "z" or "0" <= ch <= "9"
+                or ch in ".+-" or "\u4e00" <= ch <= "\u9fff"):
+            chars.append(ch)
+            idx_map.append(i)
+    return "".join(chars), idx_map
 
 
 def _norm_compact(s: str) -> str:
     return re.sub(r"[^a-z0-9.\u4e00-\u9fff+-]+", "", _norm_text(s))
 
 
-def _bounded_substring_found(
-    needle: str,
-    haystack: str,
-    *,
-    compact: bool = False,
-    target_unit: str = "",
-) -> bool:
-    """Require numeric/word boundaries and prevent left-digit, unary-minus, or right-unit truncation."""
-    if not needle:
+def _verify_match_boundaries(haystack_case: str, start: int, end: int, target_unit: str) -> bool:
+    """Validate match span in space-preserved page text against left/right token, sign, and unit truncation."""
+    if start >= end:
         return False
-    first, last = needle[0], needle[-1]
-    if compact:
-        lead = r"(?<![0-9.])" if (first.isdigit() or first == ".") else ""
-        trail = r"(?![0-9.])" if (last.isdigit() or last == ".") else ""
-    else:
-        lead = r"(?<![0-9A-Za-z.])" if (first.isascii() and (first.isalnum() or first == ".")) else ""
-        trail = r"(?![0-9A-Za-z.])" if (last.isascii() and (last.isalnum() or last == ".")) else ""
-    pattern = re.compile(lead + re.escape(needle) + trail, re.I)
-    target_dim = base_unit(target_unit) if target_unit else None
-    for m in pattern.finditer(haystack):
-        start = m.start()
-        # Prevent sign truncation (e.g. quoting "3 A" from "-3 A"), while keeping range hyphens ("1.8-5.5V").
-        if first.isdigit() and start > 0:
-            prev = haystack[:start].rstrip()
-            if prev.endswith("-") and (len(prev) == 1 or not prev[-2].isdigit()):
-                continue
-        # Prevent right-side unit truncation (e.g. quoting "IOUT 300" from "IOUT 300 mA" to claim 300 A).
-        if last.isdigit() and target_dim is not None:
-            after = haystack[m.end():]
-            um = re.match(rf"\s*({_QUOTE_UNIT_RE})(?![A-Za-z/])", after, re.I)
-            if um:
-                cu = _canonical_quote_unit(um.group(1))
-                if base_unit(cu) is not None:
-                    factor = quantity_in(1.0, cu, target_unit)
-                    if factor is None or not math.isclose(factor, 1.0, rel_tol=1e-6, abs_tol=1e-9):
-                        continue
-        return True
+    first, last = haystack_case[start], haystack_case[end - 1]
+    if first.isascii() and (first.isalnum() or first == "."):
+        if start > 0:
+            prev_ch = haystack_case[start - 1]
+            if prev_ch.isascii() and (prev_ch.isalnum() or prev_ch == "."):
+                return False
+    if last.isascii() and (last.isalnum() or last == "."):
+        if end < len(haystack_case):
+            next_ch = haystack_case[end]
+            if next_ch.isascii() and (next_ch.isalnum() or next_ch == "."):
+                return False
+    # Prevent unary-minus sign truncation (e.g. quoting "3 A" from "-3 A"), while allowing range hyphens ("1.8-5.5V").
+    if first.isdigit() and start > 0:
+        prev = haystack_case[:start].rstrip()
+        if prev.endswith("-") and (len(prev) == 1 or not prev[-2].isdigit()):
+            return False
+    # Prevent right-side unit truncation (e.g. quoting "IOUT 0 500" before " mA CIN..." to claim 500 A).
+    if last.isdigit() and target_unit and base_unit(target_unit) is not None:
+        after = haystack_case[end:]
+        um = re.match(rf"\s*({_QUOTE_UNIT_RE})(?![A-Za-z/])", after, re.I)
+        if um:
+            cu = _canonical_quote_unit(um.group(1))
+            if base_unit(cu) is not None:
+                factor = quantity_in(1.0, cu, target_unit)
+                if factor is None or not math.isclose(factor, 1.0, rel_tol=1e-6, abs_tol=1e-9):
+                    return False
+    return True
+
+
+def _quote_matches_page(
+    quote_case: str,
+    quote_compact: str,
+    page_case: str,
+    page_compact: str,
+    page_map: list[int],
+    target_unit: str,
+) -> bool:
+    """Match quote in page text; never use compact fallback to bypass a boundary/unit rejection."""
+    if not quote_case:
+        return False
+    literal_hits = list(re.finditer(re.escape(quote_case), page_case, re.I))
+    if literal_hits:
+        return any(_verify_match_boundaries(page_case, m.start(), m.end(), target_unit) for m in literal_hits)
+    if len(quote_compact) < 6:
+        return False
+    for m in re.finditer(re.escape(quote_compact), page_compact, re.I):
+        orig_start = page_map[m.start()]
+        orig_end = page_map[m.end() - 1] + 1
+        if _verify_match_boundaries(page_case, orig_start, orig_end, target_unit):
+            return True
     return False
 
 
@@ -315,7 +340,7 @@ def verify_grounded_spec_sheet(
                     sheet.missing_fields.append("pinout")
 
     norm_pages = [_norm_text_case(t) for t in page_texts]
-    compact_pages = [_norm_compact_case(t) for t in page_texts]
+    compact_maps = [_norm_compact_with_map(p_case) for p_case in norm_pages]
     n_pages = len(page_texts)
 
     for key in list(sheet.params.keys()):
@@ -332,30 +357,30 @@ def verify_grounded_spec_sheet(
             fail_reason = "引文 quote 为空，无法溯源"
         else:
             page_norm = norm_pages[ev.page - 1]
-            page_compact = compact_pages[ev.page - 1]
+            page_compact, page_map = compact_maps[ev.page - 1]
             quote_norm = _norm_text_case(ev.quote)
-            quote_compact = _norm_compact_case(ev.quote)
+            quote_compact, _ = _norm_compact_with_map(quote_norm)
 
-            # 1. 原句必须在目标页中真实出现（带数字/词边界与尾随单位防截断约束）
-            unit_check = "" if key in ("channel", "pinout", "package_pin_count") else (param.unit or "")
-            if not _bounded_substring_found(quote_norm, page_norm, target_unit=unit_check) and (
-                len(quote_compact) < 6 or not _bounded_substring_found(quote_compact, page_compact, compact=True, target_unit=unit_check)
-            ):
+            verified_mos_rds = (
+                sheet.category.upper() == "MOSFET"
+                and key == "rds_on_max"
+                and any(
+                    t.page == ev.page
+                    and t.quote == ev.quote
+                    and param.value is not None
+                    and math.isclose(t.rds_on_max_mohm, param.value, rel_tol=1e-6, abs_tol=1e-9)
+                    for t in sheet.rds_on_tiers
+                )
+            )
+            # 1. 原句必须在目标页中真实出现（空间映射回带空格原页文本，严禁截断数字/负号/尾随单位）
+            unit_check = (
+                "" if (key in ("channel", "pinout", "package_pin_count") or verified_mos_rds)
+                else (param.unit or "")
+            )
+            if not _quote_matches_page(quote_norm, quote_compact, page_norm, page_compact, page_map, unit_check):
                 fail_reason = f"引文原句在 PDF 第 {ev.page} 页未找到真实匹配"
             else:
-                # 2. 声明数值必须在已核验的原句中出现（分类/封装计数元数据如 channel/pinout/package_pin_count 除外）
-                #    MOSFET 的 rds_on_max 若已精确对应通过表格核验的 rds_on_tiers，则无需再做文本单位复核（兼容 Symbol 字体 Ω->W）。
-                verified_mos_rds = (
-                    sheet.category.upper() == "MOSFET"
-                    and key == "rds_on_max"
-                    and any(
-                        t.page == ev.page
-                        and t.quote == ev.quote
-                        and param.value is not None
-                        and math.isclose(t.rds_on_max_mohm, param.value, rel_tol=1e-6, abs_tol=1e-9)
-                        for t in sheet.rds_on_tiers
-                    )
-                )
+                # 2. 声明数值必须在已核验的原句中出现（分类/封装计数元数据及已表格核验的 MOSFET rds_on_max 除外）
                 if key not in ("channel", "pinout", "package_pin_count") and not verified_mos_rds:
                     nums = [v for v in (param.value, param.min_value, param.max_value) if v is not None]
                     for v in nums:
@@ -517,10 +542,19 @@ def _rds_table_rows(page, text, source):
             temp = re.search(temp_pattern, quote, re.I)
             if gate and float(gate[1]) > 0 and resistance > 0:
                 condition = temp or default_temp
+                temp_limits: list[RdsOnTemperatureLimit] = []
+                if temp and temp[0].upper().startswith("TJ"):
+                    tj_m = re.search(r"[+-]?\d+(?:\.\d+)?", temp[0])
+                    if tj_m and float(tj_m[0]) > 25.0:
+                        temp_limits.append(RdsOnTemperatureLimit(
+                            tj_c=float(tj_m[0]), rds_on_max_mohm=resistance, quote=quote,
+                        ))
                 previous = RdsOnTier(
                     **source, section="Electrical Characteristics / RDS(on)", table_or_clause="RDS(on), Max",
                     quote=quote, vgs_test_v=float(gate[1]), rds_on_max_mohm=resistance,
-                    rating_basis=SpecValueType.GUARANTEED_MAX, temperature_condition=condition[0] if condition else None,
+                    rating_basis=SpecValueType.GUARANTEED_MAX,
+                    temperature_condition=condition[0] if condition else None,
+                    temperature_limits=temp_limits,
                 )
                 tiers.append(previous)
             elif previous and temp and temp[0].upper().startswith("TJ") and resistance > 0:
@@ -806,8 +840,11 @@ def extract_mosfet_datasheet(
             name="pinout", value=len(sheet.pinout), unit="pins", value_type=SpecValueType.NOMINAL,
             condition=", ".join(f"{k}={v}" for k, v in sorted(sheet.pinout.items())), evidence=pin_ev,
         )
-    # Keep the published 4.5 V scalar for older readers. Sign-off consumes the full table.
-    legacy = next((tier for tier in sheet.rds_on_tiers if tier.vgs_test_v == 4.5), None)
+    # Keep the published 4.5 V room-temp scalar for older readers. Sign-off consumes the full table.
+    legacy = next(
+        (tier for tier in sheet.rds_on_tiers if tier.vgs_test_v == 4.5 and not tier.temperature_limits),
+        next((tier for tier in sheet.rds_on_tiers if tier.vgs_test_v == 4.5), None),
+    )
     if legacy:
         sheet.params["rds_on_max"] = SpecParameter(
             name="rds_on_max", value=legacy.rds_on_max_mohm, max_value=legacy.rds_on_max_mohm,

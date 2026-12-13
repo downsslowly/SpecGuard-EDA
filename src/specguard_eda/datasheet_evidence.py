@@ -95,9 +95,9 @@ _CURRENT_EXCLUSIONS = re.compile(
     r"absolute[\s-]+max(?:imum)?|abs\.?[\s-]*max(?:imum)?|"
     r"duty|surge|burst|momentary|repetitive|single[\s-]*(?:shot|pulse)|one[\s-]*shot|"
     r"current[\s-]*limit\w*|short[\s-]*circuit\w*|fold[\s-]*back|shut[\s-]*down|quiescent|"
-    r"transient|inrush|intermittent|non[\s-]*continuous|not|cannot)\b|"
+    r"transient|inrush|intermittent|non[\s-]*continuous|must\s+not\s+exceed|not|cannot)\b|"
     r"(?<![A-Za-z0-9])i(?:_|\s*\(\s*)?p(?:k|eak)\b|"
-    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?[\s-]*(?:ms|us|µs|μs|ns|sec(?:onds?)?|s)\b|"
+    r"(?<![A-Za-z0-9.])\d+(?:\.\d+)?[\s-]*(?:(?:m|u|µ|μ|n)?sec(?:ond)?s?|ms|us|µs|μs|ns|min(?:ute)?s?|s)\b|"
     r"\bt_?(?:on|p|pulse)\s*[=≤<:])",
     re.I,
 )
@@ -370,23 +370,27 @@ def _line_words(words):
     return [sorted(line, key=lambda w: w[0]) for line in lines]
 
 
-def _plain_rows(words, *, generic=False):
+def _plain_rows(words, *, generic=False, include_intro=False):
     """Simple borderless, column-aligned tables with explicit headers. No carry across headings."""
     section = ""
+    intro = ""
     columns = []
     for line in _line_words(words):
         text = _words_text(line)
         if _SPEC_HEADING.fullmatch(text) or (generic and _GENERIC_HEADING.search(text)):
-            section, columns = text, []
+            section, intro, columns = text, "", []
             continue
-        if generic and section and not columns and (
+        if section and not columns and (
                 _TEMP_CONDITION.search(text.translate(_DASH))
                 or _VOUT_HEADER_RE.search(text)
-                or (_CURRENT_EXCLUSIONS.search(text) and not re.search(r"\bunits?\b", text, re.I))):
-            section += " " + text
+                or (generic and _CURRENT_EXCLUSIONS.search(text) and not re.search(r"\bunits?\b", text, re.I))):
+            if generic:
+                section += " " + text
+            else:
+                intro = (intro + " " + text).strip()
             continue
         if re.match(r"^(?:\d+(?:\.\d+)+\s+\w|Typical Characteristics|Thermal Information|ESD Ratings)\b", text, re.I):
-            section, columns = "", []
+            section, intro, columns = "", "", []
         if not section:
             continue
         heads = [(_col(w[4]), (w[0] + w[2]) / 2) for w in line if _col(w[4])]
@@ -410,7 +414,8 @@ def _plain_rows(words, *, generic=False):
                 cells[key].append(w)
         unit = _words_text(cells.pop("UNIT"))
         if unit in _UNIT_FACTORS or unit.translate(_DASH) in _UNIT_FACTORS:
-            yield section, _Row(label, [condition], {k: _words_text(v) for k, v in cells.items()}, unit, text)
+            row = _Row(label, [condition], {k: _words_text(v) for k, v in cells.items()}, unit, text)
+            yield (section, intro, row) if include_intro else (section, row)
 
 
 def _pin_evidence(sheet, pinout, quotes, n, title, clause):
@@ -508,8 +513,77 @@ def _row_parameter(row, col, name, unit, ev, condition=None):
     return None
 
 
+def _section_footnotes(after_text: str) -> tuple[dict[str, str], list[str]]:
+    """Collect footnotes immediately following a table until the next numbered/named section."""
+    notes: dict[str, str] = {}
+    free_notes: list[str] = []
+    cur_key: str | None = None
+    buf: list[str] = []
+
+    def flush():
+        nonlocal cur_key
+        if buf:
+            joined = _clean(" ".join(buf))
+            if cur_key is not None:
+                notes[cur_key] = joined
+            free_notes.append(joined)
+            buf.clear()
+            cur_key = None
+
+    for raw in after_text.splitlines():
+        line = _clean(raw)
+        if not line:
+            flush()
+            continue
+        if (_SPEC_HEADING.fullmatch(line) or _SECTION_END.match(line)
+                or re.match(r"^\d+(?:\.\d+)+\s+[A-Z]", line)):
+            flush()
+            break
+        m = re.match(r"^(?:\((\d+|[a-z])\)|(\d+)\.|notes?\s*(\d+)[:.)]?|([a-z])\))\s+(.+)$", line, re.I)
+        if m:
+            flush()
+            cur_key = (m.group(1) or m.group(2) or m.group(3) or m.group(4)).lower()
+            buf.append(m.group(5))
+        elif re.match(r"^(?:notes?|footnote)[:.\s]", line, re.I):
+            flush()
+            buf.append(line)
+        elif buf:
+            buf.append(line)
+        else:
+            free_notes.append(line)
+    flush()
+    return notes, free_notes
+
+
+def _iout_footnote_excludes(row: _Row, table_notes: tuple[dict[str, str], list[str]] | None) -> bool:
+    """Return True if a referenced or IOUT-specific post-table footnote qualifies the rating as non-continuous."""
+    if not table_notes:
+        return False
+    notes_map, free_notes = table_notes
+    row_text = " ".join((row.label, *row.conditions, row.quote))
+    refs = set(re.findall(r"\((\d+|[a-z])\)", row_text, re.I))
+    refs.update(re.findall(r"\bnotes?\s*(\d+)\b", row_text, re.I))
+    refs.update(re.findall(r"(?:output\s+current|i_?out)\s+(\d+)\b", row_text, re.I))
+    for r in refs:
+        note = notes_map.get(r.lower())
+        if note and _CURRENT_EXCLUSIONS.search(note):
+            return True
+    max_raw = row.values.get("MAX", "").strip()
+    val_pat = (
+        re.compile(rf"(?<![\d.]){re.escape(max_raw)}\s*{re.escape(row.unit)}\b", re.I)
+        if max_raw and row.unit else None
+    )
+    for note in free_notes:
+        if not _CURRENT_EXCLUSIONS.search(note):
+            continue
+        if (re.search(r"\b(?:i_?out|output\s+current|load\s+current|continuous\s+(?:output\s+|load\s+)?current)\b", note, re.I)
+                or (val_pat and val_pat.search(note))):
+            return True
+    return False
+
+
 def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, dropouts, ambiguous,
-              *, clause="", dropout_notes=None):
+              *, clause="", dropout_notes=None, table_notes=None):
     group = _SPEC_HEADING.fullmatch(section)[1].lower()
     label = row.label.upper().replace("_", "")
     cond = " ".join(s for s in row.conditions if s)
@@ -550,7 +624,9 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
         if vin:
             take("MIN", "vin_rec_min", "V")
             take("MAX", "vin_rec_max", "V")
-        elif re.search(r"\bIOUT\b|\bOUTPUT CURRENT\b", label) and not _CURRENT_EXCLUSIONS.search(row.quote):
+        elif (re.search(r"\bIOUT\b|\bOUTPUT CURRENT\b", label)
+              and not _CURRENT_EXCLUSIONS.search(" ".join((row.label, *row.conditions, row.quote)))
+              and not _iout_footnote_excludes(row, table_notes)):
             take("MAX", "iout_max", "mA")
         elif re.search(r"\bTJ\b|\bJUNCTION TEMPERATURE\b", label):
             take("MIN", "tj_min", "°C")
@@ -711,23 +787,31 @@ def _read_tables(doc, pages, sheet, style, drawing, codes):
             intro = " ".join(previous[heading_index + 1:])
             voltage = sheet.params.get("vout_nom")
             if voltage and dropout_voltage_applies(intro, voltage.value) is False:
+                parsed.append(table.bbox)
                 continue
             typical = re.search(r"(?:all )?typical values (?:are )?at TJ\s*[:=]\s*[+−–-]?\d+\s*(?:℃|°C)", intro, re.I)
             temp = re.search(r"TJ\s*[:=]\s*[−–+-]?\d+\s*(?:℃|°C)\s+to\s*[+]?\d+\s*(?:℃|°C)", intro, re.I)
             if not temp:
                 intro_no_typ = intro.replace(typical[0], " ") if typical else intro
                 temp = _TEMP_CONDITION.search(intro_no_typ.translate(_DASH))
+            after = page.get_text("text", clip=(0, table.bbox[3], page.rect.width, page.rect.height), sort=True)
+            t_notes = _section_footnotes(after)
             rows = list(_ruled_rows(table, words))
             if rows:
                 parsed.append(table.bbox)
             for row in rows:
                 _read_row(sheet, n, heading, row, drawing, codes, temp[0] if temp else "",
-                          typical[0] if typical else "", dropouts, ambiguous, dropout_notes=dropout_notes)
+                          typical[0] if typical else "", dropouts, ambiguous,
+                          dropout_notes=dropout_notes, table_notes=t_notes)
         if relevant:
             outside = [w for w in words if not any(x0 <= (w[0] + w[2]) / 2 < x1
                        and y0 <= (w[1] + w[3]) / 2 < y1 for x0, y0, x1, y1 in parsed)]
-            for section, row in _plain_rows(outside):
-                _read_row(sheet, n, section, row, drawing, codes, "", "", dropouts, ambiguous)
+            voltage = sheet.params.get("vout_nom")
+            for section, intro, row in _plain_rows(outside, include_intro=True):
+                if voltage and intro and dropout_voltage_applies(intro, voltage.value) is False:
+                    continue
+                t_m = _TEMP_CONDITION.search(intro.translate(_DASH)) if intro else None
+                _read_row(sheet, n, section, row, drawing, codes, t_m[0] if t_m else "", "", dropouts, ambiguous)
         if single_package and pin_title and style:
             pins = _plain_pin_table(sheet, words, n)
             if pins:
@@ -922,12 +1006,14 @@ def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant, fixed_voltag
                 if re.search(r"\bunits?\b", title, re.I):
                     break
             absolute = headings[-1][0].lower().startswith("absolute")
+            after = page.get_text("text", clip=(0, table.bbox[3], page.rect.width, page.rect.height), sort=True)
+            t_notes = _section_footnotes(after)
             for row in _fallback_rows(table, words, accept_rating_col=absolute):
-                rows.append((_clean(intro), row))
+                rows.append((_clean(intro), row, t_notes))
         outside = [w for w in words if not any(x0 <= (w[0] + w[2]) / 2 < x1 and y0 <= (w[1] + w[3]) / 2 < y1
                                                for x0, y0, x1, y1 in parsed)]
-        rows.extend(_plain_rows(outside, generic=True))
-        for heading, row in rows:
+        rows.extend((h, r, None) for h, r in _plain_rows(outside, generic=True))
+        for heading, row, t_notes in rows:
             match = _GENERIC_HEADING.search(heading)
             if not match or "thermal" in match[0].lower():
                 continue
@@ -945,7 +1031,9 @@ def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant, fixed_voltag
             section = heading if _SPEC_HEADING.fullmatch(heading) else match[0]
             label = row.label.upper().replace("_", "")
             if re.search(r"\bIOUT\b|OUTPUT CURRENT", label.replace("_", "")):
-                if "operating" not in section.lower() or _CURRENT_EXCLUSIONS.search(context + " " + row.quote):
+                if ("operating" not in section.lower()
+                        or _CURRENT_EXCLUSIONS.search(context + " " + row.quote)
+                        or _iout_footnote_excludes(row, t_notes)):
                     continue
             if match[0].lower() == _ABS:
                 raw = row.values.get("MAX", "").translate(_DASH)
@@ -953,7 +1041,8 @@ def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant, fixed_voltag
                 if span:
                     row.values["MAX"] = span[1]
             temperature = ", ".join(m[0] for m in _TEMP_CONDITION.finditer(heading.translate(_DASH)))
-            _read_row(sheet, n, section, row, "", set(), temperature, "", dropouts, ambiguous, clause=heading)
+            _read_row(sheet, n, section, row, "", set(), temperature, "", dropouts, ambiguous,
+                      clause=heading, table_notes=t_notes)
         for line in pages[n - 1].splitlines():
             theta = _single_ja(line, sheet.package)
             if theta is not None:

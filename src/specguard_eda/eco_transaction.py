@@ -67,6 +67,15 @@ _NEGATED_VENDOR_PREFIX = re.compile(
 )
 
 
+def _alias_negated(alias: str, text: str) -> bool:
+    pat = (
+        re.compile(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])")
+        if alias.isascii()
+        else re.compile(re.escape(alias))
+    )
+    return any(_NEGATED_VENDOR_PREFIX.search(text[:m.start()]) for m in pat.finditer(text))
+
+
 def _alias_matches(alias: str, text: str) -> bool:
     pat = (
         re.compile(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])")
@@ -86,6 +95,8 @@ def _canonical_manufacturer(name: Optional[str]) -> Optional[str]:
     if not low:
         return None
     for canon, aliases in _MANUFACTURER_ALIASES.items():
+        if any(_alias_negated(a, low) for a in aliases):
+            continue
         if any(_alias_matches(a, low) for a in aliases):
             return canon
     return low
