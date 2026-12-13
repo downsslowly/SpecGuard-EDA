@@ -164,7 +164,13 @@ def _canonical_quote_unit(raw: str) -> str:
     return u
 
 
-def _quote_supports_value(quote: str, target_val: float, target_unit: str) -> bool:
+def _quote_supports_value(
+    quote: str,
+    target_val: float,
+    target_unit: str,
+    *,
+    require_explicit_unit: bool = False,
+) -> bool:
     """Strictly verify target_val appears in quote with numeric boundaries and consistent physical unit."""
     raw = re.sub(r"\s+", " ", quote.translate(_NORM_TRANS)).strip()
     target_dim = base_unit(target_unit) if target_unit else None
@@ -213,13 +219,15 @@ def _quote_supports_value(quote: str, target_val: float, target_unit: str) -> bo
             # Bare number with no immediately attached unit:
             # If the quote specifies unit(s) of the target dimension, convert via those row unit(s)
             # instead of accepting raw magnitude mismatch (e.g. "IOUT 1 3 mA" != 3 A).
+            # When require_explicit_unit is set (all non-MOSFET/untrusted claims with physical units),
+            # reject bare unitless numbers so a dropout cell like "500" (mV) can never be claimed as "500 A".
             if target_dim is not None and row_same_dim_units:
                 for ru in row_same_dim_units:
                     for cand in candidates:
                         conv = quantity_in(cand, ru, target_unit)
                         if conv is not None and math.isclose(conv, target_val, rel_tol=1e-6, abs_tol=1e-9):
                             return True
-            else:
+            elif target_dim is None or not require_explicit_unit:
                 if any(math.isclose(cand, target_val, rel_tol=1e-6, abs_tol=1e-9) for cand in candidates):
                     return True
     return False
@@ -386,12 +394,16 @@ def verify_grounded_spec_sheet(
             else:
                 # 2. 声明数值必须在 PDF 实际匹配片段中以一致量级与物理单位出现（分类/封装计数元数据及已表格核验的 MOSFET rds_on_max 除外）
                 if key not in ("channel", "pinout", "package_pin_count") and not verified_mos_rds:
+                    require_unit = not (
+                        sheet.category.upper() == "MOSFET"
+                        and key in ("vds_max", "vgs_max", "vgs_th_max", "id_max", "pd_max", "rds_on_max")
+                    )
                     nums = [v for v in (param.value, param.min_value, param.max_value) if v is not None]
                     for v in nums:
                         if not math.isfinite(v):
                             fail_reason = f"声明数值非有限实数: {v}"
                             break
-                        if not _quote_supports_value(matched_pdf_span, v, param.unit):
+                        if not _quote_supports_value(matched_pdf_span, v, param.unit, require_explicit_unit=require_unit):
                             fail_reason = f"声明数值 {v:g} {param.unit or ''} 未在已核验的 PDF 原句中以一致量级与单位出现".strip()
                             break
 
@@ -536,10 +548,37 @@ def _rds_table_rows(page, text, source):
             top = max(top, enclosing.bbox[1])
             bottom = min(bottom, enclosing.bbox[3])
         group = [w for w in words if top < (w[1] + w[3]) / 2 < bottom]
-        unit_words = {w[4] for w in group if units[0][0] - 1 <= (w[0] + w[2]) / 2 <= units[0][2] + 1}
+        # Use actual column cell x-bounds when the header cell belongs exclusively to Max / Unit
+        # (handles centered headers with right-aligned numbers inside bordered tables).
+        max_lo, max_hi = maximum[0] - 1, maximum[2] + 1
+        unit_lo, unit_hi = units[0][0] - 1, units[0][2] + 1
+        if enclosing is not None:
+            mx, my = (maximum[0] + maximum[2]) / 2, (maximum[1] + maximum[3]) / 2
+            max_cell = next((c for c in enclosing.cells if c and c[0] <= mx <= c[2] and c[1] <= my <= c[3]), None)
+            if max_cell:
+                cell_hdrs = {
+                    w[4].lower().rstrip(".")
+                    for w in words
+                    if max_cell[0] <= (w[0] + w[2]) / 2 <= max_cell[2]
+                    and max_cell[1] <= (w[1] + w[3]) / 2 <= max_cell[3]
+                }
+                if not (cell_hdrs & {"min", "minimum", "typ", "typical", "unit", "units"}):
+                    max_lo, max_hi = max_cell[0] - 1, max_cell[2] + 1
+            ux, uy = (units[0][0] + units[0][2]) / 2, (units[0][1] + units[0][3]) / 2
+            unit_cell = next((c for c in enclosing.cells if c and c[0] <= ux <= c[2] and c[1] <= uy <= c[3]), None)
+            if unit_cell:
+                cell_hdrs = {
+                    w[4].lower().rstrip(".")
+                    for w in words
+                    if unit_cell[0] <= (w[0] + w[2]) / 2 <= unit_cell[2]
+                    and unit_cell[1] <= (w[1] + w[3]) / 2 <= unit_cell[3]
+                }
+                if not (cell_hdrs & {"min", "minimum", "typ", "typical", "max", "maximum"}):
+                    unit_lo, unit_hi = unit_cell[0] - 1, unit_cell[2] + 1
+        unit_words = {w[4] for w in group if unit_lo <= (w[0] + w[2]) / 2 <= unit_hi}
         # AOS prints Ω as 'W' in Adobe Symbol. Accept that glyph only in its actual font.
         if "mW" in unit_words:
-            clip = fitz.Rect(units[0][0] - 4, top, units[0][2] + 4, bottom)
+            clip = fitz.Rect(unit_lo - 3, top, unit_hi + 3, bottom)
             if any("Symbol" in s["font"] and s["text"].strip() == "W"
                    for b in page.get_text("dict", clip=clip)["blocks"]
                    for line in b.get("lines", []) for s in line["spans"]):
@@ -551,7 +590,7 @@ def _rds_table_rows(page, text, source):
         previous = None
         scale = 1000 if unit == {"ohm"} else 1
         for value in sorted(group, key=lambda w: w[1]):
-            if not (maximum[0] - 1 <= (value[0] + value[2]) / 2 <= maximum[2] + 1
+            if not (max_lo <= (value[0] + value[2]) / 2 <= max_hi
                     and re.fullmatch(r"\d+(?:\.\d+)?", value[4])):
                 continue
             row_y = (value[1] + value[3]) / 2
@@ -560,9 +599,32 @@ def _rds_table_rows(page, text, source):
                          key=lambda w: w[0])
             quote = " ".join(w[4] for w in row)
             gate = _VGS.search(quote)
+            merged_gate = None
+            if not gate and enclosing is not None:
+                # Recover VGS from a vertically-merged test-conditions cell spanning this row.
+                for c in enclosing.cells:
+                    if not c or not (c[1] <= row_y <= c[3]) or c[2] > max_lo + 1:
+                        continue
+                    c_words = sorted(
+                        (w for w in group if w != symbol
+                         and c[0] <= (w[0] + w[2]) / 2 <= c[2]
+                         and c[1] <= (w[1] + w[3]) / 2 <= c[3]),
+                        key=lambda w: (w[1], w[0]),
+                    )
+                    m_g = _VGS.search(" ".join(w[4] for w in c_words))
+                    if m_g:
+                        merged_gate = m_g
+                        break
             resistance = float(Decimal(value[4]) * scale)
             temp = re.search(temp_pattern, quote, re.I)
-            if gate and float(gate[1]) > 0 and resistance > 0:
+            effective_gate = gate or merged_gate
+            if (not gate and previous and merged_gate
+                    and math.isclose(previous.vgs_test_v, float(merged_gate[1]))
+                    and temp and temp[0].upper().startswith("TJ") and resistance > 0):
+                tj = re.search(r"[+-]?\d+(?:\.\d+)?", temp[0])
+                previous.temperature_limits.append(RdsOnTemperatureLimit(tj_c=float(tj[0]),
+                                                   rds_on_max_mohm=resistance, quote=quote))
+            elif effective_gate and float(effective_gate[1]) > 0 and resistance > 0:
                 condition = temp or default_temp
                 temp_limits: list[RdsOnTemperatureLimit] = []
                 if temp and temp[0].upper().startswith("TJ"):
@@ -573,7 +635,7 @@ def _rds_table_rows(page, text, source):
                         ))
                 previous = RdsOnTier(
                     **source, section="Electrical Characteristics / RDS(on)", table_or_clause="RDS(on), Max",
-                    quote=quote, vgs_test_v=float(gate[1]), rds_on_max_mohm=resistance,
+                    quote=quote, vgs_test_v=float(effective_gate[1]), rds_on_max_mohm=resistance,
                     rating_basis=SpecValueType.GUARANTEED_MAX,
                     temperature_condition=condition[0] if condition else None,
                     temperature_limits=temp_limits,

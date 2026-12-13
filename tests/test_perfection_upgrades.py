@@ -1104,6 +1104,7 @@ def test_ti_read_tables_blocks_split_line_vout_mismatch_and_inherits_colon_temp(
     "Active-Semi (non-TI)", "非TI", "Not Texas Instruments", "Non TI Vendor",
     "Not TI (Texas Instruments)", "非TI（德州仪器）",
     "Not made by TI (Texas Instruments)", "非由TI（德州仪器）生产", "Not manufactured by Texas Instruments",
+    "Isn't made by TI (Texas Instruments)", "不由TI（德州仪器）生产", "TI did not manufacture this part",
 ])
 def test_negated_vendor_names_never_collapse_to_ti(maker):
     assert eco_transaction._canonical_manufacturer(maker) != "texas instruments"
@@ -1180,10 +1181,19 @@ def test_unmodified_tlv755p_truncated_unit_cannot_forge_500a_pass():
                     quote="IOUT Output current 0 500 m A",
                 ),
             ),
+            # Bare unitless "500" from page 6 dropout table (actually 500 mV!) MUST NEVER verify "500 A"!
+            "iout_bare_dropout_cell": SpecParameter(
+                name="iout_bare_dropout_cell", value=500.0, max_value=500.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="TLV75533PDBVR", datasheet_file=str(tlv_pdf), doc_revision="SBVS320D",
+                    section="Recommended Operating Conditions", page=6,
+                    quote="1.2V ≤ VOUT < 1.5V, DYD package 500 650",
+                ),
+            ),
         },
     )
     verified, rejected = verify_grounded_spec_sheet(tlv_pdf, cand_raw)
-    assert {r["param"] for r in rejected} == {"iout_max", "iout_compact", "iout_split_si"}
+    assert {r["param"] for r in rejected} == {"iout_max", "iout_compact", "iout_split_si", "iout_bare_dropout_cell"}
     assert "iout_max" not in verified.params
 
     # Honest 500 mA quote still passes grounding and REJECTS a 1.2 A board load (-0.70 A).
@@ -1301,9 +1311,9 @@ def test_ti_read_tables_path_excludes_1v8_table_from_plain_rows_and_blocks_msec_
             (["5.3 Recommended Operating Conditions"], [_COLUMNS, ("VIN", "", "1.5", "", "5.5", "V"),
                                                         ("IOUT Output current", "", "0", "", "500", "mA"),
                                                         ("TJ", "", "-40", "", "125", "°C")]),
-            (["5.5 Electrical Characteristics", "VOUT = 1800 mV, TJ = -40°C to +125°C"],
+            (["5.5 Electrical Characteristics", "VOUT (NOM) = 1800 mV, TJ = -40°C to +125°C"],
              [_COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V")]),
-            (["5.5 Electrical Characteristics", "VOUT = 3300 mV, TJ = -40°C to +125°C"],
+            (["5.5 Electrical Characteristics", "VOUT (NOM) = 3300 mV, TJ = -40°C to +125°C"],
              [_COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.45", "V")]),
         ]:
             y += 8
@@ -1335,6 +1345,8 @@ def test_ti_read_tables_path_excludes_1v8_table_from_plain_rows_and_blocks_msec_
          ("(1) 500 mA is for 10 ms only; continuous output current must not exceed 100 mA.",)),
         (("IOUT Output current (1)", "", "0", "", "500", "mA"),
          ("(1) Continuous limit 100 mA; 500 mA is for 10 milliseconds only.",)),
+        (("IOUT Output current (1)", "", "0", "", "500", "mA"),
+         ("(1) Steady-state output current: 100 mA maximum.",)),
     ]):
         bad_pdf = _build_ti_pdf(f"ti_bad_{idx}.pdf", row, notes)
         s_bad = extract_datasheet(bad_pdf, "ZX930033PDBVR")
@@ -1383,6 +1395,59 @@ def test_mosfet_pdf_repeated_vgs_hot_row_still_governs_70c_signoff(tmp_path, swa
 
 
 @pytest.mark.parametrize("swap", [False, True])
+def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp_path, swap):
+    # Exact P0 #4 repro: bordered last-row RDS(on) with centered "Max" header, right-aligned numbers (90 / 105),
+    # AND vertically-merged "VGS = 2.5 V, ID = 2 A" cell spanning both TJ = 75 °C and TJ = 125 °C rows!
+    copy_pdf = tmp_path / f"si_centered_merged_{swap}.pdf"
+    with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
+        page = doc.new_page(pno=2, width=612, height=792)
+        font = pymupdf.Font("cjk")
+        page.insert_font(fontname="uni", fontbuffer=font.buffer)
+        page.insert_text((36, 48), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
+        cols = [(36, 110), (146, 66), (212, 130), (342, 86), (428, 76), (504, 54)]
+        y = 64
+        for (x, w), text in zip(cols, ("Parameter", "Symbol", "Gate Drive", "Temp", "Max", "Unit")):
+            page.draw_rect((x, y, x + w, y + 20))
+            tx = x + (w - 18) / 2 if text == "Max" else x + 4
+            page.insert_text((tx, y + 14), text, fontname="uni", fontsize=9)
+        y += 20
+        rows = [
+            ("TJ = 75 °C", "90", "mΩ"),
+            ("TJ = 125 °C", "105", "mΩ"),
+        ]
+        if swap:
+            rows.reverse()
+        row_h = 22
+        total_h = row_h * len(rows)
+        page.draw_rect((36, y, 146, y + total_h))
+        page.insert_text((40, y + 26), "On-Resistance", fontname="uni", fontsize=9)
+        page.draw_rect((146, y, 212, y + total_h))
+        page.insert_text((150, y + 26), "RDS(on)", fontname="uni", fontsize=9)
+        # Vertically merged VGS cell centered between the two temperature sub-rows!
+        page.draw_rect((212, y, 342, y + total_h))
+        page.insert_text((216, y + 26), "VGS = 2.5 V, ID = 2 A", fontname="uni", fontsize=8)
+        for idx_r, (temp_s, val_s, unit_s) in enumerate(rows):
+            ry = y + idx_r * row_h
+            page.draw_rect((342, ry, 428, ry + row_h))
+            page.insert_text((346, ry + 15), temp_s, fontname="uni", fontsize=8)
+            # Right-aligned numeric value inside the 76pt-wide Max column (far right of centered "Max" text!)
+            page.draw_rect((428, ry, 504, ry + row_h))
+            page.insert_text((482, ry + 15), val_s, fontname="uni", fontsize=8)
+            page.draw_rect((504, ry, 558, ry + row_h))
+            page.insert_text((512, ry + 15), unit_s, fontname="uni", fontsize=8)
+        doc.save(copy_pdf)
+
+    sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")
+    cond = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                    ambient_temp_max_c=70)
+    res = evaluate_mosfet_substitution(sheet, sheet, cond)
+    power = next(c for c in res.checks if c.check_id == "rds_on_power")
+    assert res.status == power.status == SignOffStatus.REJECT
+    assert power.pd_est_w == 0.42 and power.margin == -0.02 and "@ TJ=125 °C" in power.formula
+
+
+@pytest.mark.parametrize("swap", [False, True])
 def test_mosfet_bordered_table_last_row_rdson_captures_all_temp_subrows(tmp_path, swap):
     # Exact P0 #4 repro: RDS(on) is the LAST item in a bordered PDF table (NO parameter symbol below it!).
     # Both row orders (75°C -> 125°C and 125°C -> 75°C) MUST capture 125°C / 105 mΩ and output REJECT 0.42 W.
@@ -1417,6 +1482,59 @@ def test_mosfet_bordered_table_last_row_rdson_captures_all_temp_subrows(tmp_path
             for (x, w), text in zip(cols[2:], (cond_s, val_s, unit_s)):
                 page.draw_rect((x, ry, x + w, ry + row_h))
                 page.insert_text((x + 4, ry + 14), text, fontname="uni", fontsize=8)
+        doc.save(copy_pdf)
+
+    sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")
+    cond = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                    ambient_temp_max_c=70)
+    res = evaluate_mosfet_substitution(sheet, sheet, cond)
+    power = next(c for c in res.checks if c.check_id == "rds_on_power")
+    assert res.status == power.status == SignOffStatus.REJECT
+    assert power.pd_est_w == 0.42 and power.margin == -0.02 and "@ TJ=125 °C" in power.formula
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp_path, swap):
+    # Exact P0 #4 repro: bordered last-row RDS(on) with centered "Max" header, right-aligned numbers (90 / 105),
+    # AND vertically-merged "VGS = 2.5 V, ID = 2 A" cell spanning both TJ = 75 °C and TJ = 125 °C rows!
+    copy_pdf = tmp_path / f"si_centered_merged_{swap}.pdf"
+    with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
+        page = doc.new_page(pno=2, width=612, height=792)
+        font = pymupdf.Font("cjk")
+        page.insert_font(fontname="uni", fontbuffer=font.buffer)
+        page.insert_text((36, 48), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
+        cols = [(36, 110), (146, 66), (212, 130), (342, 86), (428, 76), (504, 54)]
+        y = 64
+        for (x, w), text in zip(cols, ("Parameter", "Symbol", "Gate Drive", "Temp", "Max", "Unit")):
+            page.draw_rect((x, y, x + w, y + 20))
+            tx = x + (w - 18) / 2 if text == "Max" else x + 4
+            page.insert_text((tx, y + 14), text, fontname="uni", fontsize=9)
+        y += 20
+        rows = [
+            ("TJ = 75 °C", "90", "mΩ"),
+            ("TJ = 125 °C", "105", "mΩ"),
+        ]
+        if swap:
+            rows.reverse()
+        row_h = 22
+        total_h = row_h * len(rows)
+        page.draw_rect((36, y, 146, y + total_h))
+        page.insert_text((40, y + 26), "On-Resistance", fontname="uni", fontsize=9)
+        page.draw_rect((146, y, 212, y + total_h))
+        page.insert_text((150, y + 26), "RDS(on)", fontname="uni", fontsize=9)
+        # Vertically merged VGS cell centered between the two temperature sub-rows!
+        page.draw_rect((212, y, 342, y + total_h))
+        page.insert_text((216, y + 26), "VGS = 2.5 V, ID = 2 A", fontname="uni", fontsize=8)
+        for idx_r, (temp_s, val_s, unit_s) in enumerate(rows):
+            ry = y + idx_r * row_h
+            page.draw_rect((342, ry, 428, ry + row_h))
+            page.insert_text((346, ry + 15), temp_s, fontname="uni", fontsize=8)
+            # Right-aligned numeric value inside the 76pt-wide Max column (far right of centered "Max" text!)
+            page.draw_rect((428, ry, 504, ry + row_h))
+            page.insert_text((482, ry + 15), val_s, fontname="uni", fontsize=8)
+            page.draw_rect((504, ry, 558, ry + row_h))
+            page.insert_text((512, ry + 15), unit_s, fontname="uni", fontsize=8)
         doc.save(copy_pdf)
 
     sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")

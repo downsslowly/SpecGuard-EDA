@@ -62,10 +62,23 @@ _MANUFACTURER_ALIASES: dict[str, tuple[str, ...]] = {
 
 
 _NEGATED_CLAUSE_RE = re.compile(
-    r"(?:\b(?:non|not|never|neither|without|except|other\s+than)\b|\bno\s+|(?:非|不是|不为|并非|绝非|无|除))",
+    r"(?:\b(?:non|not|never|neither|without|except|other\s+than)\b|\b[a-z]+n['’]t\b|\bno\s+|"
+    r"(?:非|不是|不为|并非|绝非|不由|不属|非由|未由|无|除))",
     re.I,
 )
-_CLAUSE_BREAK_RE = re.compile(r"[,;/(（]")
+_CLAUSE_BREAK_RE = re.compile(r"[,;/(（)）]")
+
+
+def _enclosing_clause(text: str, start: int, end: int) -> str:
+    """Return the full active clause containing [start:end] so both pre- and post-alias negations are caught."""
+    lo = 0
+    for m in _CLAUSE_BREAK_RE.finditer(text[:start]):
+        lo = m.end()
+    hi = len(text)
+    m_after = _CLAUSE_BREAK_RE.search(text[end:])
+    if m_after:
+        hi = end + m_after.start()
+    return text[lo:hi]
 
 
 def _alias_negated(alias: str, text: str) -> bool:
@@ -75,11 +88,7 @@ def _alias_negated(alias: str, text: str) -> bool:
         else re.compile(re.escape(alias))
     )
     for m in pat.finditer(text):
-        prefix = text[:m.start()]
-        # Inspect the active clause preceding the alias match so natural negations like
-        # "Not made by TI (Texas Instruments)" or "非由TI（德州仪器）生产" are caught reliably.
-        parts = _CLAUSE_BREAK_RE.split(prefix)
-        clause = parts[-1] if parts else prefix
+        clause = _enclosing_clause(text, m.start(), m.end())
         if _NEGATED_CLAUSE_RE.search(clause):
             return True
     return False
@@ -92,9 +101,7 @@ def _alias_matches(alias: str, text: str) -> bool:
         else re.compile(re.escape(alias))
     )
     for m in pat.finditer(text):
-        prefix = text[:m.start()]
-        parts = _CLAUSE_BREAK_RE.split(prefix)
-        clause = parts[-1] if parts else prefix
+        clause = _enclosing_clause(text, m.start(), m.end())
         if not _NEGATED_CLAUSE_RE.search(clause):
             return True
     return False

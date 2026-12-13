@@ -144,7 +144,7 @@ def dropout_current_ma(condition: str) -> float | None:
 def dropout_voltage_applies(condition: str, voltage: float) -> bool | None:
     """Check printed VOUT inequalities. Return None for an unreadable restriction."""
     text = condition.translate(_DASH).replace("<=", "≤").replace(">=", "≥")
-    var = r"\bV_?(?:OUT|O)(?:\(NOM\))?"
+    var = r"\bV_?(?:OUT|O)(?:_?NOM|\s*\(\s*(?:NOM|TYP|FIXED|SET|REG)\s*\))?"
     comparisons = {
         "≤": lambda a, b: a <= b, "<": lambda a, b: a < b,
         "≥": lambda a, b: a >= b, ">": lambda a, b: a > b, "=": lambda a, b: a == b, ":": lambda a, b: a == b,
@@ -569,8 +569,11 @@ def _iout_footnote_excludes(row: _Row, table_notes: tuple[dict[str, str], list[s
     max_ma = quantity_in(float(max_raw), row.unit, "mA") if (max_raw and re.fullmatch(_NUM, max_raw.translate(_DASH))) else None
 
     def _conflicting_continuous_ceiling(text: str) -> bool:
-        """Detect explicit continuous/DC current cap lower than the printed MAX value (e.g. 'continuous limit 100 mA')."""
-        if max_ma is None or not re.search(r"\b(?:continuous|dc)\b", text, re.I):
+        """Detect explicit continuous/steady-state/DC current cap lower than the printed MAX value."""
+        if max_ma is None or not re.search(
+            r"\b(?:continuous|dc|steady[\s-]*state|sustained|average|thermal|output\s+current|load\s+current|i_?out)\b",
+            text, re.I,
+        ):
             return False
         for cm in re.finditer(rf"(?<![A-Za-z0-9.])({_NUM})\s*(mA|A)\b", text.translate(_DASH), re.I):
             cur_ma = quantity_in(float(cm.group(1)), "mA" if cm.group(2).lower() == "ma" else "A", "mA")
@@ -597,8 +600,11 @@ def _iout_footnote_excludes(row: _Row, table_notes: tuple[dict[str, str], list[s
     for note in free_notes:
         if not (_CURRENT_EXCLUSIONS.search(note) or _conflicting_continuous_ceiling(note)):
             continue
-        if (re.search(r"\b(?:i_?out|output\s+current|load\s+current|continuous\s+(?:output\s+|load\s+)?current|continuous\s+limit)\b", note, re.I)
-                or (val_pat and val_pat.search(note))):
+        if (re.search(
+                r"\b(?:i_?out|output\s+current|load\s+current|steady[\s-]*state|sustained|"
+                r"continuous\s+(?:output\s+|load\s+)?current|continuous\s+limit)\b",
+                note, re.I,
+            ) or (val_pat and val_pat.search(note))):
             return True
     return False
 
