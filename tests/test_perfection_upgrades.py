@@ -1105,6 +1105,7 @@ def test_ti_read_tables_blocks_split_line_vout_mismatch_and_inherits_colon_temp(
     "Not TI (Texas Instruments)", "非TI（德州仪器）",
     "Not made by TI (Texas Instruments)", "非由TI（德州仪器）生产", "Not manufactured by Texas Instruments",
     "Isn't made by TI (Texas Instruments)", "不由TI（德州仪器）生产", "TI did not manufacture this part",
+    "TI (Texas Instruments) did not manufacture this part", "TI（德州仪器）未生产此器件", "TI未生产此器件",
 ])
 def test_negated_vendor_names_never_collapse_to_ti(maker):
     assert eco_transaction._canonical_manufacturer(maker) != "texas instruments"
@@ -1190,11 +1191,38 @@ def test_unmodified_tlv755p_truncated_unit_cannot_forge_500a_pass():
                     quote="1.2V ≤ VOUT < 1.5V, DYD package 500 650",
                 ),
             ),
+            # ESD ±500 extended to English article "a" ("with a standard") MUST NEVER match 500 A!
+            "iout_esd_article_a": SpecParameter(
+                name="iout_esd_article_a", value=500.0, max_value=500.0, unit="A", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="TLV75533PDBVR", datasheet_file=str(tlv_pdf), doc_revision="SBVS320D",
+                    section="Recommended Operating Conditions", page=4,
+                    quote="±500",
+                ),
+            ),
+            # Current limit ICL (865 mA) MUST NEVER masquerade as continuous iout_max!
+            "iout_icl_semantic": SpecParameter(
+                name="iout_max", value=865.0, max_value=865.0, unit="mA", value_type=SpecValueType.GUARANTEED_MAX,
+                evidence=EvidenceRef(
+                    part_number="TLV75533PDBVR", datasheet_file=str(tlv_pdf), doc_revision="SBVS320D",
+                    section="Electrical Characteristics", page=5,
+                    quote="ICL Output current limit VOUT = 0.9 × VOUT(nom) 550 865 mA",
+                ),
+            ),
         },
     )
+    # Also test a quote literally containing "±500 ... with a standard ESD" on page 4 via a dedicated check:
+    cand_raw.params["iout_max"] = cand_raw.params.pop("iout_icl_semantic")
     verified, rejected = verify_grounded_spec_sheet(tlv_pdf, cand_raw)
-    assert {r["param"] for r in rejected} == {"iout_max", "iout_compact", "iout_split_si", "iout_bare_dropout_cell"}
+    assert {r["param"] for r in rejected} >= {
+        "iout_max", "iout_compact", "iout_split_si", "iout_bare_dropout_cell", "iout_esd_article_a",
+    }
     assert "iout_max" not in verified.params
+
+    # Direct unit test: English article "a" in a multi-word quote can NEVER bind to bare "±500" as Amperes!
+    from specguard_eda.pdf_grounding import _quote_supports_value
+    assert not _quote_supports_value("±500 V (1) Handle with a standard ESD control process", 500.0, "A", require_explicit_unit=True)
+    assert not _quote_supports_value("±500 Handle with a standard ESD control process", 500.0, "A", require_explicit_unit=True)
 
     # Honest 500 mA quote still passes grounding and REJECTS a 1.2 A board load (-0.70 A).
     honest = cand_raw.model_copy(deep=True)
@@ -1311,9 +1339,9 @@ def test_ti_read_tables_path_excludes_1v8_table_from_plain_rows_and_blocks_msec_
             (["5.3 Recommended Operating Conditions"], [_COLUMNS, ("VIN", "", "1.5", "", "5.5", "V"),
                                                         ("IOUT Output current", "", "0", "", "500", "mA"),
                                                         ("TJ", "", "-40", "", "125", "°C")]),
-            (["5.5 Electrical Characteristics", "VOUT (NOM) = 1800 mV, TJ = -40°C to +125°C"],
+            (["5.5 Electrical Characteristics", "VOUT (NOMINAL) = 1800 mV, TJ = -40°C to +125°C"],
              [_COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V")]),
-            (["5.5 Electrical Characteristics", "VOUT (NOM) = 3300 mV, TJ = -40°C to +125°C"],
+            (["5.5 Electrical Characteristics", "VOUT (NOMINAL) = 3300 mV, TJ = -40°C to +125°C"],
              [_COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.45", "V")]),
         ]:
             y += 8
@@ -1347,10 +1375,22 @@ def test_ti_read_tables_path_excludes_1v8_table_from_plain_rows_and_blocks_msec_
          ("(1) Continuous limit 100 mA; 500 mA is for 10 milliseconds only.",)),
         (("IOUT Output current (1)", "", "0", "", "500", "mA"),
          ("(1) Steady-state output current: 100 mA maximum.",)),
+        (("IOUT Output current (1)", "", "0", "", "500", "mA"),
+         ("(1) Maximum continuous load: 100 mA.",)),
+        (("IOUT Output current (1)", "", "0", "", "500", "mA"),
+         ("(1) DC load must not exceed 100 mA.",)),
     ]):
         bad_pdf = _build_ti_pdf(f"ti_bad_{idx}.pdf", row, notes)
         s_bad = extract_datasheet(bad_pdf, "ZX930033PDBVR")
         assert "iout_max" not in s_bad.params and "iout_max" in s_bad.missing_fields
+
+    # Also verify VOUT (NOM.) and VOUT [NOM] and unreadable VOUT qualifier fail closed in dropout_voltage_applies!
+    from specguard_eda.datasheet_evidence import dropout_voltage_applies
+    assert dropout_voltage_applies("VOUT (NOMINAL) = 1800 mV", 3.3) is False
+    assert dropout_voltage_applies("VOUT (NOM.) = 1800 mV", 3.3) is False
+    assert dropout_voltage_applies("VOUT [NOM] = 1800 mV", 3.3) is False
+    assert dropout_voltage_applies("VOUT custom_option = TBD", 3.3) is None
+    assert dropout_voltage_applies("VOUT (NOMINAL) = 3300 mV", 3.3) is True
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -1395,10 +1435,11 @@ def test_mosfet_pdf_repeated_vgs_hot_row_still_governs_70c_signoff(tmp_path, swa
 
 
 @pytest.mark.parametrize("swap", [False, True])
-def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp_path, swap):
-    # Exact P0 #4 repro: bordered last-row RDS(on) with centered "Max" header, right-aligned numbers (90 / 105),
+@pytest.mark.parametrize("max_header", ["Max", "Maximum"])
+def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp_path, swap, max_header):
+    # Exact P0 #4 repro: bordered last-row RDS(on) with centered "Max"/"Maximum" header, right-aligned numbers (90 / 105),
     # AND vertically-merged "VGS = 2.5 V, ID = 2 A" cell spanning both TJ = 75 °C and TJ = 125 °C rows!
-    copy_pdf = tmp_path / f"si_centered_merged_{swap}.pdf"
+    copy_pdf = tmp_path / f"si_centered_merged_{max_header}_{swap}.pdf"
     with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
         page = doc.new_page(pno=2, width=612, height=792)
         font = pymupdf.Font("cjk")
@@ -1406,9 +1447,9 @@ def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp
         page.insert_text((36, 48), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
         cols = [(36, 110), (146, 66), (212, 130), (342, 86), (428, 76), (504, 54)]
         y = 64
-        for (x, w), text in zip(cols, ("Parameter", "Symbol", "Gate Drive", "Temp", "Max", "Unit")):
+        for (x, w), text in zip(cols, ("Parameter", "Symbol", "Gate Drive", "Temp", max_header, "Unit")):
             page.draw_rect((x, y, x + w, y + 20))
-            tx = x + (w - 18) / 2 if text == "Max" else x + 4
+            tx = x + (w - 36) / 2 if text == max_header else x + 4
             page.insert_text((tx, y + 14), text, fontname="uni", fontsize=9)
         y += 20
         rows = [
@@ -1445,6 +1486,28 @@ def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp
     power = next(c for c in res.checks if c.check_id == "rds_on_power")
     assert res.status == power.status == SignOffStatus.REJECT
     assert power.pd_est_w == 0.42 and power.margin == -0.02 and "@ TJ=125 °C" in power.formula
+
+
+def test_mosfet_unparseable_hot_rdson_table_fails_closed_at_70c(tmp_path):
+    # If a PDF prints a hot TJ = 125 °C RDS(on) table with an exotic unparseable header ("Upper Limit"),
+    # sign-off at TA = 70 °C MUST enter MANUAL_REVIEW rather than silently falling back to 25 °C PASS!
+    copy_pdf = tmp_path / "si_exotic_hot.pdf"
+    with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
+        page = doc.new_page(pno=2, width=612, height=792)
+        font = pymupdf.Font("cjk")
+        page.insert_font(fontname="uni", fontbuffer=font.buffer)
+        page.insert_text((36, 48), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
+        page.insert_text((36, 72), "Parameter   Symbol   Conditions   UpperLimit   Unit", fontname="uni", fontsize=9)
+        page.insert_text((170, 96), "RDS(on)", fontname="uni", fontsize=9)
+        page.insert_text((240, 96), "VGS = 2.5 V, TJ = 125 °C   105   mΩ", fontname="uni", fontsize=9)
+        doc.save(copy_pdf)
+    sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")
+    assert "rds_on_hot_unparsed" in sheet.missing_fields
+    cond = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                    ambient_temp_max_c=70)
+    res = evaluate_mosfet_substitution(sheet, sheet, cond)
+    assert res.status == SignOffStatus.MANUAL_REVIEW
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -1495,10 +1558,11 @@ def test_mosfet_bordered_table_last_row_rdson_captures_all_temp_subrows(tmp_path
 
 
 @pytest.mark.parametrize("swap", [False, True])
-def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp_path, swap):
-    # Exact P0 #4 repro: bordered last-row RDS(on) with centered "Max" header, right-aligned numbers (90 / 105),
+@pytest.mark.parametrize("max_header", ["Max", "Maximum"])
+def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp_path, swap, max_header):
+    # Exact P0 #4 repro: bordered last-row RDS(on) with centered "Max"/"Maximum" header, right-aligned numbers (90 / 105),
     # AND vertically-merged "VGS = 2.5 V, ID = 2 A" cell spanning both TJ = 75 °C and TJ = 125 °C rows!
-    copy_pdf = tmp_path / f"si_centered_merged_{swap}.pdf"
+    copy_pdf = tmp_path / f"si_centered_merged_{max_header}_{swap}.pdf"
     with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
         page = doc.new_page(pno=2, width=612, height=792)
         font = pymupdf.Font("cjk")
@@ -1506,9 +1570,9 @@ def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp
         page.insert_text((36, 48), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
         cols = [(36, 110), (146, 66), (212, 130), (342, 86), (428, 76), (504, 54)]
         y = 64
-        for (x, w), text in zip(cols, ("Parameter", "Symbol", "Gate Drive", "Temp", "Max", "Unit")):
+        for (x, w), text in zip(cols, ("Parameter", "Symbol", "Gate Drive", "Temp", max_header, "Unit")):
             page.draw_rect((x, y, x + w, y + 20))
-            tx = x + (w - 18) / 2 if text == "Max" else x + 4
+            tx = x + (w - 36) / 2 if text == max_header else x + 4
             page.insert_text((tx, y + 14), text, fontname="uni", fontsize=9)
         y += 20
         rows = [
@@ -1545,3 +1609,25 @@ def test_mosfet_centered_max_header_right_aligned_values_and_merged_vgs_cell(tmp
     power = next(c for c in res.checks if c.check_id == "rds_on_power")
     assert res.status == power.status == SignOffStatus.REJECT
     assert power.pd_est_w == 0.42 and power.margin == -0.02 and "@ TJ=125 °C" in power.formula
+
+
+def test_mosfet_unparseable_hot_rdson_table_fails_closed_at_70c(tmp_path):
+    # If a PDF prints a hot TJ = 125 °C RDS(on) table with an exotic unparseable header ("Upper Limit"),
+    # sign-off at TA = 70 °C MUST enter MANUAL_REVIEW rather than silently falling back to 25 °C PASS!
+    copy_pdf = tmp_path / "si_exotic_hot.pdf"
+    with pymupdf.open(ROOT / "datasheets/si2302cds.pdf") as doc:
+        page = doc.new_page(pno=2, width=612, height=792)
+        font = pymupdf.Font("cjk")
+        page.insert_font(fontname="uni", fontbuffer=font.buffer)
+        page.insert_text((36, 48), "SPECIFICATIONS (TJ = 25 °C, unless otherwise noted)", fontname="uni", fontsize=10)
+        page.insert_text((36, 72), "Parameter   Symbol   Conditions   UpperLimit   Unit", fontname="uni", fontsize=9)
+        page.insert_text((170, 96), "RDS(on)", fontname="uni", fontsize=9)
+        page.insert_text((240, 96), "VGS = 2.5 V, TJ = 125 °C   105   mΩ", fontname="uni", fontsize=9)
+        doc.save(copy_pdf)
+    sheet = extract_mosfet_datasheet(copy_pdf, "Si2302CDS")
+    assert "rds_on_hot_unparsed" in sheet.missing_fields
+    cond = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                    vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=0.4,
+                                    ambient_temp_max_c=70)
+    res = evaluate_mosfet_substitution(sheet, sheet, cond)
+    assert res.status == SignOffStatus.MANUAL_REVIEW

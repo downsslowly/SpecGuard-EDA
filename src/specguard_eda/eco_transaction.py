@@ -63,10 +63,10 @@ _MANUFACTURER_ALIASES: dict[str, tuple[str, ...]] = {
 
 _NEGATED_CLAUSE_RE = re.compile(
     r"(?:\b(?:non|not|never|neither|without|except|other\s+than)\b|\b[a-z]+n['’]t\b|\bno\s+|"
-    r"(?:非|不是|不为|并非|绝非|不由|不属|非由|未由|无|除))",
+    r"(?:非|不是|不为|并非|绝非|不由|不属|非由|未由|未生产|未制造|未代工|未|不生产|不制造|无|除))",
     re.I,
 )
-_CLAUSE_BREAK_RE = re.compile(r"[,;/(（)）]")
+_CLAUSE_BREAK_RE = re.compile(r"[,;]")
 
 
 def _enclosing_clause(text: str, start: int, end: int) -> str:

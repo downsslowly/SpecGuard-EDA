@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 import pymupdf as fitz
 
-from specguard_eda.datasheet_evidence import base_unit, quantity_in
+from specguard_eda.datasheet_evidence import _CURRENT_EXCLUSIONS, base_unit, quantity_in
 from specguard_eda.models import (
     DeviceSpecSheet,
     EvidenceRef,
@@ -95,7 +95,7 @@ def _verify_match_boundaries(haystack_case: str, start: int, end: int, target_un
     # Prevent right-side unit truncation (e.g. quoting "IOUT 0 500" before " mA CIN..." to claim 500 A).
     if last.isdigit() and target_unit and base_unit(target_unit) is not None:
         after = haystack_case[end:]
-        um = re.match(rf"\s*({_QUOTE_UNIT_RE})(?![A-Za-z/])", after, re.I)
+        um = re.match(rf"\s*({_QUOTE_UNIT_RE})(?![A-Za-z/])", after)
         if um:
             cu = _canonical_quote_unit(um.group(1))
             if base_unit(cu) is not None:
@@ -132,16 +132,27 @@ def _quote_matches_page(
     return None
 
 
+# Strict case-sensitive SI units: prevents lowercase English words like "a" ("with a standard")
+# from ever matching Amperes ("A").
 _QUOTE_UNIT_RE = (
     r"°\s*C\s*/\s*W|℃\s*/\s*W|°\s*C|℃|"
-    r"(?:[munpμµkMG])?(?:ohm|Ω|Ω|V|A|W|F|Hz)|%"
+    r"(?:m|u|μ|µ|n|p|k|M|G)(?:[Oo]hm|OHM|Ω|Ω|Hz|HZ|V|A|W|F)|"
+    r"(?:[Oo]hm|OHM|Ω|Ω|Hz|HZ|V|A|W|F)|%"
 )
 _QUOTE_QTY_RE = re.compile(
     rf"(?<![0-9A-Za-z.])([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?![0-9.])"
-    rf"(?:(?:\s*({_QUOTE_UNIT_RE})(?![A-Za-z/]))|(?![A-Za-z]))",
+    rf"(?:(?:\s*({_QUOTE_UNIT_RE})(?![A-Za-z/]))|(?![A-Za-z]))"
+)
+_TRAILING_LOCAL_UNIT_RE = re.compile(
+    rf"^(?:[\s,~～/≤≥<>=\-–—+±]+|(?:to|\b\d+(?:\.\d+)?\b))*({_QUOTE_UNIT_RE})(?![A-Za-z/])"
+)
+_PRECEDING_LOCAL_UNIT_RE = re.compile(
+    rf"\(\s*({_QUOTE_UNIT_RE})\s*\)(?:[\s,~～/≤≥<>=\-–—+±]+|\b\d+(?:\.\d+)?\b)*$"
+)
+_IOUT_SEMANTIC_FORBIDDEN_RE = re.compile(
+    r"\b(?:i_?cl|i_?lim|i_?sc|esd|hbm|cdm|electrostatic|dropout|v_?do|quiescent|ground\s+pin\s+current|ignd|ishdn)\b",
     re.I,
 )
-_BARE_UNIT_RE = re.compile(rf"(?<![A-Za-z0-9/])({_QUOTE_UNIT_RE})(?![A-Za-z0-9/])", re.I)
 
 
 def _canonical_quote_unit(raw: str) -> str:
@@ -171,21 +182,14 @@ def _quote_supports_value(
     *,
     require_explicit_unit: bool = False,
 ) -> bool:
-    """Strictly verify target_val appears in quote with numeric boundaries and consistent physical unit."""
+    """Strictly verify target_val appears in quote with numeric boundaries and local SI physical unit binding."""
     raw = re.sub(r"\s+", " ", quote.translate(_NORM_TRANS)).strip()
     target_dim = base_unit(target_unit) if target_unit else None
-
-    # Collect units of the same physical dimension appearing anywhere in the quote (e.g. "(mA)" or trailing "V").
-    row_same_dim_units: list[str] = []
-    if target_dim is not None:
-        for um in _BARE_UNIT_RE.finditer(raw):
-            cu = _canonical_quote_unit(um.group(1))
-            if base_unit(cu) == target_dim and cu not in row_same_dim_units:
-                row_same_dim_units.append(cu)
 
     for m in _QUOTE_QTY_RE.finditer(raw):
         num_str = m.group(1)
         start = m.start(1)
+        end = m.end(1)
         is_pm = False
         # Handle "+/- 12" or "+/-12" where "-" sits immediately before digits.
         prefix_ctx = raw[max(0, start - 4):start + 1]
@@ -217,14 +221,26 @@ def _quote_supports_value(
                     return True
         else:
             # Bare number with no immediately attached unit:
-            # If the quote specifies unit(s) of the target dimension, convert via those row unit(s)
-            # instead of accepting raw magnitude mismatch (e.g. "IOUT 1 3 mA" != 3 A).
-            # When require_explicit_unit is set (all non-MOSFET/untrusted claims with physical units),
-            # reject bare unitless numbers so a dropout cell like "500" (mV) can never be claimed as "500 A".
-            if target_dim is not None and row_same_dim_units:
-                for ru in row_same_dim_units:
+            # ONLY bind to a local tabular/range unit (no prose words between the number and the unit,
+            # or an immediately preceding parenthesized column unit like "(V) 20").
+            # NEVER borrow a unit across sentences/paragraphs or match lowercase English articles like "a".
+            local_units: list[str] = []
+            if target_dim is not None:
+                m_trail = _TRAILING_LOCAL_UNIT_RE.match(raw[end:])
+                if m_trail:
+                    cu = _canonical_quote_unit(m_trail.group(1))
+                    if base_unit(cu) == target_dim:
+                        local_units.append(cu)
+                m_prev = _PRECEDING_LOCAL_UNIT_RE.search(raw[:start])
+                if m_prev:
+                    cu = _canonical_quote_unit(m_prev.group(1))
+                    if base_unit(cu) == target_dim and cu not in local_units:
+                        local_units.append(cu)
+
+            if target_dim is not None and local_units:
+                for lu in local_units:
                     for cand in candidates:
-                        conv = quantity_in(cand, ru, target_unit)
+                        conv = quantity_in(cand, lu, target_unit)
                         if conv is not None and math.isclose(conv, target_val, rel_tol=1e-6, abs_tol=1e-9):
                             return True
             elif target_dim is None or not require_explicit_unit:
@@ -325,7 +341,9 @@ def verify_grounded_spec_sheet(
             if not part or not any(re.search(rf"(?<![\w/-]){re.escape(part)}(?![\w/-])", _norm_text(t)) for t in page_texts):
                 if "part_number" not in sheet.missing_fields:
                     sheet.missing_fields.append("part_number")
-            pin_proof, printed_tiers, printed_ratings = _mosfet_table_evidence(doc, page_texts, sheet)
+            pin_proof, printed_tiers, printed_ratings, hot_unparsed = _mosfet_table_evidence(doc, page_texts, sheet)
+            if hot_unparsed and "rds_on_hot_unparsed" not in sheet.missing_fields:
+                sheet.missing_fields.append("rds_on_hot_unparsed")
             if "ambient_ratings" not in sheet.model_fields_set:
                 # Older registered sheets can recover missing temperature rows from the supplied PDF.
                 sheet.ambient_ratings = printed_ratings
@@ -409,9 +427,15 @@ def verify_grounded_spec_sheet(
 
                 # 3. 严禁把“绝对最大值/极限参数”引文冒充推荐工作条件参数
                 if fail_reason is None and key in ("vin_rec_max", "vin_rec_min", "iout_max", "tj_min", "tj_max"):
-                    loc = f"{ev.section} {ev.table_or_clause or ''} {ev.quote}"
+                    loc = f"{ev.section} {ev.table_or_clause or ''} {matched_pdf_span}"
                     if _ABS_MARKER_RE.search(loc) and not _REC_MARKER_RE.search(ev.section):
                         fail_reason = f"参数 {key} 引文来自绝对最大值/极限参数区，禁止充当推荐工作边界"
+
+                # 4. 关键参数语义隔离：iout_max 严禁引用限流保护 (ICL/ILIM/current limit)、ESD (HBM/CDM) 或峰值/脉冲/典型值原句
+                if fail_reason is None and key == "iout_max":
+                    sem_loc = f"{ev.section} {ev.table_or_clause or ''} {matched_pdf_span} {param.condition or ''}"
+                    if _CURRENT_EXCLUSIONS.search(sem_loc) or _IOUT_SEMANTIC_FORBIDDEN_RE.search(sem_loc):
+                        fail_reason = "参数 iout_max 引文属于限流保护/ESD/瞬态/非持续负载语义，禁止冒充持续输出电流能力"
 
         if fail_reason is not None:
             rejected_claims.append({"param": key, "page": ev.page, "reason": fail_reason})
@@ -507,8 +531,8 @@ def _numbered_mosfet_pins(page, text):
     return None
 
 
-def _rds_table_rows(page, text, source):
-    """Bind the gate voltage, Max column and temperature subrows inside one RDS(on) cell."""
+def _rds_table_rows(page, text, source, *, hot_unparsed_out: Optional[list[bool]] = None):
+    """Bind the gate voltage, Max/Maximum column and temperature subrows inside one RDS(on) cell."""
     heading = re.search(r"(?:Electrical Characteristics|SPECIFICATIONS\s*\()[^\n]*", text, re.I)
     if not heading:
         return
@@ -521,18 +545,28 @@ def _rds_table_rows(page, text, source):
     page_tables = page.find_tables().tables
     for symbol in rds_symbols:
         cx, y = (symbol[0] + symbol[2]) / 2, (symbol[1] + symbol[3]) / 2
-        headers = [w for w in words if w[3] < y and w[4].lower().rstrip(".") == "max"]
+        enclosing = next(
+            (t for t in page_tables if t.bbox[0] <= cx <= t.bbox[2] and t.bbox[1] <= y <= t.bbox[3]),
+            None,
+        )
+        headers = [w for w in words if w[3] < y and w[4].lower().rstrip(".") in {"max", "maximum"}]
         if not headers:
+            if hot_unparsed_out is not None:
+                clip_rect = fitz.Rect(*enclosing.bbox) if enclosing else fitz.Rect(0, max(0, y - 30), page.rect.width, min(page.rect.height, y + 120))
+                region_txt = page.get_text("text", clip=clip_rect, sort=True)
+                if any(float(m[1]) > 25.0 for m in re.finditer(r"\bTJ\s*[:=]\s*([+-]?\d+(?:\.\d+)?)\s*°C", region_txt, re.I)):
+                    hot_unparsed_out.append(True)
             continue
         maximum = max(headers, key=lambda w: w[1])
         units = [w for w in words if w[4].lower().rstrip(".") in {"unit", "units"}
                  and abs(w[1] - maximum[1]) < maximum[3] - maximum[1]]
         if len(units) != 1:
+            if hot_unparsed_out is not None:
+                clip_rect = fitz.Rect(*enclosing.bbox) if enclosing else fitz.Rect(0, max(0, y - 30), page.rect.width, min(page.rect.height, y + 120))
+                region_txt = page.get_text("text", clip=clip_rect, sort=True)
+                if any(float(m[1]) > 25.0 for m in re.finditer(r"\bTJ\s*[:=]\s*([+-]?\d+(?:\.\d+)?)\s*°C", region_txt, re.I)):
+                    hot_unparsed_out.append(True)
             continue
-        enclosing = next(
-            (t for t in page_tables if t.bbox[0] <= cx <= t.bbox[2] and t.bbox[1] <= y <= t.bbox[3]),
-            None,
-        )
         # Bound vertically by neighbouring symbols inside the same table, falling back to real table bounds
         # (never collapsing bottom/top to `y` when RDS(on) is the first or last row of a table).
         neighbours = [
@@ -548,6 +582,12 @@ def _rds_table_rows(page, text, source):
             top = max(top, enclosing.bbox[1])
             bottom = min(bottom, enclosing.bbox[3])
         group = [w for w in words if top < (w[1] + w[3]) / 2 < bottom]
+        # Track every distinct hot TJ > 25 °C printed in this RDS(on) block so ANY unparsed hot row fails closed.
+        group_txt = " ".join(w[4] for w in sorted(group, key=lambda w: (w[1], w[0])))
+        printed_hot_tjs = {
+            float(m[1]) for m in re.finditer(r"\bTJ\s*[:=]\s*([+-]?\d+(?:\.\d+)?)\s*°C", group_txt, re.I)
+            if float(m[1]) > 25.0
+        }
         # Use actual column cell x-bounds when the header cell belongs exclusively to Max / Unit
         # (handles centered headers with right-aligned numbers inside bordered tables).
         max_lo, max_hi = maximum[0] - 1, maximum[2] + 1
@@ -648,6 +688,10 @@ def _rds_table_rows(page, text, source):
                                                    rds_on_max_mohm=resistance, quote=quote))
             else:
                 previous = None
+        if printed_hot_tjs and hot_unparsed_out is not None:
+            parsed_hot_tjs = {lim.tj_c for t in tiers for lim in t.temperature_limits if lim.tj_c > 25.0}
+            if not (printed_hot_tjs <= parsed_hot_tjs):
+                hot_unparsed_out.append(True)
         yield from tiers
 
 
@@ -742,6 +786,7 @@ def _ambient_rating_rows(page, text, texts, source):
 
 def _mosfet_table_evidence(doc, texts, sheet):
     pins, tiers, ratings = [], [], []
+    hot_unparsed_flags: list[bool] = []
     for idx, text in enumerate(texts):
         page = doc[idx]
         source = dict(part_number=sheet.part_number, datasheet_file=sheet.datasheet_file,
@@ -751,10 +796,10 @@ def _mosfet_table_evidence(doc, texts, sheet):
             if parsed:
                 mapping, quote = parsed
                 pins.append((mapping, EvidenceRef(**source, section="Package / numbered pin configuration", quote=quote)))
-        tiers.extend(_rds_table_rows(page, text, source))
+        tiers.extend(_rds_table_rows(page, text, source, hot_unparsed_out=hot_unparsed_flags))
         ratings.extend(_ambient_rating_rows(page, text, texts, source))
     proof = pins[0] if pins and all(mapping == pins[0][0] for mapping, _ in pins) else None
-    return proof, sorted(tiers, key=lambda t: t.vgs_test_v), ratings
+    return proof, sorted(tiers, key=lambda t: t.vgs_test_v), ratings, bool(hot_unparsed_flags)
 
 
 def _detect_mosfet_revision_and_maker(front_text: str, meta: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
@@ -906,7 +951,9 @@ def extract_mosfet_datasheet(
         pages = [doc[i].get_text("text", sort=True) for i in range(len(doc))]
         front = "\n".join(pages[:2])
         sheet.doc_revision, sheet.manufacturer = _detect_mosfet_revision_and_maker(front, doc.metadata or {})
-        pins, sheet.rds_on_tiers, sheet.ambient_ratings = _mosfet_table_evidence(doc, pages, sheet)
+        pins, sheet.rds_on_tiers, sheet.ambient_ratings, hot_unparsed = _mosfet_table_evidence(doc, pages, sheet)
+        if hot_unparsed and "rds_on_hot_unparsed" not in sheet.missing_fields:
+            sheet.missing_fields.append("rds_on_hot_unparsed")
         threshold_conditions = {}
         for idx, txt in enumerate(pages):
             if "threshold voltage" not in txt.lower():

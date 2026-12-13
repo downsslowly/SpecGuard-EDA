@@ -142,9 +142,9 @@ def dropout_current_ma(condition: str) -> float | None:
 
 
 def dropout_voltage_applies(condition: str, voltage: float) -> bool | None:
-    """Check printed VOUT inequalities. Return None for an unreadable restriction."""
+    """Check printed VOUT inequalities. Return None for any unreadable VOUT restriction (fail-closed)."""
     text = condition.translate(_DASH).replace("<=", "≤").replace(">=", "≥")
-    var = r"\bV_?(?:OUT|O)(?:_?NOM|\s*\(\s*(?:NOM|TYP|FIXED|SET|REG)\s*\))?"
+    var = r"\bV_?(?:OUT|O)(?:_[A-Z0-9]+|\s*[\(\[][^\)\]]{1,24}[\)\]])?"
     comparisons = {
         "≤": lambda a, b: a <= b, "<": lambda a, b: a < b,
         "≥": lambda a, b: a >= b, ">": lambda a, b: a > b, "=": lambda a, b: a == b, ":": lambda a, b: a == b,
@@ -166,9 +166,10 @@ def dropout_voltage_applies(condition: str, voltage: float) -> bool | None:
             return False
     if found:
         return True
-    # A percentage of nominal output defines the measurement rather than a voltage option.
-    text = re.sub(rf"{var}\s*=\s*{_NUM}\s*%\s*[x×*]\s*{var}", "", text, flags=re.I)
-    if re.search(rf"{var}\s*[=<>≤≥:]|[<>≤≥]\s*{var}", text, re.I):
+    # Measurement definitions (VOUT = 98% x VOUT) and VIN = VOUT + ... formulas are not voltage-option filters.
+    cleaned = re.sub(rf"{var}\s*=\s*{_NUM}\s*%\s*[x×*]\s*{var}", "", text, flags=re.I)
+    cleaned = re.sub(rf"\bV_?IN\s*=\s*{var}\s*[+-]\s*{_NUM}\s*m?V\b", "", cleaned, flags=re.I)
+    if re.search(rf"{var}\s*[=<>≤≥:]|[<>≤≥]\s*{var}|\bV_?(?:OUT|O)\b[^,;()\n]{{0,24}}[=<>≤≥:]", cleaned, re.I):
         return None
     return True
 
@@ -568,10 +569,12 @@ def _iout_footnote_excludes(row: _Row, table_notes: tuple[dict[str, str], list[s
     max_raw = row.values.get("MAX", "").strip()
     max_ma = quantity_in(float(max_raw), row.unit, "mA") if (max_raw and re.fullmatch(_NUM, max_raw.translate(_DASH))) else None
 
-    def _conflicting_continuous_ceiling(text: str) -> bool:
-        """Detect explicit continuous/steady-state/DC current cap lower than the printed MAX value."""
-        if max_ma is None or not re.search(
-            r"\b(?:continuous|dc|steady[\s-]*state|sustained|average|thermal|output\s+current|load\s+current|i_?out)\b",
+    def _has_lower_current_cap(text: str, *, require_cue: bool) -> bool:
+        """Detect any printed current lower than the table MAX value (e.g. 100 mA steady-state/DC/continuous load)."""
+        if max_ma is None:
+            return False
+        if require_cue and not re.search(
+            r"\b(?:continuous|dc|steady[\s-]*state|sustained|average|thermal|load|current|i_?out|output)\b",
             text, re.I,
         ):
             return False
@@ -581,7 +584,7 @@ def _iout_footnote_excludes(row: _Row, table_notes: tuple[dict[str, str], list[s
                 return True
         return False
 
-    if _conflicting_continuous_ceiling(row_text):
+    if _has_lower_current_cap(row_text, require_cue=True):
         return True
     if not table_notes:
         return False
@@ -593,18 +596,19 @@ def _iout_footnote_excludes(row: _Row, table_notes: tuple[dict[str, str], list[s
         re.compile(rf"(?<![\d.]){re.escape(max_raw)}\s*{re.escape(row.unit)}\b", re.I)
         if max_raw and row.unit else None
     )
+    # Referenced footnotes belong directly to this IOUT row: any exclusion OR lower current cap rejects the row.
     for r in refs:
         note = notes_map.get(r.lower())
-        if note and (_CURRENT_EXCLUSIONS.search(note) or _conflicting_continuous_ceiling(note)):
+        if note and (_CURRENT_EXCLUSIONS.search(note) or _has_lower_current_cap(note, require_cue=False)):
             return True
+    # Unreferenced post-table notes: catch any current/load/steady-state/DC/continuous restriction.
     for note in free_notes:
-        if not (_CURRENT_EXCLUSIONS.search(note) or _conflicting_continuous_ceiling(note)):
-            continue
-        if (re.search(
-                r"\b(?:i_?out|output\s+current|load\s+current|steady[\s-]*state|sustained|"
-                r"continuous\s+(?:output\s+|load\s+)?current|continuous\s+limit)\b",
-                note, re.I,
-            ) or (val_pat and val_pat.search(note))):
+        if _has_lower_current_cap(note, require_cue=True):
+            return True
+        if _CURRENT_EXCLUSIONS.search(note) and (
+            re.search(r"\b(?:i_?out|current|load|steady[\s-]*state|sustained|dc\s+load|continuous\s+load)\b", note, re.I)
+            or (val_pat and val_pat.search(note))
+        ):
             return True
     return False
 

@@ -135,7 +135,7 @@ specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_self
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-本地 `python -m pytest -q` 实测 495 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+本地 `python -m pytest -q` 实测 501 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 最终必须核验保存重开后的全部硬断言为 `PASS`：
 1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；

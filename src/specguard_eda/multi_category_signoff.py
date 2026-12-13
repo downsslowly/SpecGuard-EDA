@@ -312,6 +312,8 @@ def evaluate_mosfet_substitution(
             gate_label += f" @ TJ={hot_limit.tj_c:g} °C"
             if hot_limit.quote != tier.quote:
                 p_evs.append(tier.model_copy(update={"quote": hot_limit.quote}))
+    if ambient is not None and ambient > 25 and "rds_on_hot_unparsed" in candidate.missing_fields:
+        p_gaps.append("candidate.rds_on_hot_unparsed (检测到手册高温 RDS(on) 表行但未能可靠解析，禁止按低温档自动放行)")
     hot_tj_conservative = bool(hot_limit and hot_limit.tj_c >= 125.0)
     if hot_limit:
         used_mohm = max(tier.rds_on_max_mohm, hot_limit.rds_on_max_mohm) if tier else hot_limit.rds_on_max_mohm
