@@ -51,9 +51,10 @@ def test_scan_json_and_rich_cover_entire_selected_board(project, count, part, vo
 def test_radar_named_signals_and_singletons_never_invent_a_voltage():
     radar = scan_board_substitution_risks(load_board_snapshot(MOS))
     group = next(g for g in radar["groups"] if set(p["refdes"] for p in g["placements"]) == {"R2", "R4"})
-    assert group["risk"] == "MULTI_INSTANCE_CHECK_RAIL" and all(p["inferred_voltage_v"] is None for p in group["placements"])
+    assert group["risk"] == "PASSIVE_REVIEW" and all(p["inferred_voltage_v"] is None for p in group["placements"])
     singles = scan_board_substitution_risks(load_board_snapshot(HELD))
     assert next(g for g in singles["groups"] if g["part"].startswith("ME6211"))["risk"] == "SINGLE_INSTANCE_LOW_RISK"
+    assert radar["high_risk_groups"] == 1 and singles["high_risk_groups"] == 0
 
 
 def test_ui_cli_forwards_every_authorized_project(monkeypatch):
@@ -62,7 +63,7 @@ def test_ui_cli_forwards_every_authorized_project(monkeypatch):
     assert cli.main(["ui", "--repo-root", str(ROOT), "--project", str(LDO), "--project", str(MOS)]) == 0
     assert called["extra_projects"] == [str(LDO), str(MOS)]
     subcommands = cli.build_parser()._subparsers._group_actions[0].choices
-    assert len(subcommands) == 13 and "scan" in subcommands
+    assert len(subcommands) == 14 and "scan" in subcommands and "generic-signoff" in subcommands
 
 
 @pytest.mark.parametrize("part,code", [("TLV75533PDBVR", "C404027"), ("Si2302CDS-T1-GE3", "C10488"),
@@ -84,7 +85,8 @@ def test_numeric_attestations_fill_real_signoff_gaps_and_retain_numeric_limits(f
     cond = OperatingCondition(**{**row, "ambient_temp_max_c": 20})
     assert evaluate_ldo_substitution(orig, cand, cond).status.value == "MANUAL_REVIEW"
     _, updated, audit = apply_manual_overrides(orig, cand, "ldo", [
-        {"target": "candidate", "field": field, "value": value, "note": "QA record 12, guaranteed operating bound"}])
+        {"target": "candidate", "field": field, "value": value, "reviewer": "EE-QA",
+         "note": "QA record 12, guaranteed operating bound"}])
     assert field not in cand.params and field in cand.missing_fields
     result = evaluate_ldo_substitution(orig, updated, cond)
     assert result.status.value == "PASS" and f"candidate.{field}" in audit[0]
@@ -104,7 +106,7 @@ def test_attested_resistance_needs_a_matching_gate_voltage_and_cannot_certify_hi
     def power_at(test_gate):
         _, updated, _ = apply_manual_overrides(orig, cand, "mosfet", [
             {"target": "candidate", "field": "rds_on_max_mohm", "value": {"vgs_test_v": test_gate, "rds_on_max_mohm": 75},
-             "note": "verified maximum at the stated gate bias"}])
+             "reviewer": "EE-QA", "note": "verified maximum at the stated gate bias"}])
         return next(c for c in evaluate_mosfet_substitution(orig, updated, cond).checks if c.check_id == "rds_on_power")
     assert power_at(4.5).status.value == "MANUAL_REVIEW"
     power = power_at(2.5)
@@ -129,7 +131,9 @@ def test_measured_eco_and_roll_back_override_an_earlier_plan():
     def rows():
         return list(csv.DictReader(io.StringIO(render_lcsc_bom_csv(snapshot, eco_report=report)[1:])))
     replaced, = [row for row in rows() if row["ECO_Action"] == "REPLACED"]
-    assert (replaced["Designator"], replaced["LCSC Part"], replaced["Notes"]) == ("U3", "C404027", "ECO 已执行")
+    assert (replaced["Designator"], replaced["LCSC Part"]) == ("U3", "C404027")
+    assert "ECO 已执行" in replaced["Notes"]
+    assert "历史记录未声明热学范围" in replaced["Notes"]
     report.rolled_back, report.success = True, False
     assert all(row["ECO_Action"] != "REPLACED" for row in rows())
     assert any(r["Designator"] == "U3,U7" and r["LCSC Part"] == "C2862740" for r in rows())

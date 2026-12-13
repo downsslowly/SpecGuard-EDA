@@ -18,12 +18,14 @@ from specguard_eda.models import (
     SignOffStatus,
 )
 from .eco_transaction import check_signoff_board_provenance
-from .part_catalog import resolve_candidate_lcsc
+from .part_catalog import is_verified_catalog_lcsc, resolve_candidate_lcsc
+from .supply_intel import lookup_quote
 
 
 def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSignOffResult] | None = None,
                         candidate_lcsc: str | None = None, candidate_part: str | None = None,
-                        eco_report: EcoAuditReport | None = None) -> str:
+                        eco_report: EcoAuditReport | None = None,
+                        pricing_catalog: dict | None = None) -> str:
     """Render every original placement once, using measured ECO outcomes when supplied."""
     results = signoff_results if signoff_results is not None else (eco_report.signoff_results if eco_report else [])
     by_ref = {r.refdes: r for r in results}
@@ -61,13 +63,19 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
     output = io.StringIO(newline="")
     output.write("\ufeff")
     writer = csv.writer(output)
-    writer.writerow(("Comment", "Designator", "Footprint", "LCSC Part", "Manufacturer Part", "Quantity",
-                     "ECO_Action", "Notes"))
+    header = ["Comment", "Designator", "Footprint", "LCSC Part", "Manufacturer Part", "Quantity",
+              "ECO_Action", "Notes"]
+    if pricing_catalog is not None:
+        header.extend(["Ref_Unit_Price_CNY", "Ref_Stock", "Quote_Source"])
+    writer.writerow(header)
 
     def excel_text(value):
         return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
 
     for refs in snapshot.bom_groups.values():
+        refs = [ref for ref in refs if snapshot.components[ref].add_into_bom]
+        if not refs:
+            continue
         targeted = any(ref in targets for ref in refs)
         groups = {}
         for ref in refs:
@@ -80,13 +88,26 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
                 part = candidate_part or (result.candidate_part if result else measured_part)
                 if not part or result and part.casefold() != result.candidate_part.casefold():
                     raise ValueError("导出的目标料号与签核候选不符")
-                code = resolve_candidate_lcsc(part, candidate_lcsc) or measured_code
+                code = resolve_candidate_lcsc(part, candidate_lcsc or measured_code or None) or ""
                 if measured_code and code != measured_code or measured_part and measured_part.casefold() != part.casefold():
                     raise ValueError("导出的目标料号或立创编号与重开实测 BOM 不符")
                 action = "REPLACED"
                 notes.append(basis)
                 if not code:
                     notes.append("目标立创编号待补")
+                elif not is_verified_catalog_lcsc(part, code):
+                    notes.append("UNVERIFIED_USER_SKU")
+                if result is None or result.thermal_evaluated is None and not result.signoff_scope:
+                    notes.append("历史记录未声明热学范围")
+                elif result.signoff_scope == "ambient_25c_only_unverified_high_temp":
+                    notes.append("仅 25°C 初筛，未做高温降额")
+                elif result.signoff_scope == "ambient_derated_25c_rdson_unverified":
+                    notes.append("高温导通电阻待核验")
+                elif result.thermal_evaluated is False:
+                    if result.max_safe_ambient_c is not None:
+                        notes.append(f"仅电气初筛(结温未核,Ta≤{result.max_safe_ambient_c:.2f}°C)")
+                    else:
+                        notes.append("仅电气初筛(结温未核)")
             elif result:
                 notes.append(basis if result.status == SignOffStatus.PASS else result.status.value)
             if result:
@@ -99,8 +120,17 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
             footprints = dict.fromkeys(snapshot.components[r].footprint for r in group_refs if snapshot.components[r].footprint)
             values = {snapshot.components[r].value for r in group_refs}
             comment = values.pop() if action != "REPLACED" and len(values) == 1 else part
-            fields = (comment or part, ",".join(group_refs), " / ".join(footprints), code, part,
-                      str(len(group_refs)), action, " · ".join(notes))
+            fields = [comment or part, ",".join(group_refs), " / ".join(footprints), code, part,
+                      str(len(group_refs)), action, " · ".join(notes)]
+            if pricing_catalog is not None:
+                quote = lookup_quote(pricing_catalog, part, code)
+                if quote:
+                    price_str = f"{quote['unit_price_cny']:.4f}".rstrip("0").rstrip(".") if quote.get("unit_price_cny") is not None else ""
+                    stock_str = str(quote["stock_qty"]) if quote.get("stock_qty") is not None else ""
+                    src_str = f"{quote.get('source', 'reference_snapshot')} ({quote.get('snapshot_date') or 'custom'})"
+                else:
+                    price_str, stock_str, src_str = "", "", "报价待查"
+                fields.extend([price_str, stock_str, src_str])
             writer.writerow([excel_text(field) for field in fields])
     return output.getvalue()
 

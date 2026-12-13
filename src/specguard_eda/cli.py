@@ -1,19 +1,20 @@
 """SpecGuard-EDA 统一命令行入口（`specguard`）。
 
-提供 13 个面向硬件工程师与评委复现的子命令：
-- `specguard ui`           ：启动零额外依赖本地交互式 Web Workbench 工作台
-- `specguard doctor`       ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
-- `specguard inspect`      ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
-- `specguard scan`         ：离线扫描全板同料多位号的供电轨差异
-- `specguard extract-pdf`  ：从真实原厂 PDF 抽取带文档版本、热阻与页码引用的结构化规格
-- `specguard pdf-search`   ：面向任意中英文原厂 PDF 的通用额定值/引脚证据检索
-- `specguard signoff`      ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
-- `specguard compare`      按位号比较多个厂商的 LDO 或 MOSFET 并生成 BOM 策略
-- `specguard eco`          ：在整目录隔离工作副本执行 LDO 选择性替代料 ECO 与重开四项硬断言审计
-- `specguard mosfet-signoff`：执行功率 MOSFET 7 项确定性三态签核并生成报告
-- `specguard mosfet-eco`   ：在整目录隔离工作副本执行功率 MOSFET 选择性 ECO 与重开审计
-- `specguard agent`        ：使用任意 OpenAI 兼容模型运行多轮工具调用 Agent
-- `specguard benchmark`    ：跨多家主流大模型厂商运行 6 用例同版本兼容性横评
+提供 14 个面向硬件工程师与评委复现的子命令：
+- `specguard ui`             ：启动零额外依赖本地交互式 Web Workbench 工作台
+- `specguard doctor`         ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
+- `specguard inspect`        ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
+- `specguard scan`           ：离线扫描全板同料多位号的供电轨差异（有源/无源分级降噪）
+- `specguard extract-pdf`    ：从真实原厂 PDF 抽取带文档版本、热阻与页码引用的结构化规格
+- `specguard pdf-search`     ：面向任意中英文原厂 PDF 的通用额定值/引脚证据检索
+- `specguard signoff`        ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
+- `specguard compare`        ：按位号比较多个厂商的 LDO 或 MOSFET 并生成 BOM 策略与参考报价对照
+- `specguard eco`            ：在整目录隔离工作副本执行 LDO 选择性替代料 ECO 与重开四项硬断言审计
+- `specguard mosfet-signoff` ：执行功率 MOSFET 7 项确定性三态签核并生成报告
+- `specguard mosfet-eco`     ：在整目录隔离工作副本执行功率 MOSFET 选择性 ECO 与重开审计
+- `specguard generic-signoff`：面向任意 IC 品类（DC-DC / 运放 / 电平转换等）的通用三态签核
+- `specguard agent`          ：使用任意 OpenAI 兼容模型运行多轮工具调用 Agent
+- `specguard benchmark`      ：跨多家主流大模型厂商运行 6 用例同版本兼容性横评
 """
 from __future__ import annotations
 
@@ -35,13 +36,14 @@ from specguard_eda.benchmark_models import (
     run_benchmark_suite,
 )
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
-from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown
+from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown, validate_conditions
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
-from specguard_eda.eco_transaction import execute_transactional_eco, render_eco_markdown
+from specguard_eda.eco_transaction import apply_board_provenance_gate, execute_transactional_eco, render_eco_markdown
 from specguard_eda.eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context, scan_board_substitution_risks
-from specguard_eda.models import MosfetOperatingCondition, OperatingCondition, RefdesContext, SignOffStatus
-from specguard_eda.multi_category_signoff import evaluate_multi_mosfet
-from specguard_eda.pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence
+from specguard_eda.manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
+from specguard_eda.models import DeviceSpecSheet, MosfetOperatingCondition, OperatingCondition, RefdesContext, SignOffStatus
+from specguard_eda.multi_category_signoff import evaluate_generic_substitution, evaluate_multi_mosfet, validate_generic_conditions
+from specguard_eda.pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence, verify_grounded_spec_sheet
 from specguard_eda.part_catalog import resolve_candidate_lcsc
 from specguard_eda.reporting import (
     build_manual_rework_guidance,
@@ -51,6 +53,7 @@ from specguard_eda.reporting import (
     render_signoff_markdown,
 )
 from specguard_eda.signoff_engine import evaluate_multi_refdes
+from specguard_eda.supply_intel import load_pricing_catalog
 
 console = Console()
 
@@ -58,7 +61,17 @@ console = Console()
 def _load_conditions(path: str | Path) -> list[OperatingCondition]:
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     items = raw.get("conditions") if isinstance(raw, dict) else raw
-    return [OperatingCondition(**item) for item in items]
+    return validate_conditions("ldo", items)
+
+
+def _load_manual_evidence(path: Optional[str]) -> list[dict]:
+    if not path:
+        return []
+    raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    items = raw.get("manual_overrides") if isinstance(raw, dict) else raw
+    if not isinstance(items, list):
+        raise ValueError("manual-evidence 文件需为 JSON 数组或包含 manual_overrides 数组的对象")
+    return normalize_manual_overrides(items)
 
 
 def _load_sheet(pdf_or_json: str, part_number: str, evidence_json: Optional[str] = None):
@@ -163,7 +176,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
         print(json.dumps(radar, ensure_ascii=False, indent=2))
         return 0
     console.print(f"{snapshot.project_name} · {snapshot.board_name} · {radar['total_components']} 个器件 · "
-                  f"{radar['total_bom_groups']} 个 BOM 组 · {radar['high_risk_groups']} 个跨轨高危组", markup=False)
+                  f"{radar['total_bom_groups']} 个 BOM 组（有源 {radar.get('active_groups', radar['total_bom_groups'])} / "
+                  f"无源 {radar.get('passive_groups', 0)}）· {radar['high_risk_groups']} 个跨轨高危组", markup=False)
     table = Table(title="全板换料风险雷达")
     for heading in ("风险 / 料号", "位号 · 供电 / 输出", "网名推断", "建议动作"):
         table.add_column(heading)
@@ -172,8 +186,9 @@ def cmd_scan(args: argparse.Namespace) -> int:
         nets = "\n".join(f"{p['refdes']} · {p['supply_net'] or '—'} / {p['output_net'] or '—'}" for p in placements)
         volts = "\n".join(f"{p['inferred_voltage_v']:g} V" if p["inferred_voltage_v"] is not None else "待核"
                           for p in placements)
-        table.add_row(Text(group["risk"] + "\n" + group["part"]), Text(nets), volts, group["action"],
-                      style="bold red" if group["risk"] == "SPLIT_RAIL_HIGH_RISK" else None)
+        row_style = ("bold red" if group["risk"] == "SPLIT_RAIL_HIGH_RISK"
+                     else "dim" if group["risk"] == "PASSIVE_REVIEW" else None)
+        table.add_row(Text(group["risk"] + "\n" + group["part"]), Text(nets), volts, group["action"], style=row_style)
     console.print(table)
     return 0
 
@@ -231,17 +246,32 @@ def _run_signoff_core(args: argparse.Namespace):
     if getattr(args, "project", None):
         snap = load_board_snapshot(args.project, board_name=args.board)
         for cond in conditions:
-            if cond.refdes in snap.components:
-                contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+            if cond.refdes not in snap.components:
+                raise ValueError(f"工程中没有位号 {cond.refdes}")
+            contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
 
-    results = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None,
-                                    require_thermal_check=args.require_thermal_check)
+    base_results = evaluate_multi_refdes(orig, cand, conditions, contexts=contexts or None,
+                                         require_thermal_check=args.require_thermal_check)
+    overrides = _load_manual_evidence(getattr(args, "manual_evidence", None))
+    if overrides:
+        orig_u, cand_u, audit = apply_manual_overrides(orig, cand, "ldo", overrides)
+        results = evaluate_multi_refdes(orig_u, cand_u, conditions, contexts=contexts or None,
+                                        require_thermal_check=args.require_thermal_check)
+        assert_manual_overrides_did_not_clear_reject(base_results, results)
+        for r in results:
+            r.warnings.extend(audit)
+    else:
+        results = base_results
+    if snap is not None:
+        apply_board_provenance_gate(snap, results)
     return results, snap
 
 
 def _write_bom(args, snapshot, results, report=None):
     if args.out_bom_csv:
-        data = render_lcsc_bom_csv(snapshot, results, args.candidate_lcsc, args.cand_part, report)
+        pricing = load_pricing_catalog(args.pricing) if getattr(args, "pricing", None) else None
+        data = render_lcsc_bom_csv(snapshot, results, args.candidate_lcsc, args.cand_part, report,
+                                   pricing_catalog=pricing)
         path = Path(args.out_bom_csv)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data.encode("utf-8"))
@@ -322,7 +352,7 @@ def cmd_eco(args: argparse.Namespace) -> int:
         sandbox_root=args.sandbox_root,
         board_name=args.board,
         allow_dirty_pcb=args.allow_dirty_pcb,
-        dry_run=args.dry_run,
+        dry_run=args.dry_run, require_bound_snapshot=True,
     )
 
     _write_bom(args, snapshot, results, report)
@@ -350,7 +380,7 @@ def cmd_eco(args: argparse.Namespace) -> int:
 def _load_mosfet_conditions(path: str | Path) -> list[MosfetOperatingCondition]:
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     items = raw.get("conditions") if isinstance(raw, dict) else raw
-    return [MosfetOperatingCondition(**item) for item in items]
+    return validate_conditions("mosfet", items)
 
 
 def _compare_candidate(value: str):
@@ -363,12 +393,15 @@ def _compare_candidate(value: str):
 def cmd_compare(args: argparse.Namespace) -> int:
     try:
         raw = json.loads(Path(args.conditions).read_text(encoding="utf-8-sig"))
+        overrides = _load_manual_evidence(getattr(args, "manual_evidence", None))
         report = compare_candidates(
             args.category, args.orig_pdf, args.orig_part,
             raw.get("conditions") if isinstance(raw, dict) else raw,
             candidates=args.candidate, datasheets_dir=args.datasheets_dir,
             project_dir=args.project, board_name=args.board,
             require_thermal_check=args.require_thermal_check,
+            manual_overrides=overrides or None,
+            pricing_path=getattr(args, "pricing", None),
         )
         outputs = [(args.out_json, lambda r: json.dumps(r, ensure_ascii=False, indent=2)),
                    (args.out_md, render_compare_markdown), (args.out_html, render_compare_html)]
@@ -394,6 +427,8 @@ def cmd_compare(args: argparse.Namespace) -> int:
                        *(Text(state, style=colors[state]) for state in statuses), Text(row["pass_margin_summary"]),
                        *([Text(row["review_margin_summary"])] if report["category"] == "mosfet" else []))
     console.print(matrix)
+    for pending in report.get("unapplied_manual_overrides", []):
+        console.print(Text("未应用补证 · " + pending["reason"], style="yellow"))
     decisions = Table(title="逐位号推荐")
     for label in ("位号", "动作", "料号", "工程依据"):
         decisions.add_column(label)
@@ -432,9 +467,65 @@ def _run_mosfet_signoff_core(args: argparse.Namespace):
     if getattr(args, "project", None):
         snap = load_board_snapshot(args.project, board_name=args.board)
         for cond in conditions:
-            if cond.refdes in snap.components:
-                contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
-    return evaluate_multi_mosfet(orig, cand, conditions, contexts=contexts or None), snap
+            if cond.refdes not in snap.components:
+                raise ValueError(f"工程中没有位号 {cond.refdes}")
+            contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+    base_results = evaluate_multi_mosfet(orig, cand, conditions, contexts=contexts or None)
+    overrides = _load_manual_evidence(getattr(args, "manual_evidence", None))
+    if overrides:
+        orig_u, cand_u, audit = apply_manual_overrides(orig, cand, "mosfet", overrides)
+        results = evaluate_multi_mosfet(orig_u, cand_u, conditions, contexts=contexts or None)
+        assert_manual_overrides_did_not_clear_reject(base_results, results)
+        for r in results:
+            r.warnings.extend(audit)
+    else:
+        results = base_results
+    if snap is not None:
+        apply_board_provenance_gate(snap, results)
+    return results, snap
+
+
+def cmd_generic_signoff(args: argparse.Namespace) -> int:
+    orig = DeviceSpecSheet.model_validate_json(Path(args.orig_json).read_text(encoding="utf-8-sig"))
+    cand = DeviceSpecSheet.model_validate_json(Path(args.cand_json).read_text(encoding="utf-8-sig"))
+    if args.orig_pdf:
+        orig, _ = verify_grounded_spec_sheet(args.orig_pdf, orig)
+    if args.cand_pdf:
+        cand, _ = verify_grounded_spec_sheet(args.cand_pdf, cand)
+    origin = "pdf_grounded" if args.orig_pdf and args.cand_pdf else "user_json"
+    if any(s.part_number.startswith("DEMO-BUCK-") for s in (orig, cand)):
+        origin = "synthetic_demo"
+    raw = json.loads(Path(args.conditions).read_text(encoding="utf-8-sig"))
+    items = raw.get("conditions") if isinstance(raw, dict) and "conditions" in raw else (raw if isinstance(raw, list) else [raw])
+    conditions = validate_generic_conditions(items)
+    snap = None
+    contexts: dict[str, RefdesContext] = {}
+    if getattr(args, "project", None):
+        snap = load_board_snapshot(args.project, board_name=args.board)
+        for cond in conditions:
+            if cond.refdes not in snap.components:
+                raise ValueError(f"工程中没有位号 {cond.refdes}")
+            contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+    results = [evaluate_generic_substitution(orig, cand, c, contexts.get(c.refdes)) for c in conditions]
+    for result in results:
+        result.evidence_origin = origin
+    print(f"evidence_origin={origin}")
+    if snap is not None:
+        apply_board_provenance_gate(snap, results)
+    _print_signoff_summary(results)
+    if args.out_json:
+        Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_json).write_text(
+            json.dumps([r.model_dump(mode="json") for r in results], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    if args.out_md:
+        Path(args.out_md).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_md).write_text(render_signoff_markdown(results, project_dir=args.project), encoding="utf-8")
+    if args.out_html:
+        Path(args.out_html).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_html).write_text(render_audit_html(results), encoding="utf-8")
+    return 0 if all(r.status == SignOffStatus.PASS for r in results) else 2
 
 
 def cmd_mosfet_signoff(args: argparse.Namespace) -> int:
@@ -468,7 +559,7 @@ def cmd_mosfet_eco(args: argparse.Namespace) -> int:
         sandbox_root=args.sandbox_root,
         board_name=args.board,
         allow_dirty_pcb=args.allow_dirty_pcb,
-        dry_run=args.dry_run,
+        dry_run=args.dry_run, require_bound_snapshot=True,
     )
     _write_bom(args, snapshot, results, report)
     status_tag = "[green]SUCCESS[/green]" if report.success else "[yellow]ROLLED BACK / PRESERVED[/yellow]"
@@ -665,8 +756,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_me.add_argument("--allow-dirty-pcb", action="store_true")
     p_me.set_defaults(func=cmd_mosfet_eco)
 
+    p_gs = sub.add_parser("generic-signoff", help="面向任意 IC 品类（DC-DC / 运放 / 电平转换等）的通用确定性三态签核")
+    p_gs.add_argument("--orig-json", required=True, help="原器件带引文结构化规格 JSON")
+    p_gs.add_argument("--cand-json", required=True, help="候选器件带引文结构化规格 JSON")
+    p_gs.add_argument("--orig-pdf", help="按原件 PDF 逐页核验引文")
+    p_gs.add_argument("--cand-pdf", help="按候选 PDF 逐页核验引文")
+    p_gs.add_argument("--conditions", required=True, help="通用 IC 约束工况 JSON（单对象或 conditions 数组）")
+    p_gs.add_argument("--project", help="可选，关联 .eprj3 工程目录")
+    p_gs.add_argument("--board", help="可选，精确匹配板名、标题或 UUID")
+    p_gs.add_argument("--out-json", help="输出签核 JSON 路径")
+    p_gs.add_argument("--out-md", help="输出签核 Markdown 路径")
+    p_gs.add_argument("--out-html", help="输出签核 HTML 路径")
+    p_gs.set_defaults(func=cmd_generic_signoff)
+
     for command in (p_so, p_eco, p_ms, p_me):
         command.add_argument("--out-bom-csv", metavar="PATH", help="导出所选工程的全板立创配单 CSV")
+    for command in (p_so, p_eco, p_ms, p_me, p_cmp):
+        command.add_argument("--manual-evidence", metavar="JSON", help="工程师人工核对补证 JSON 文件路径（须含 reviewer 与 note）")
+        command.add_argument("--pricing", metavar="FILE", help="离线参考报价/库存 JSON 或 CSV 文件路径（仅作供应链参考）")
     for command in (p_so, p_ms):
         command.add_argument("--candidate-lcsc", help="导出 BOM 时使用的目标立创编号")
 

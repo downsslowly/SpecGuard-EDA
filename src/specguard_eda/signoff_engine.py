@@ -8,7 +8,8 @@ from decimal import Decimal, localcontext
 from typing import Optional
 
 from .datasheet_evidence import (
-    dropout_current_ma, dropout_temperature, dropout_voltage_applies, quantity_in, rated_load_current,
+    _CURRENT_EXCLUSIONS, _fallback_rated_load_current, dropout_current_ma, dropout_temperature, dropout_voltage_applies,
+    quantity_in, rated_load_current,
 )
 from .models import (
     CheckItemResult, DeviceSpecSheet, EngineerAttestation, EvidenceRef, OperatingCondition, RefdesContext,
@@ -72,6 +73,9 @@ class _Check:
             self.gaps[gap] = f"{key} 缺少匹配该料号及版本的原句、页码或章节"
             return None
         location = ev.section + " " + (ev.table_or_clause or "")
+        if key == "iout_max" and _CURRENT_EXCLUSIONS.search(" ".join((ev.section, ev.quote, p.condition or ""))):
+            self.gaps[gap] = "电流引文含峰值、典型值或保护条件，不能证明持续负载能力"
+            return None
         if not manual and ((section and not section.search(location))
                            or (key not in ("vin_abs_max", "rtheta_ja") and _ABS.search(location))):
             self.gaps[gap] = f"{key} 的引文未来自对应额定值表（{ev.section}）"
@@ -190,6 +194,8 @@ def _operating_limit(candidate, condition, key, board_key, title, unit, upper):
         # A minimum guaranteed continuous capability bounds the allowed board load.
         # A current explicitly printed as the regulator rating has the same use.
         printed = rated_load_current(p.evidence.quote)
+        if not printed:
+            printed = _fallback_rated_load_current(p.evidence.quote)
         current = quantity_in(p.value if p.value is not None else p.min_value, p.unit, unit)
         if printed and (current, p.value_type) == printed[:2]:
             kind, section = p.value_type, None
@@ -232,7 +238,10 @@ def _dropout(candidate, condition):
         limits = dropout_temperature(test)
         tj_min = c.spec(candidate, "candidate", "tj_min", _MIN, "°C", section=_REC)
         tj_max = c.spec(candidate, "candidate", "tj_max", _MAX, "°C", section=_REC)
-        if not limits or (tj_min is not None and limits[0] > tj_min) or (tj_max is not None and limits[1] < tj_max):
+        ambient = condition.ambient_temp_max_c
+        if (not limits or (tj_min is not None and limits[0] > tj_min)
+                or (tj_max is not None and limits[1] < tj_max)
+                or (ambient is not None and not limits[0] <= ambient <= limits[1])):
             c.gaps["candidate.dropout_v.test_temperature"] = "压差温度条件未覆盖推荐结温范围，需补充板上结温证据"
     if test:
         c.formulas.append(test)

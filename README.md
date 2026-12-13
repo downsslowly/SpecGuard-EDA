@@ -2,7 +2,7 @@
 
 [![SpecGuard-EDA CI](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml/badge.svg)](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml)
 
-> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道参赛作品 ｜ [公开仓库](https://github.com/downsslowly/SpecGuard-EDA) ｜ [正式发布 `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 🎬 **[1080p 中文配音演示视频（3分14秒）](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)**
+> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道参赛作品 ｜ [公开仓库](https://github.com/downsslowly/SpecGuard-EDA) ｜ [正式发布 `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 🎬 **[1080p 中文配音演示视频（3分21秒）](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)**
 
 ---
 
@@ -19,7 +19,7 @@
 | :--- | :--- | :--- |
 | **1. 同料不同命** | 看到 BOM 里合并成一行，把 `U3`、`U7` 一刀切全换了 | 直接解析你的 `.eprj3` 图纸：发现 **`U3` 接 5.25V 轨，`U7` 接 5.80V 轨**，按位号分开算账 |
 | **2. 错把保命红线当正常耐压** | 看到 `6.0V` 绝对最大值就敢放行 `5.80V` | 翻开原厂 PDF 第 4 页指出：**`5.5V` 才是长期推荐上限**！判定 **🟢 `U3` 可换（`+0.25V`）**、**🔴 `U7` 绝不能换（`-0.30V`）**，自动把采购表拆成 `1 + 1` |
-| **3. 室温没事，进机箱就烧片** | 只看电压电流全过，忘了算芯片发热量 | 结合原厂 DBV 热阻 `231.1 °C/W` 算结温：室温 `25°C` 时 `115.1°C` 正常，拖动滑块到工业机箱 **`85°C`** 瞬间飙到 **`175.1°C > 125°C`**（超限 `50.1°C`），立刻翻红拦截；不填温度也会反推最高允许环温仅 **`25.85°C`** 挂黄牌提醒 |
+| **3. 常温下的结温裕量有多大** | 只看电压、电流会漏掉热风险 | Case 1 U3 默认工况为 `5.25 V → 3.3 V / 220 mA`，`Pd = 0.429 W`。以 DBV 封装 `RθJA = 231.1 °C/W` 估算，环温 `25°C` 时结温为 `124.1°C`，环温 `85°C` 时为 `184.1°C`，超出 `125°C` 推荐上限 `59.1°C`。最高允许环温向下取整到 `25.85°C`。未填环温时显示 **`PASS · 仅电气`**。 |
 
 **审查通过后，它还当你的「自动改板代驾」**：绝不碰你的原工程文件，而是先复制整套副本，调用**嘉立创EDA专业版**只把绿灯芯片换掉、接好连线并保留空脚标记，再**关掉重开做全套体检**——确认 0 报错、0 飞线、其他走线一根没碰歪，才交出一份能直接归档的《换料体检与改板报告》。
 
@@ -29,10 +29,10 @@
 
 从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser` 即可审查自己的工程。`--project` 可以重复，每个目录应含一个 `.eprj3` 索引。多 PCB 工程在工作台填写板名或 UUID。省略 `--project` 可体验内置工程。
 
-1. **定位跨轨器件。** 工程拓扑顶部的全板风险雷达可以直接扫描陌生工程。点位号看供电与输出网，或把整组带入交互签核。网名推断的电压需与实际工作范围核对。
-2. **选择手册与工况。** 在「原件与候选手册」上传本地 PDF（每次至多 12 MiB），选原件或候选并填完整料号。抽取结果附可跳页的原文。出现黄灯时，可在「人工核对补证」填写逐脚编号或额定值、核对说明及来源，立即重算。报告以 `[MANUAL_OVERRIDE]` 标记人工依据。
-3. **预演并导出配单。** 在 ECO 沙箱运行 Dry-Run，检查替换与保留位号，点击「导出立创配单 BOM (.csv)」。已知候选自动带入立创编号，新候选可填以 C 开头的编号（至少四位数字，首位非零）。CSV 含 UTF-8 BOM，可直接用 Excel 或 WPS 打开。
-4. **④ 勾选确认 → 真机自动改板并复检**：只有等你亲手勾选确认，它才在副本里驱动嘉立创EDA专业版改图、同步 PCB、全新客户端重开验 0 报错 / 0 飞线。
+1. **定位跨轨高危器件（有源/无源自动降噪）。** 工程拓扑顶部的全板风险雷达会按网名解析电压（支持 `+3.3V`/`VCC3V3`/`P5V0`/`VIN_5V25_A` 等），自动把电阻/电容/排针归入折叠区，**主表只突出显示跨轨高危的有源器件组**（如 Case 1 仅 1 行 `U3/U7`、Case 2 仅 1 行 `Q1/Q2`），点击即可带入交互签核。
+2. **上传 PDF 与导入结构化规格。** 工作台接收不超过 12 MiB 的 PDF。非目录 LDO 分别核对系列、电压档和完整订货码。系列参考参数无法证明可订购性。峰值、典型电流和无法定位到封装或测试板列的热阻保留缺证。 在「通用 IC」可分别导入原件与候选 JSON、选择 PDF 回查原句，并修改约束自动重算。人工补证需填写核对人和至少 6 个字符的说明。后端核验通过后，浏览器按工程、板、品类、两份手册和料号保存补证，可导出给 CLI `--manual-evidence` 复用。
+3. **多厂商比选（含离线参考报价快照）并导出立创配单 CSV。** 一键横评多厂商候选料，可选附带离线参考单价/库存快照或自传 JSON/CSV 报价表（**严格不覆盖电气安全排序**）。在 ECO 沙箱运行 Dry-Run 后，点击导出 UTF-8-SIG 立创配单 CSV（自动过滤 `Add into BOM = no` 器件、拦冲突 C 编号、标注未验证自定义料号与结温未核提示）。
+4. **勾选确认 → 真机自动改板并复检**：只有等你亲手勾选确认，它才在副本里驱动嘉立创EDA专业版改图、同步 PCB、全新客户端重开验 0 报错 / 0 飞线，并在底层 ECO 引擎强校验 `board_uuid` 与 `project_fingerprint` 防止跨板复用。
 
 ---
 
@@ -78,15 +78,15 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 # 2. 启动中文交互式 Web 工作台（强烈推荐：直接看人话结论卡、拖 85°C 温度滑块、一键比选！）
 .\.venv\Scripts\specguard.exe ui --open-browser
 
-# 3. 跑全量自动化测试（287/287 通过） + G1~G5 一键离线提交验收
+# 3. 跑全量自动化测试 + G1~G5 一键离线提交验收
 .\.venv\Scripts\python.exe -m pytest -v
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
 <details>
-<summary>点击展开更多 CLI 复现命令（工程拓扑、PDF 抽取、单料签核、多厂商比选、多模型评测）</summary>
+<summary>点击展开更多 CLI 复现命令（14 个子命令：工程拓扑、风险雷达、PDF 抽取、单料/通用 IC 签核、多厂商比选、多模型评测）</summary>
 
-CLI 共 13 个子命令。`scan` 离线遍历全板 BOM，支持 `--board` 和 `--json`。四个签核与 ECO 命令（`signoff`、`mosfet-signoff`、`eco`、`mosfet-eco`）均可组合 `--project` 与 `--out-bom-csv` 导出全板配单。
+CLI 共 14 个子命令（含新增 `generic-signoff`）。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco` 均支持 `--manual-evidence <json>`（人工留痕补证复用）与 `--pricing <json|csv>`（离线参考报价/库存），且四个签核/ECO 命令可组合 `--project` 与 `--out-bom-csv` 导出全板配单。
 
 ```powershell
 # 环境与嘉立创EDA CLI 自检
@@ -152,14 +152,20 @@ flowchart LR
     I --> J["人话决策卡 + Markdown / HTML 审计报告"]
 ```
 
-### 核心安全防呆特性（本地 287/287 测试通过）
+### 核心安全防呆特性
+
+通用 IC 提供两个独立预设。按 MPS 与 TI 引脚表转录的 `MP1584EN → TPS54331DR` 因脚序冲突被拒绝。虚构的 `DEMO-BUCK-3A → DEMO-BUCK-3A-ALT` 标记为 `synthetic_demo`，用 `capability_ge` 比较保证下限与板上要求。要求从 `2.5 A` 调至 `3.2 A` 时，`3000 mA` 的裕量由 `+0.5 A` 变为 `−0.2 A`，另有 `500 kHz = 0.5 MHz` 的定值示例。
+
+Case 5 是单独的 200 mA 热核验工况，耗散功率为 0.390 W，85°C 环温下估算结温为 175.1°C，最高允许环温为 34.87°C。
+
+用户规格通过 `generic-signoff --orig-json orig.json --cand-json cand.json --conditions conditions.json` 核验。可加 `--orig-pdf` 和 `--cand-pdf` 回查原句。结果的 `evidence_origin` 区分预设转录、模拟数据、用户声明和 PDF 回查。
 
 1. **`.eprj3` 整目录离线解析 + 多 PCB 唯一 UUID 绑定**：遵循 EasyEDA V3 事件日志语义（按 `ticket` 取最新、隔离库定义与板上实例）；多 PCB 工程按名称/标题/UUID 唯一选板，缺省或歧义在写前中止；Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)`，彻底杜绝跨板误放行。
 2. **6 家原厂 9 份真实 PDF 离线抽取 + 防幻觉门控**：覆盖 TI `TPS7A20`/`TLV755P`/`TPS7A02`、Diodes `AP2112`/`DMG2302U`、Richtek `RT9193`、AOS `AO3400A`、Vishay `Si2302CDS`、南京微盟 `ME6211` V14；内置防幻觉原句回查与同名异厂溯源预检（实测拦截华朔 `C700953` 冒充 AOS `C20917`）。
 3. **LDO 10 项签核（含第 10 项结温热裕量 `thermal_tj` 与保守环温警示）**：未填 `ambient_temp_max_c` 时仅做 9 项电气初筛，并按原厂热阻保守向下取整反推最高允许环温（如 Case 1 U3 为 **`25.85 °C`**）在报告与 Web UI 顶部挂黄牌警示；开启 `--require-thermal-check` 强制因缺 `Ta` 转 `MANUAL_REVIEW`。
 4. **MOSFET 7 项严苛物理边界 + Generic IC 单位归一化**：
    - 满载导通强制选用不超过最低驱动栅压的保证档（`VGS_test ≤ VGS_drive_min`），`3.3V` 驱动自动匹配 `2.5V` 保证档；
-   - 高温工况强制匹配 `≥ Ta` 降额档（如 `70°C` 下 `Si2302CDS` 命中 `2.1A / 0.46W`），绝不拿 `25°C` 额定值误放行高温工况；
+   - MOSFET 先按环境温度选择连续电流和耗散功率档，再用适用的高温保证电阻计算 `I²R`。缺少高温电阻时按 `25°C` 档初筛并提示温漂。 例如 `Si2302CDS` 在 `70°C` 下的电流与功率上限为 `2.1 A / 0.46 W`。
    - 彻底禁止盲猜 `1=G, 2=S, 3=D`，且同页多封装脚序严格按局部封装窗口隔离；单料签核与多料比选共享 PDF 料号归属校验；
    - 通用 IC 强制物理单位归一化（杜绝 `mA`/`A` 跨量纲误算），禁止空数组或纯机械字段（如仅填脚数）冒充电气约束放行 `PASS`。
 
@@ -217,20 +223,33 @@ flowchart LR
 
 ---
 
+### 支持范围、已知边界与迭代路线图
+
+| 维度 | 当前已实现能力（可 100% 离线复现） | 已知边界（诚实声明，绝不越权） | 下一阶段路线图 |
+| :--- | :--- | :--- | :--- |
+| **器件品类与手册抽取** | LDO（6 份内置精调 + 非目录版式合成回归，覆盖 AP2210、XC6206、LM1117、AMS1117 四类布局）、功率 MOSFET（3 份精调 + 多封装隔离）、通用 IC（DC-DC/运放等 SI 单位自动换算 + Web UI 第三标签页 + `specguard generic-signoff` + `POST /api/pdf-search`） | 扫描图片版 PDF（无文字层 OCR）及非标准复杂跨页合并表可能留有缺证字段，引擎会诚实判 `MANUAL_REVIEW` 并交给工程师人工留痕补证 | 接入本地 OCR 与视觉表格结构解析，扩展 Buck/Boost、LDO 可调输出与隔离器专用模板 |
+| **热学与高频物理边界** | LDO 第 10 项结温热裕量 `thermal_tj` + 未填 `Ta` 时显示 **`PASS · 仅电气`** 与保守允许环温；MOSFET 高温 `ID`/`PD` 降额档匹配 + 高温 `25°C RDS(on)` 正温度系数温漂预警 | 稳态结温基于手册 JEDEC `RθJA` 估算，不替代整板 3D 热场仿真、瞬态热阻抗或高速 SI/PI/环路相位裕度仿真 | 引入自定义 PCB 铜皮面积修正 `RθJA` 与 MOSFET 开关损耗模型 |
+| **供应链报价与库存** | 内置快照和自备 JSON/CSV 仅支持 CNY，报价与器件身份分开。BOM 排除 `Add into BOM = no` 器件 | 价格、库存为离线参考。仅 5 个实板编号通过目录核验。`C6186` 只拦截与 `AMS1117-3.3` 冲突的绑定，导出仍带 `UNVERIFIED_USER_SKU` | 可另行接入授权报价服务 |
+| **测试环境与真机复现** | 本机离线回归见下文 | 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。 | 真机 ECO 需连接嘉立创 EDA 专业版桌面端 |
+
+本地 `python -m pytest -q` 实测 **423 项通过，0 失败，0 跳过**。
+
+---
+
 ## 目录结构
 
 ```text
 SpecGuard-EDA/
 ├── .github/workflows/ci.yml       # Ubuntu + Windows 双平台自动化 CI（pytest + verify_submission）
 ├── datasheets/                    # 6 家原厂 9 份真实 PDF（TI/Diodes/Richtek/AOS/Vishay/南京微盟）
-├── cases/                         # 3 套 0-DRC 工业级 .eprj3 演示板与标准测试工况 JSON
+├── cases/                         # 3 套 0-DRC 工业级 .eprj3 演示板、标准工况与离线参考报价快照
 ├── docs/                          # 立项方案、演示分镜、参赛发布贴与 12 张 4800px 改前后实拍图
 ├── reports/showcase/              # 3 套板真机 ECO 报告、多厂商横评报告、留出复测与故障注入归档
 ├── reports/benchmark_live/        # 8 厂 11 模型实测日志与 3 厂配对 A/B 消融报告
 ├── scripts/                       # 一键离线验收脚本（verify_submission.py）、评委打分器与导出脚本
 ├── skills/specguard-eda/SKILL.md  # 开放规范 Agent Skill 定义
-├── src/specguard_eda/             # 解析、PDF 取证、三态签核、多厂比选、沙箱 ECO、Web 工作台、CLI
-├── tests/                         # 287 项全链路自动化测试（0 失败 / 0 跳过）
+├── src/specguard_eda/             # 解析、PDF 取证、三态签核、多厂比选、供应链参考、沙箱 ECO、Web 工作台、CLI
+├── tests/                         # 离线回归，四类非目录 LDO 版式由 PyMuPDF 现场生成
 ├── ACCEPTANCE.md                  # G1~G5 立项目标逐项验收核对表
 └── pyproject.toml
 ```

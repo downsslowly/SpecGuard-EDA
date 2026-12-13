@@ -1,0 +1,746 @@
+"""Regression & security suite covering the 7 perfection upgrades."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import shutil
+import tempfile
+import threading
+from pathlib import Path
+
+import httpx
+import pymupdf
+import pytest
+
+from specguard_eda import cli, eco_transaction, web_workbench as web
+from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown
+from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
+from specguard_eda.eprj3_parser import _parse_voltage_from_net, load_board_snapshot, scan_board_substitution_risks
+from specguard_eda.manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
+from specguard_eda.models import MosfetOperatingCondition, OperatingCondition, RdsOnTemperatureLimit, RefdesSignOffResult, SignOffStatus
+from specguard_eda.multi_category_signoff import evaluate_mosfet_substitution
+from specguard_eda.part_catalog import LIBRARY_IDS, is_verified_catalog_lcsc, resolve_candidate_lcsc
+from specguard_eda.pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence
+from specguard_eda.reporting import render_lcsc_bom_csv
+from specguard_eda.signoff_engine import evaluate_ldo_substitution
+from specguard_eda.supply_intel import load_pricing_catalog, lookup_quote, parse_pricing_payload
+
+ROOT = Path(__file__).resolve().parents[1]
+LDO_BOARD = ROOT / "cases/Case1_Industrial_DualLDO_Board"
+MOS_BOARD = ROOT / "cases/Case2_Dual_MOSFET_LoadSwitch_Board"
+HELD_BOARD = ROOT / "cases/Case3_HeldOut_Domestic_LDO_Board"
+EXT_LDO = ROOT / "tests/fixtures/ldo_fallback"
+PRICING_SNAPSHOT = ROOT / "cases/pricing/sample_lcsc_quotes.json"
+
+
+# The following are small, original layout fixtures. They are not vendor claims.
+def _pdf(tmp_path, lines, tables=(), filename="layout.pdf"):
+    path = tmp_path / filename
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=760, height=1000)
+        # Use the font embedded in PyMuPDF so theta/psi survive text extraction offline.
+        font = pymupdf.Font("cjk" if any("①" in ln for ln in lines) else "helv")
+        page.insert_font(fontname="fixture", fontbuffer=font.buffer)
+        for i, line in enumerate(lines):
+            page.insert_text((30, 30+i*16), line, fontname="fixture", fontsize=10)
+        y = 58 + len(lines)*16
+        for title, rows in tables:
+            page.insert_text((30, y), title, fontsize=9)
+            y += 10
+            for row in rows:
+                x = 30
+                for value, width in zip(row, (156, 196, 62, 62, 62, 70)):
+                    page.draw_rect((x, y, x+width, y+20))
+                    if value:
+                        page.insert_text((x+3, y+14), value, fontsize=8)
+                    x += width
+                y += 20
+            y += 26
+        doc.save(path, garbage=4, deflate=True)
+    return path
+
+
+_COLUMNS = ("Parameter", "Conditions", "Min", "Typ", "Max", "Unit")
+
+
+def _ldo(tmp_path, extra=(), *, part="ZX9100-3.3", order="ZX9100-3.3", tables=()):
+    lines = ["ZX9100  Rev. A", "Manufacturer: Layout Lab", "Features", *extra,
+             "Ordering Information", "Orderable Part   Output Voltage   Package", f"{order}  3.3 V  SOT-23-5"]
+    return extract_datasheet(_pdf(tmp_path, lines, tables), part)
+
+
+@pytest.mark.parametrize("family,part,identity,package,current,abs_v,lo,hi,pins", [
+    ("AP2210", "AP2210K-3.3TRG1", "Diodes Incorporated DS37517 Rev. 4 - 2", "SOT-23-5", 300, 15, 2.5, 13.2,
+     ["VIN", "GND", "EN", "BYP/ADJ", "VOUT"]),
+    ("XC6206", "XC6206P332MR", "Torex ETR0305_007", "SOT-23", 200, 7, 1.8, 6, ["VSS", "VOUT", "VIN"]),
+    ("LM1117", "LM1117IMPX-3.3", "Texas Instruments SNOS412Q", "SOT-223", 800, 20, 1.5, 15,
+     ["GND", "VOUT", "VIN"]),
+    ("AMS1117", "AMS1117-3.3", "SLKOR Rev. A", "SOT-223", 800, 18, 2.5, 12, ["GND", "VOUT", "VIN"]),
+])
+def test_synthetic_vendor_layouts(tmp_path, family, part, identity, package, current, abs_v, lo, hi, pins):
+    lines = [family, identity, "Features", f"Continuous output current: {current} mA.",
+             "Ordering Information", "Orderable Part   Output Voltage   Package", f"{part}  3.3 V  {package}",
+             f"RJA {package} 200 °C/W"]
+    tables = [
+        ("Pin Descriptions", [(package, "Pin Name"), *[(str(i), name) for i, name in enumerate(pins, 1)]]),
+        ("Absolute Maximum Ratings", [("Parameter", "Conditions", "Rating", "Unit"),
+                                      ("VIN", "", f"-0.3 ~ {abs_v}", "V")]),
+        ("Recommended Operating Conditions", [_COLUMNS, ("VIN", "", str(lo), "", str(hi), "V"),
+                                              ("TJ", "", "-40", "", "125", "°C")]),
+        ("Electrical Characteristics TJ=25°C", [_COLUMNS, ("VDO", "IOUT=200 mA", "", "0.2", "0.5", "V"),
+                                                 ("VIH", "", "2.0", "", "", "V"), ("VIL", "", "", "", "0.18", "V")]),
+    ]
+    sheet = extract_datasheet(_pdf(tmp_path, lines, tables), part)
+    assert sheet.manufacturer and sheet.doc_revision and "part_number" not in sheet.missing_fields
+    assert sheet.package == package and sheet.pinout == {str(i): v for i, v in enumerate(pins, 1)}
+    expected = {"vin_abs_max": abs_v, "vin_rec_min": lo, "vin_rec_max": hi, "vout_nom": 3.3,
+                "iout_max": current, "tj_min": -40, "tj_max": 125, "rtheta_ja": 200, "dropout_v": .5,
+                "ven_ih_min": 2, "ven_il_max": .18}
+    assert {k: sheet.params[k].value for k in expected} == expected
+
+
+@pytest.mark.parametrize("qualifier", ["peak", "pulse", "pulsed", "typical", "typ.", "typ", "absolute maximum",
+                                        "abs max", "current limit", "short-circuit", "foldback", "shutdown", "quiescent"])
+def test_current_exclusions_preserve_full_context(tmp_path, qualifier):
+    s = _ldo(tmp_path, [f"Continuous output current: 800 mA ({qualifier})."])
+    assert "iout_max" not in s.params and "iout_max" in s.missing_fields
+
+
+def test_current_wrapping_sections_and_table_qualifiers(tmp_path):
+    s = _ldo(tmp_path, ["Continuous output current: 800 mA", "pulsed for 5 ms."])
+    assert "iout_max" not in s.params
+    s = _ldo(tmp_path, ["Absolute Maximum Ratings", "Continuous output current: 800 mA."],
+             tables=[("Electrical Characteristics", [_COLUMNS, ("Maximum Output Current", "", "", "800", "", "mA")]),
+                     ("Recommended Operating Conditions", [_COLUMNS, ("IOUT", "peak", "", "", "800", "mA")])])
+    assert "iout_max" not in s.params
+    text = "Continuous output current: 0.3 A under rated conditions."
+    p = _ldo(tmp_path, [text]).params["iout_max"]
+    assert p.value == 300 and p.evidence.quote == text and p.evidence.section == "Features"
+
+
+@pytest.mark.parametrize("line", ["Thermal resistance SOT-23-5 85 °C/W", "Junction-to-case SOT-23-5 85 °C/W",
+                                   "RθJC SOT-23-5 85 °C/W", "RJA SOT-23-5 85 220 °C/W",
+                                   "RJA SOT-23-5 85 °C/W SOT-23-3 220 °C/W", "RJA SOT-23-3 85 °C/W",
+                                   "RJA case SOT-23-5 85 °C/W", "RJA board SOT-23-5 85 °C/W",
+                                   "RJA θJB SOT-23-5 85 °C/W", "RJA ΨJT SOT-23-5 85 °C/W",
+                                   "RJA ΨJB SOT-23-5 85 °C/W", "RJA junction-to-board SOT-23-5 85 °C/W"])
+def test_ambiguous_or_non_ambient_thermal_metrics_are_not_rja(tmp_path, line):
+    assert "rtheta_ja" not in _ldo(tmp_path, [line]).params
+
+
+@pytest.mark.parametrize("metric", ["RJA", "junction-to-ambient", "RθJA", "θJA"])
+def test_single_ambient_metric(tmp_path, metric):
+    assert _ldo(tmp_path, [f"{metric} SOT-23-5 220 °C/W"]).params["rtheta_ja"].value == 220
+
+
+@pytest.mark.parametrize("family,part,listed", [
+    ("XC6206", "XC6206P992MR", "XC6206P332MR"),
+    ("AP2210", "AP2210K-3.3XYZ", "AP2210K-3.3TRG1"),
+    ("AP2210", "AP2210N-2.5TRG1", "AP2210K-2.5TRG1"),
+    ("LM1117", "LM1117-1.2", "LM1117IMPX-3.3"),
+    ("ZX9100", "ZX9100-3.3XYZ", "ZX9100-3.3"),
+    ("ZX9100", "ZX9100-3.3", "ZX9100-3.3XYZ"),
+])
+def test_series_or_title_cannot_prove_orderability(tmp_path, family, part, listed):
+    pdf = _pdf(tmp_path, [f"{part} Rev. A", family, "Output Voltage 1.2 V to 5.0 V", "Accuracy 2 +2%",
+                          "Features", "Continuous output current: 300 mA.", "Ordering Information",
+                          "Orderable Part  Output Voltage  Package", f"{listed}   3.3 V   SOT-23-5"])
+    s = extract_datasheet(pdf, part)
+    assert "part_number" in s.missing_fields
+    assert evaluate_ldo_substitution(s, s, OperatingCondition(refdes="U1")).status != SignOffStatus.PASS
+
+
+@pytest.mark.parametrize("temperature,covered", [("TJ=25°C", False), ("TA=25°C", False),
+                                                 ("-40°C <= TJ <= 125°C", True)])
+def test_grade_and_temperature_inherited_once(tmp_path, temperature, covered):
+    tables = [("Recommended Operating Conditions", [_COLUMNS, ("TJ", "", "-40", "", "125", "°C")]),
+              ("ZX9100K-1.8 Electrical Characteristics", [_COLUMNS, ("VDO", "IOUT=500 mA", "", "", "0.05", "V")]),
+              (f"ZX9100-3.3 Electrical Characteristics {temperature}",
+               [_COLUMNS, ("VDO", "IOUT=300 mA", "", "", "0.5", "V")])]
+    s = _ldo(tmp_path, tables=tables)
+    p = s.params["dropout_v"]
+    assert p.value == .5 and temperature in p.condition
+    cond = OperatingCondition(refdes="U1", vin_min_v=4.8, iout_max_ma=200, vout_expected_v=3.3, ambient_temp_max_c=85)
+    check = next(c for c in evaluate_ldo_substitution(s, s, cond, require_thermal_check=True).checks if c.check_id == "dropout")
+    assert check.status == (SignOffStatus.PASS if covered else SignOffStatus.MANUAL_REVIEW)
+
+
+# ---------------------------------------------------------------------------
+# Item 2: Full-Board Risk Radar Denoising & Net Voltage Parsing
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("net", "expected"), [
+    ("+3.3V", 3.3), ("3.3V", 3.3), ("+5V", 5.0), ("+12V", 12.0), ("+24V", 24.0),
+    ("VCC3V3", 3.3), ("P5V0", 5.0), ("VIN_5V25_A", 5.25), ("VDD_3V3_B", 3.3),
+    ("GND", None), ("VSS", None), ("VSS_3V3", None), ("-5V", None), ("PWM_A", None), ("SIG_NET", None),
+])
+def test_voltage_net_parser_covers_common_rails_and_rejects_ground_or_negative(net, expected):
+    assert _parse_voltage_from_net(net) == expected
+
+
+def test_risk_radar_denoises_passives_and_keeps_active_ic_prefixes():
+    r1 = scan_board_substitution_risks(load_board_snapshot(LDO_BOARD))
+    assert r1["high_risk_groups"] == 1 and r1["active_groups"] == 1 and r1["passive_groups"] == 6
+    assert r1["groups"][0]["risk"] == "SPLIT_RAIL_HIGH_RISK"
+    assert [p["refdes"] for p in r1["groups"][0]["placements"]] == ["U3", "U7"]
+
+    r2 = scan_board_substitution_risks(load_board_snapshot(MOS_BOARD))
+    assert r2["high_risk_groups"] == 1 and r2["active_groups"] == 1
+
+    r3 = scan_board_substitution_risks(load_board_snapshot(HELD_BOARD))
+    assert r3["high_risk_groups"] == 0 and r3["active_groups"] == 1
+
+    # Active ICs starting with R/L/D (REG1, LDO1, DRV1) must NOT be misclassified as passives!
+    snap = load_board_snapshot(LDO_BOARD)
+    reg1 = snap.components["U3"].model_copy(update={"refdes": "REG1", "pin_nets": {"1": "VCC3V3", "2": "GND", "5": "OUT_A"}})
+    reg2 = snap.components["U7"].model_copy(update={"refdes": "REG2", "pin_nets": {"1": "+3.3V", "2": "GND", "5": "OUT_B"}})
+    snap.components["REG1"], snap.components["REG2"] = reg1, reg2
+    snap.bom_groups["SYNTH_REG"] = ["REG1", "REG2"]
+    synth = scan_board_substitution_risks(snap)
+    grp = next(g for g in synth["groups"] if g["part"] == "SYNTH_REG")
+    # Same inferred voltage (3.3V vs 3.3V) -> SAME_VOLTAGE_MULTI_RAIL (not PASSIVE_REVIEW, not SPLIT_RAIL_HIGH_RISK!)
+    assert grp["risk"] == "SAME_VOLTAGE_MULTI_RAIL"
+
+
+# ---------------------------------------------------------------------------
+# Item 3: Generic IC CLI + Web Endpoints (/api/generic-signoff, /api/pdf-search)
+# ---------------------------------------------------------------------------
+
+def test_generic_signoff_cli_and_si_unit_conversion(tmp_path):
+    preset = web._generic_presets()[1]
+    orig_p = tmp_path / "orig.json"
+    cand_p = tmp_path / "cand.json"
+    cond_p = tmp_path / "cond.json"
+    out_json = tmp_path / "out.json"
+    orig_p.write_text(json.dumps(preset["original_sheet"]), encoding="utf-8")
+    cand_p.write_text(json.dumps(preset["candidate_sheet"]), encoding="utf-8")
+    cond_p.write_text(json.dumps(preset["condition"]), encoding="utf-8")
+    rc = cli.main(["generic-signoff", "--orig-json", str(orig_p), "--cand-json", str(cand_p),
+                   "--conditions", str(cond_p), "--out-json", str(out_json)])
+    assert rc == 0
+    results = json.loads(out_json.read_text(encoding="utf-8"))
+    assert results[0]["status"] == "PASS"
+    iout = next(c for c in results[0]["checks"] if c["check_id"] == "iout_max")
+    assert iout["unit"] == "A" and iout["margin"] == pytest.approx(0.5)
+
+    # Exceeding recommended current via SI units (3.2A > 3000mA -> -0.2A REJECT)
+    bad = json.loads(json.dumps(preset["condition"]))
+    bad["constraints"][1]["board_value"] = 3.2
+    cond_p.write_text(json.dumps(bad), encoding="utf-8")
+    assert cli.main(["generic-signoff", "--orig-json", str(orig_p), "--cand-json", str(cand_p),
+                     "--conditions", str(cond_p)]) == 2
+
+
+# ---------------------------------------------------------------------------
+# Item 4: Manual Evidence Anti-Abuse + Compare/CLI Integration
+# ---------------------------------------------------------------------------
+
+def test_manual_evidence_anti_abuse_blocks_short_note_missing_reviewer_and_reject_flip():
+    orig = extract_mosfet_datasheet(ROOT / "datasheets/ao3400a.pdf", "AO3400A")
+    cand = extract_mosfet_datasheet(ROOT / "datasheets/si2302cds.pdf", "Si2302CDS-T1-GE3")
+
+    # Missing reviewer or short note (<6 chars) must raise ValueError.
+    with pytest.raises(ValueError, match="reviewer"):
+        apply_manual_overrides(orig, cand, "mosfet", [
+            {"target": "original", "field": "pinout", "value": {"1": "G", "2": "S", "3": "D"}, "note": "valid long note"}
+        ])
+    with pytest.raises(ValueError, match="6 个字符"):
+        apply_manual_overrides(orig, cand, "mosfet", [
+            {"target": "original", "field": "pinout", "value": {"1": "G", "2": "S", "3": "D"}, "reviewer": "EE", "note": "ok"}
+        ])
+
+    # Cannot add a higher-VGS rds_on_tier (5.0V -> 5mOhm) to override an existing 4.5V/2.5V PDF tier that REJECTs!
+    with pytest.raises(ValueError, match="禁止新增|不能覆盖"):
+        apply_manual_overrides(orig, cand, "mosfet", [
+            {"target": "candidate", "field": "rds_on_max_mohm", "value": {"vgs_test_v": 5.0, "rds_on_max_mohm": 5.0},
+             "reviewer": "Attacker", "note": "attempting to inject lower resistance at 5V"}
+        ])
+
+    # Monotonic guard directly blocks any scenario where a pre-existing REJECT disappears.
+    cond_fail = MosfetOperatingCondition(
+        refdes="Q1", channel="N", vds_max_v=12.0, vgs_drive_max_v=5.0,
+        vgs_drive_min_v=4.5, id_max_a=4.0, id_rms_a=4.0, ambient_temp_max_c=25.0,
+    )
+    base = [evaluate_mosfet_substitution(orig, cand, cond_fail)]
+    assert base[0].status == SignOffStatus.REJECT
+    fake_pass = [base[0].model_copy(update={"status": SignOffStatus.PASS, "checks": []})]
+    with pytest.raises(ValueError, match="禁止消除"):
+        assert_manual_overrides_did_not_clear_reject(base, fake_pass)
+
+
+def test_cli_manual_evidence_and_compare_forwarding(tmp_path):
+    manual_file = tmp_path / "manual.json"
+    manual_file.write_text(json.dumps([
+        {"target": "original", "field": "pinout", "value": {"1": "G", "2": "S", "3": "D"},
+         "reviewer": "EE-Lead", "page": 1, "note": "依据 AO3400A Rev 3.1 P.1 顶视图核对脚序"}
+    ], ensure_ascii=False), encoding="utf-8")
+    out_json = tmp_path / "cmp.json"
+    rc = cli.main([
+        "compare", "--category", "mosfet",
+        "--orig-pdf", str(ROOT / "datasheets/ao3400a.pdf"), "--orig-part", "AO3400A",
+        "--conditions", str(ROOT / "cases/conditions/case5_dual_mosfet_q1_q2.json"),
+        "--datasheets-dir", str(ROOT / "datasheets"),
+        "--manual-evidence", str(manual_file),
+        "--pricing", str(PRICING_SNAPSHOT),
+        "--out-json", str(out_json),
+    ])
+    assert rc == 0
+    rep = json.loads(out_json.read_text(encoding="utf-8"))
+    # With original pinout attested, Si2302CDS Q1 becomes PASS in compare!
+    si = next(r for r in rep["ranking"] if r["part_number"] == "Si2302CDS-T1-GE3")
+    assert si["per_refdes"]["Q1"]["status"] == "PASS"
+    assert si["quote"]["unit_price_cny"] == pytest.approx(0.31)
+    assert rep["pricing_meta"]["source"] == "reference_snapshot"
+
+
+# ---------------------------------------------------------------------------
+# Item 5: Supply Intel Snapshot/CSV, BOM Exclusion, SKU Conflict & Thermal Note
+# ---------------------------------------------------------------------------
+
+def test_supply_intel_never_overrides_electrical_safety_ranking():
+    catalog = load_pricing_catalog(PRICING_SNAPSHOT)
+    # Make REJECT candidate RT9193 ultra-cheap (0.01 CNY); TLV75533PDBVR must STILL rank #1!
+    catalog["by_part"]["rt9193-33gb"]["unit_price_cny"] = 0.01
+    rows = json.loads((ROOT / "cases/conditions/case3_dual_u3_u7.json").read_text(encoding="utf-8"))["conditions"]
+    rep = compare_candidates("ldo", ROOT / "datasheets/tps7a20.pdf", "TPS7A2033PDBVR", rows,
+                             datasheets_dir=ROOT / "datasheets", pricing_catalog=catalog)
+    assert rep["ranking"][0]["part_number"] == "TLV75533PDBVR"
+    assert rep["ranking"][0]["quote"]["unit_price_cny"] == pytest.approx(0.92)
+    assert "参考单价" in render_compare_markdown(rep)
+    assert "参考单价" in render_compare_html(rep)
+
+    csv_cat = parse_pricing_payload("Manufacturer Part,LCSC Part,Unit_Price,Stock\nTLV75533PDBVR,C404027,0.88,50000\n")
+    assert csv_cat["by_part"]["tlv75533pdbvr"]["unit_price_cny"] == pytest.approx(0.88)
+
+
+def test_bom_excludes_dnp_blocks_conflicting_sku_and_tags_unverified_sku_and_thermal():
+    # Known external LCSC owner conflict (C6186 belongs to AMS1117-3.3, never AP2112!).
+    with pytest.raises(ValueError, match="AMS1117-3.3"):
+        resolve_candidate_lcsc("AP2112K-3.3TRG1", "C6186")
+
+    snap = load_board_snapshot(LDO_BOARD)
+    snap.components["R1"].add_into_bom = False  # DNP component must be excluded from BOM CSV
+    orig = extract_datasheet(ROOT / "datasheets/tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(ROOT / "datasheets/tlv755p.pdf", "TLV75533PDBVR")
+    conds = [OperatingCondition(**c) for c in json.loads((ROOT / "cases/conditions/case3_dual_u3_u7.json").read_text(encoding="utf-8"))["conditions"]]
+    results = [evaluate_ldo_substitution(orig, cand, c) for c in conds]
+    pricing = load_pricing_catalog(PRICING_SNAPSHOT)
+
+    csv_text = render_lcsc_bom_csv(snap, results, pricing_catalog=pricing)
+    rows = list(csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff"))))
+    all_refs = [r for row in rows for r in row["Designator"].split(",")]
+    assert "R1" not in all_refs and len(all_refs) == 15
+    u3_row = next(row for row in rows if row["ECO_Action"] == "REPLACED")
+    assert "仅电气初筛(结温未核" in u3_row["Notes"]
+    assert u3_row["Ref_Unit_Price_CNY"] == "0.92"
+
+    # Unrecognized user SKU for a non-catalog part gets UNVERIFIED_USER_SKU tag.
+    cand_unlisted = cand.model_copy(deep=True)
+    cand_unlisted.part_number = "CUSTOM-LDO-33"
+    res_unlisted = [r.model_copy(update={"candidate_part": "CUSTOM-LDO-33"}) for r in results]
+    csv_u = render_lcsc_bom_csv(snap, res_unlisted, candidate_lcsc="C987654", candidate_part="CUSTOM-LDO-33")
+    rows_u = list(csv.DictReader(io.StringIO(csv_u.lstrip("\ufeff"))))
+    u3_u = next(row for row in rows_u if row["ECO_Action"] == "REPLACED")
+    assert "UNVERIFIED_USER_SKU" in u3_u["Notes"]
+
+
+# ---------------------------------------------------------------------------
+# Item 6: Cross-Board ECO Binding, MOSFET High-Temp Warning, Multi-Pkg Guard, Web UX
+# ---------------------------------------------------------------------------
+
+def test_cross_board_eco_binding_intercepts_replayed_signoff(tmp_path):
+    snap1 = load_board_snapshot(LDO_BOARD)
+    orig = extract_datasheet(ROOT / "datasheets/tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(ROOT / "datasheets/tlv755p.pdf", "TLV75533PDBVR")
+    cond = OperatingCondition(**json.loads((ROOT / "cases/conditions/case1_u3_pass.json").read_text(encoding="utf-8"))["conditions"][0])
+    res = eco_transaction.bind_results_to_snapshot([evaluate_ldo_substitution(orig, cand, cond)], snap1)
+    assert res[0].board_uuid and res[0].project_fingerprint
+
+    # Replaying Case1-bound signoff against a modified board copy must be intercepted before sandbox write!
+    clone = shutil.copytree(LDO_BOARD, tmp_path / "board_copy")
+    # Perturb board_uuid on signoff result to simulate cross-board replay
+    replayed = [res[0].model_copy(update={"board_uuid": "other-board-uuid-999"})]
+    report = eco_transaction.execute_transactional_eco(
+        original_project_dir=clone, signoff_results=replayed,
+        candidate_lcsc_or_name="C404027", sandbox_root=tmp_path / "sb", dry_run=True,
+    )
+    assert report.rolled_back and any("溯源拦截" in e for e in report.errors)
+    assert any(m["kind"] == "BOARD_UUID_MISMATCH" for m in report.diffs["provenance_mismatches"])
+
+
+def test_mosfet_high_temp_25c_rdson_drift_warning_and_multipkg_pdf_guard(tmp_path):
+    orig = extract_mosfet_datasheet(ROOT / "datasheets/ao3400a.pdf", "AO3400A")
+    cand = extract_mosfet_datasheet(ROOT / "datasheets/si2302cds.pdf", "Si2302CDS-T1-GE3")
+    cond70 = MosfetOperatingCondition(
+        refdes="Q1", channel="N", vds_max_v=12.0, vgs_drive_max_v=5.0,
+        vgs_drive_min_v=2.5, id_max_a=2.05, id_rms_a=2.05, ambient_temp_max_c=70.0,
+    )
+    res = evaluate_mosfet_substitution(orig, cand, cond70)
+    assert any("正温度系数" in w and "70" in w for w in res.warnings)
+
+    # Multi-package same-page MOSFET PDF (TO-92 + SOT-23) must NOT bind TO-92 part to SOT-23-3!
+    pdf_path = tmp_path / "multipkg_mosfet.pdf"
+    with pymupdf.open() as doc:
+        p = doc.new_page()
+        p.insert_text((50, 60), "2N7000 / 2N7002 N-Channel MOSFET\nPackages: TO-92 (2N7000) and SOT-23 (2N7002)\nVDS = 60 V")
+        doc.save(pdf_path)
+    s_to92 = extract_mosfet_datasheet(pdf_path, "2N7000")
+    assert s_to92.package is None
+
+
+def test_web_workbench_new_endpoints_upfront_provenance_and_ux_polish():
+    with tempfile.TemporaryDirectory(prefix="specguard-perf-") as d:
+        root = Path(d).resolve()
+        for folder in ("cases", "datasheets", "reports/showcase"):
+            shutil.copytree(ROOT / folder, root / folder)
+        with web.create_workbench_server(root, port=0) as server:
+            t = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+            t.start()
+            try:
+                with httpx.Client(base_url=f"http://127.0.0.1:{server.server_port}", trust_env=False, timeout=60) as http:
+                    # 1. Masthead positioning line + PASS · 仅电气 + Generic IC tab + pricing toggle
+                    page = http.get("/").text
+                    assert "嘉立创EDA 替代料把关与安全改板工作台" in page
+                    assert "PASS · 仅电气" in page and "mode-generic" in page and "pricing-mode" in page
+                    assert "上电必烧" not in page
+
+                    # 2. Upfront on-board MPN mismatch blocks green PASS on /api/signoff!
+                    mm = http.post("/api/signoff", json={
+                        "preset": "case3", "orig_pdf": "datasheets/tps7a20.pdf", "orig_part": "TPS7A2033PDBVR",
+                    })
+                    assert mm.status_code == 200
+                    u1 = mm.json()["results"][0]
+                    assert u1["status"] == "REJECT"
+                    assert any(c["check_id"] == "board_provenance" and c["status"] == "REJECT" for c in u1["checks"])
+
+                    # 3. POST /api/generic-signoff works on built-in preset + custom override
+                    gs = http.post("/api/generic-signoff", json={"preset": "dcdc_buck_si"})
+                    assert gs.status_code == 200 and gs.json()["results"][0]["status"] == "PASS"
+                    gs2 = http.post("/api/generic-signoff", json={"preset": "dcdc_pin_conflict"})
+                    assert gs2.status_code == 200 and gs2.json()["results"][0]["status"] == "REJECT"
+
+                    # 4. POST /api/pdf-search works & enforces 403 path confinement
+                    ps = http.post("/api/pdf-search", json={"pdf": "datasheets/tlv755p.pdf", "query_terms": ["Recommended", "VIN"]})
+                    assert ps.status_code == 200 and ps.json()["ok"] and ps.json()["returned_pages"]
+                    assert http.post("/api/pdf-search", json={"pdf": "../pyproject.toml"}).status_code == 403
+
+                    # 5. POST /api/compare supports pricing_mode=snapshot + manual_overrides
+                    cmp = http.post("/api/compare", json={"preset": "case1", "pricing_mode": "snapshot"})
+                    assert cmp.status_code == 200
+                    body = cmp.json()
+                    assert body["pricing_meta"]["source"] == "reference_snapshot"
+                    assert body["ranking"][0]["part_number"] == "TLV75533PDBVR"
+                    assert body["ranking"][0]["quote"]["unit_price_cny"] == pytest.approx(0.92)
+                    assert body["unapplied_manual_overrides"] == []
+                    bad_scope = http.post("/api/generic-signoff", json={"preset": "dcdc_buck_si", "conditions": []})
+                    assert bad_scope.status_code == 400
+                    assert http.post("/api/generic-signoff", json={
+                        "preset": "dcdc_buck_si", "cand_pdf": "../pyproject.toml",
+                    }).status_code == 403
+                    custom = {"preset": "case1", "pricing_mode": "custom",
+                              "pricing_payload": "MPN,LCSC Part,Unit_Price,Currency\nTLV75533PDBVR,C404027,0.83,CNY\n"}
+                    out = http.post("/api/export-bom-csv", json=custom)
+                    assert out.status_code == 200
+                    rows = list(csv.DictReader(io.StringIO(out.content.decode("utf-8-sig"))))
+                    assert next(r for r in rows if r["Designator"] == "U3")["Ref_Unit_Price_CNY"] == "0.83"
+            finally:
+                server.shutdown()
+                t.join(timeout=10)
+
+
+def test_dcdc_presets_preserve_real_pin_conflict_and_demo_scope():
+    real, demo = web._generic_presets()
+    assert list(real["original_sheet"]["pinout"].values()) == "SW EN COMP FB GND FREQ VIN BST".split()
+    assert list(real["candidate_sheet"]["pinout"].values()) == "BOOT VIN EN SS VSENSE COMP GND PH".split()
+    result = web._generic_signoff(ROOT, {"preset": real["id"]})
+    assert result["evidence_origin"] == "demo_preset"
+    pin = result["results"][0]["checks"][0]
+    assert pin["status"] == "REJECT" and "引脚 1 " in pin["reason"] and "引脚 8 " in pin["reason"]
+    result = web._generic_signoff(ROOT, {"preset": demo["id"]})
+    assert result["evidence_origin"] == "synthetic_demo"
+    assert result["results"][0]["status"] == "PASS"
+    assert [c["margin"] for c in result["results"][0]["checks"][-2:]] == [.5, 0]
+    demo["condition"]["constraints"][1]["board_value"] = 3.2
+    result = web._generic_signoff(ROOT, demo)["results"][0]
+    assert result["status"] == "REJECT" and result["checks"][2]["margin"] == -.2
+
+
+@pytest.mark.parametrize("field,bad", [("name", "stale"), ("part_number", "foreign"), ("quote", "  "),
+                                        ("page", 0), ("section", ""), ("datasheet_file", " "), ("doc_revision", "x")])
+def test_generic_bad_evidence_is_reviewed(field, bad):
+    demo = web._generic_presets()[1]
+    p = demo["candidate_sheet"]["params"]["iout_max"]
+    (p if field == "name" else p["evidence"])[field] = bad
+    result = web._generic_signoff(ROOT, demo)["results"][0]
+    assert result["status"] == "MANUAL_REVIEW" and result["checks"][2]["missing_evidence"]
+
+
+@pytest.mark.parametrize("recommended", [36, 25, None])
+def test_absolute_ceiling_has_independent_veto(recommended):
+    demo = web._generic_presets()[1]
+    con = demo["condition"]["constraints"][0]
+    con.update(board_value=31, abs_max_param_key="vin_abs_max")
+    params = demo["candidate_sheet"]["params"]
+    p = params["vin_rec_max"]
+    params["vin_abs_max"] = dict(p, name="vin_abs_max", value=30, max_value=30,
+                                 evidence=dict(p["evidence"], section="Absolute Maximum Ratings", quote="Absolute limit 30 V"))
+    if recommended is None:
+        del params["vin_rec_max"]
+    else:
+        p.update(value=recommended, max_value=recommended)
+        p["evidence"]["quote"] = f"Operating limit {recommended} V"
+    result = web._generic_signoff(ROOT, demo)["results"][0]
+    check = result["checks"][1]
+    assert result["status"] == "REJECT" and check["margin"] == -1 and "绝对最大值" in check["reason"]
+
+
+@pytest.mark.parametrize("bad", [[], [{"refdes": "  "}], [{"refdes": "U1"}, {"refdes": " u1 "}]])
+def test_invalid_generic_conditions_cli_and_web(tmp_path, bad):
+    case = web._generic_presets()[1]
+    with pytest.raises(ValueError):
+        web._generic_signoff(ROOT, {"preset": case["id"], "conditions": bad})
+    with pytest.raises(ValueError):
+        cli.main(_generic_cli_args(tmp_path, case, bad))
+
+
+def _generic_cli_args(tmp_path, case, rows):
+    args = ["generic-signoff", "--out-json", str(tmp_path / "out.json")]
+    for flag, data in (("--orig-json", case["original_sheet"]), ("--cand-json", case["candidate_sheet"]),
+                       ("--conditions", rows)):
+        path = tmp_path / f"{flag}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        args.extend((flag, str(path)))
+    return args
+
+
+def test_generic_grounding_rejects_unprinted_claims_in_both_interfaces(tmp_path):
+    case = web._generic_presets()[1]
+    source = tmp_path / "datasheets"
+    source.mkdir()
+    for role, mpn in [("original_sheet", "SYNTH-A"), ("candidate_sheet", "SYNTH-B")]:
+        sheet = case[role]
+        sheet["part_number"] = mpn
+        for param in sheet["params"].values():
+            param["evidence"]["part_number"] = mpn
+    pdf = _pdf(source, ["No claims on this page."])
+    result = web._generic_signoff(tmp_path, case)
+    assert result["evidence_origin"] == "user_json"
+    result = web._generic_signoff(tmp_path, dict(case, orig_pdf="datasheets/layout.pdf", cand_pdf="datasheets/layout.pdf"))
+    assert result["evidence_origin"] == "pdf_grounded" and result["rejected_claims"]["cand_pdf"]
+    assert result["results"][0]["status"] == "MANUAL_REVIEW"
+    args = _generic_cli_args(tmp_path, case, [case["condition"]])
+    assert cli.main(args + ["--orig-pdf", str(pdf), "--cand-pdf", str(pdf)]) == 2
+    r, = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert r["evidence_origin"] == "pdf_grounded" and r["status"] == "MANUAL_REVIEW"
+    with pytest.raises(ValueError, match="没有位号"):
+        cli.main(args + ["--project", str(LDO_BOARD)])
+    with pytest.raises(ValueError, match="没有位号"):
+        web._generic_signoff(ROOT, dict(case, project=LDO_BOARD.relative_to(ROOT).as_posix()))
+    case["condition"]["refdes"] = "U3"
+    assert cli.main(_generic_cli_args(tmp_path, case, [case["condition"]]) + ["--project", str(LDO_BOARD)]) == 2
+    r, = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert r["checks"][0]["check_id"] == "board_provenance" and r["status"] == "REJECT"
+
+
+@pytest.mark.parametrize("other", ["DPAK", "D2PAK", "SOT-23-5", "SOT-23-6", "SOT-323", "TO-92", "TO-252",
+                                   "TO-220", "TO-263", "SOT-223", "SOT-89", "SO-8", "SOIC-8", "DFN", "QFN",
+                                   "SC-70", "TSSOP", "SuperSOT"])
+def test_mosfet_exact_package_and_part_boundaries(tmp_path, other):
+    path = _pdf(tmp_path, ["2N7002 / 2N7002K", f"2N7002 {other}", "2N7002K SOT-23"])
+    assert extract_mosfet_datasheet(path, "2N7002").package is None
+    assert extract_mosfet_datasheet(path, "2N7002K").package == "SOT-23-3"
+    path = _pdf(tmp_path, [f"2N7002 SOT-23 / {other}"])
+    assert extract_mosfet_datasheet(path, "2N7002").package is None
+
+
+@pytest.mark.parametrize("rows,expected", [
+    (["2N7002 VGS(th) 1.0 2.1 3.0 V", "2N7002K VGS(th) 1.2 1.9 2.2 V"], 3.0),
+    (["2N7002K VGS(th) 1.2 1.9 2.2 V"], None),
+    (["2N7002 VGS(th) 1.0 2.1 V"], None),
+    (["2N7002 VGS(th) 1.0 2.1 - V"], None),
+    (["2N7002 2N7002K VGS(th) 1.0 2.1 3.0 V"], None),
+    (["VGS(th) 1.0 2.1 3.0 V"], None),
+])
+def test_threshold_column_and_model_ownership(tmp_path, rows, expected):
+    path = _pdf(tmp_path, ["2N7002 / 2N7002K N-Channel", "Electrical Characteristics", "Parameter MIN TYP MAX Unit", *rows])
+    p = extract_mosfet_datasheet(path, "2N7002").params.get("vgs_th_max")
+    assert (p.value if p else None) == expected
+
+
+def test_actual_hot_rdson_is_used_at_70c_and_changes_the_verdict():
+    si = extract_mosfet_datasheet(ROOT / "datasheets/si2302cds.pdf", "Si2302CDS")
+    condition = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                         vgs_drive_min_v=3.3, id_max_a=2, id_rms_a=2, pd_budget_w=.4)
+    room = evaluate_mosfet_substitution(si, si, condition)
+    assert room.thermal_evaluated is None and room.signoff_scope == "ambient_25c_only_unverified_high_temp"
+    condition.ambient_temp_max_c = 70
+    tier = next(t for t in si.rds_on_tiers if t.vgs_test_v == 2.5)
+    tier.temperature_limits = [RdsOnTemperatureLimit(tj_c=50, rds_on_max_mohm=90, quote="Synthetic 50 C")]
+    fallback = evaluate_mosfet_substitution(si, si, condition)
+    assert fallback.status == SignOffStatus.PASS and fallback.checks[-1].pd_est_w == .3
+    assert fallback.signoff_scope == "ambient_derated_25c_rdson_unverified" and fallback.warnings
+    tier.temperature_limits.append(RdsOnTemperatureLimit(tj_c=125, rds_on_max_mohm=105, quote="Synthetic 125 C"))
+    hot = evaluate_mosfet_substitution(si, si, condition)
+    power = hot.checks[-1]
+    assert hot.status == SignOffStatus.REJECT and hot.signoff_scope == "ambient_and_hot_rdson_verified"
+    assert power.pd_est_w == .42 and power.margin == -.02 and "@ TJ=125 °C" in power.formula
+    assert power.selected_rds_on_tier.rds_on_max_mohm == 105 and tier.rds_on_max_mohm == 75
+    assert not any("正温度系数" in w for w in hot.warnings)
+
+
+@pytest.mark.parametrize("name", ["GND1_5V", "VSSIO_3V3", "DGND4_12V", "+5V/-12V", "P5V0_-3V3"])
+def test_mixed_ground_and_negative_tokens(name):
+    assert _parse_voltage_from_net(name) is None
+
+
+@pytest.mark.parametrize("first,second", [("3V3", "VBAT"), ("5V", "-12V")])
+def test_controlled_led_is_active_and_unknown_rail_prevents_same_voltage(first, second):
+    snap = load_board_snapshot(LDO_BOARD)
+    refs = []
+    for i, net in enumerate([first, second], 1):
+        ref = f"LED{i}"
+        snap.components[ref] = snap.components["U3"].model_copy(update={"refdes": ref,
+            "pin_names": {"1": "VIN", "2": "GND", "3": "EN", "4": "OUT"},
+            "pin_nets": {"1": net, "2": "GND", "3": "CONTROL", "4": "LIGHT"}})
+        refs.append(ref)
+    snap.bom_groups["synthetic-driver"] = refs
+    item = next(g for g in scan_board_substitution_risks(snap)["groups"] if g["part"] == "synthetic-driver")
+    assert item["risk"] == "MULTI_INSTANCE_CHECK_RAIL"
+
+
+@pytest.mark.parametrize("data", [{"currency": "USD", "quotes": []}, [{"mpn": "X", "currency": "USD"}],
+                                  "mpn,unit_price,currency\nX,2.75,USD\n"])
+def test_foreign_currency_cannot_leak_into_cny(data):
+    with pytest.raises(ValueError, match="CNY"):
+        parse_pricing_payload(data)
+
+
+def test_quote_does_not_grant_identity_or_override_conflicting_code():
+    data = parse_pricing_payload([{"mpn": "DMG2302U", "lcsc": "C98765", "unit_price": .12}])
+    assert not lookup_quote(data, "DMG2302U", "C98766") and not lookup_quote(data, "OTHER", "C98765")
+    assert lookup_quote(data, "DMG2302U", "C98765")["unit_price_cny"] == .12
+    rows = json.loads((ROOT / "cases/conditions/case5_dual_mosfet_q1_q2.json").read_text("utf-8"))["conditions"]
+    report = compare_candidates("mosfet", ROOT / "datasheets/ao3400a.pdf", "AO3400A", rows,
+                                candidates=[(ROOT / "datasheets/dmg2302u.pdf", "DMG2302U", None)], pricing_catalog=data,
+                                manual_overrides=[{"target": "candidate", "part_number": "UNLISTED"}])
+    row, = report["ranking"]
+    assert row["lcsc"] is None and row["quote"]["lcsc"] == "C98765"
+    assert report["unapplied_manual_overrides"][0]["reason"]
+    assert {q["lcsc"] for q in json.loads(PRICING_SNAPSHOT.read_text("utf-8"))["quotes"] if q["lcsc"]} == set(LIBRARY_IDS.values())
+    assert len(LIBRARY_IDS) == 5 and not is_verified_catalog_lcsc("AMS1117-3.3", "C6186")
+    assert resolve_candidate_lcsc("AMS1117-3.3", "C6186") == "C6186"
+
+
+@pytest.mark.parametrize("key,value", [("footprint", "NEW"), ("value", "alternate"), ("add_into_bom", False),
+                                        ("pin_names", {"1": "OTHER"}), ("device_name", "alternate")])
+def test_snapshot_fingerprint_covers_board_metadata(key, value):
+    s = load_board_snapshot(LDO_BOARD)
+    before = eco_transaction.snapshot_fingerprint(s)
+    setattr(s.components["U3"], key, value)
+    assert eco_transaction.snapshot_fingerprint(s) != before
+
+
+def test_eco_rejects_missing_binding_before_copy(tmp_path):
+    s = extract_mosfet_datasheet(ROOT / "datasheets/si2302cds.pdf", "Si2302CDS")
+    c = MosfetOperatingCondition(refdes="Q1", channel="N", vds_max_v=12, vgs_drive_max_v=5,
+                                  vgs_drive_min_v=3.3, id_max_a=1.2, id_rms_a=1.2)
+    unbound = evaluate_mosfet_substitution(s, s, c)
+    assert unbound.status == SignOffStatus.PASS
+    report = eco_transaction.execute_transactional_eco(MOS_BOARD, [unbound], "C10488", tmp_path, dry_run=True,
+                                                        require_bound_snapshot=True)
+    assert report.rolled_back and not report.sandbox_project_dir
+    assert any(m["kind"] == "UNBOUND_SNAPSHOT" for m in report.diffs["provenance_mismatches"])
+
+
+@pytest.mark.parametrize("bad", ["2026-12-13", "2026-12-13T10:00:00", "2026-12-13 10:00:00Z",
+                                  "2026-12-13T10:00:00+0800", "2026-13-13T10:00:00Z"])
+def test_bad_attestation_timestamps(bad):
+    with pytest.raises(ValueError):
+        normalize_manual_overrides([{"verified_at": bad}])
+
+
+def test_attestation_roundtrip_and_stable_receipt():
+    item = {"target": "original", "field": "pinout", "value": {"1": "G", "2": "S", "3": "D"},
+            "reviewer": "EE", "note": "Schematic test signoff"}
+    args = web._arguments({"preset": "case2", "manual_overrides": [item]})
+    snap, results, _ = web._signoff(ROOT, args)
+    assert args["manual_overrides"][0]["verified_at"].endswith("Z")
+    evidence = next(e for e in results[0].checks[0].model_dump()["evidence"] if e.get("reviewer"))
+    assert evidence["reviewer"] == "EE" and evidence["verified_at"] == args["manual_overrides"][0]["verified_at"]
+    again = RefdesSignOffResult.model_validate_json(results[0].model_dump_json())
+    assert any(getattr(ev, "reviewer", "") == "EE" for ev in again.checks[0].evidence)
+    assert "EngineerAttestation" in RefdesSignOffResult.model_json_schema()["$defs"]
+    args["manual_overrides"][0]["verified_at"] = "2026-12-13T10:01:02+08:00"
+    _, updated, _ = web._signoff(ROOT, args)
+    assert web._bom_context(snap, results, "C10488") == web._bom_context(snap, updated, "C10488")
+    args["manual_overrides"][0]["reviewer"] = "Other"
+    _, updated, _ = web._signoff(ROOT, args)
+    assert web._bom_context(snap, results, "C10488") != web._bom_context(snap, updated, "C10488")
+
+
+def test_cross_entry_board_gate_and_manual_import_scope(tmp_path):
+    case = web._arguments({"preset": "case1", "orig_pdf": "datasheets/tlv755p.pdf", "orig_part": "TLV75533PDBVR"})
+    case.update(cand_pdf="datasheets/tps7a20.pdf", cand_part="TPS7A2033PDBVR")
+    _, results, _ = web._signoff(ROOT, case)
+    assert all(r.status == SignOffStatus.REJECT and r.checks[0].check_id == "board_provenance" for r in results)
+    report = web._compare(ROOT, dict(case, candidates=[(case["cand_pdf"], case["cand_part"], None)]))
+    assert all("board_provenance" in c["bottlenecks"] for c in report["ranking"][0]["per_refdes"].values())
+    assert all(r["action"] != "REPLACE" for r in report["per_refdes_recommendations"].values())
+    for command, board, orig, cand, conditions in [
+        ("signoff", LDO_BOARD, ("tlv755p", "TLV75533PDBVR"), ("tps7a20", "TPS7A2033PDBVR"), "case3_dual_u3_u7"),
+        ("mosfet-signoff", MOS_BOARD, ("si2302cds", "Si2302CDS-T1-GE3"), ("dmg2302u", "DMG2302U"), "case5_dual_mosfet_q1_q2"),
+    ]:
+        out = tmp_path / f"{command}.json"
+        rc = cli.main([command, "--project", str(board), "--orig-part", orig[1], "--cand-part", cand[1],
+                       "--orig-pdf", str(ROOT / f"datasheets/{orig[0]}.pdf"), "--cand-pdf", str(ROOT / f"datasheets/{cand[0]}.pdf"),
+                       "--conditions", str(ROOT / f"cases/conditions/{conditions}.json"), "--out-json", str(out)])
+        assert rc == 2
+        assert all(r["status"] == "REJECT" and r["checks"][0]["check_id"] == "board_provenance"
+                   for r in json.loads(out.read_text("utf-8")))
+    key = web._PAGE.split("function manualStorageKey()", 1)[1].split("function loadStoredOverrides", 1)[0]
+    assert all(f"draft.{k}" in key for k in ("project", "category", "orig_part", "cand_part", "orig_pdf", "cand_pdf"))
+    validation = web._PAGE.split("async function validateAndStoreOverrides", 1)[1]
+    assert validation.index('await api("/api/signoff"') < validation.index("saveStoredOverrides()")
+    assert "version!==genericVersion" in web._PAGE and "PASS · 25°C初筛" in web._PAGE
+    assert "...signPayload(),...pricingPayload()" in web._PAGE
+
+
+def test_pdf_search_absent_keyword_is_an_explicit_miss(tmp_path):
+    result = search_pdf_evidence(_pdf(tmp_path, ["A synthetic fixture"]), ["no-such-keyword"])
+    assert result["no_matches"] and result["pages"] == result["returned_pages"] == []
+
+
+def test_package_overlay_does_not_erase_identity_gap(tmp_path):
+    sheet = _ldo(tmp_path, part="ZX9100-3.3XYZ")
+    overlay = tmp_path / "overlay.json"
+    param = sheet.params["package_pin_count"].model_dump(mode="json")
+    overlay.write_text(json.dumps({"part_number": sheet.part_number, "params": {"package_pin_count": param}}), "utf-8")
+    assert "part_number" in load_evidence_json(overlay, base=sheet).missing_fields
+
+
+def test_order_code_requires_every_printed_segment_and_range(tmp_path):
+    path = _pdf(tmp_path, ["XC6206 Torex ETR0305_007", "Ordering Information", "XC6206P ①②③④⑤-⑥",
+                           "Output Voltage 12~50 example VOUT: 3.0V", "Accuracy 2 +2% (VOUT >=1.5V)", "MR  SOT-23"])
+    good = extract_datasheet(path, "XC6206P332MR")
+    assert "part_number" not in good.missing_fields and good.params["vout_nom"].value == 3.3
+    assert good.package == "SOT-23"
+    for code in ["XC6206P992MR", "XC6206P331MR", "XC6206P332MRXYZ", "XC6206P332PR", "XC6206P332MR-G"]:
+        assert "part_number" in extract_datasheet(path, code).missing_fields
+
+
+def test_only_board_verified_codes_skip_the_bom_warning():
+    snapshot = load_board_snapshot(LDO_BOARD)
+    result = RefdesSignOffResult(refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="AMS1117-3.3",
+                                status=SignOffStatus.PASS, summary="test", condition=OperatingCondition(refdes="U3"))
+    data = render_lcsc_bom_csv(snapshot, [result], "C6186")
+    row = next(r for r in csv.DictReader(io.StringIO(data[1:])) if r["Designator"] == "U3")
+    assert row["LCSC Part"] == "C6186"
+    assert "UNVERIFIED_USER_SKU" in row["Notes"] and "历史记录未声明热学范围" in row["Notes"]
+
+
+def test_recommended_current_must_not_override_an_ambiguous_max_column(tmp_path):
+    table = ("Recommended Operating Conditions", [
+        ("Parameter", "Conditions", "Min", "Max", "Max", "Unit"),
+        ("IOUT", "", "0", "700", "100", "mA")])
+    assert "iout_max" not in _ldo(tmp_path, tables=[table]).params

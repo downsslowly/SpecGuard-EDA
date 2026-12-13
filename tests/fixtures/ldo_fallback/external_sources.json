@@ -1,0 +1,33 @@
+{
+  "license_notice": "未获得再分发许可。各手册版权归原权利人所有。仅记录离线参考来源与文档标识，测试使用独立合成版式，不附带、下载或依赖这些 PDF。",
+  "sources": [
+    {
+      "manufacturer": "SLKOR",
+      "family": "AMS1117",
+      "document_revision": null,
+      "official_site": "www.slkormicro.com",
+      "reference_sha256": "cbfce94940091e6663c002639f3927060b98eff4ebd81b27bd8090f25340be1c"
+    },
+    {
+      "manufacturer": "Diodes Incorporated",
+      "family": "AP2210",
+      "document_revision": "DS37517 Rev. 4 - 2",
+      "official_site": "www.diodes.com",
+      "reference_sha256": "8d83ef61593fff5ef0ad0f0d767fa53f7e459b6bf64acd48fbfea8165dc81e22"
+    },
+    {
+      "manufacturer": "Texas Instruments",
+      "family": "LM1117",
+      "document_revision": "SNOS412Q",
+      "official_site": "www.ti.com",
+      "reference_sha256": "c117f5dd97fd15e62c0dee3adbf1af60480a128a10a0f9a9c28aafb8220ec3aa"
+    },
+    {
+      "manufacturer": "Torex Semiconductor",
+      "family": "XC6206",
+      "document_revision": "ETR0305_007",
+      "official_site": "www.torexsemi.com",
+      "reference_sha256": "45aaa9c80fc6c17c4a4e657efc7ea4122bf7b5cab0590ab39682e70de1f15f8f"
+    }
+  ]
+}

@@ -29,16 +29,16 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
 2. **严禁混淆额定值等级**：
    - `Absolute Maximum Ratings`（绝对最大值）**绝不可**当作 `Recommended Operating Conditions`（推荐工作条件）；
    - `Typical`（典型值）**绝不可**当作 `Guaranteed Min/Max`（保证上下限）。
-3. **结温热裕量防烧片（第 10 项 `thermal_tj`）**：给出环境温度上限 `ambient_temp_max_c` 时，强制按 `Tj_est = Ta + (VIN_max - VOUT)·IOUT·RθJA ≤ TJ_max` 复核，越限输出 `REJECT`。缺 Ta 时标明 `electrical_only_thermal_unverified`，报告 `max_safe_ambient_c` 和待补板级环温。使用 `--require-thermal-check` 将缺 Ta 的第十项标为 `MANUAL_REVIEW`。
+3. **结温热裕量防烧片（第 10 项 `thermal_tj`）**：给出环境温度上限 `ambient_temp_max_c` 时，强制按 `Tj_est = Ta + (VIN_max - VOUT)·IOUT·RθJA ≤ TJ_max` 复核，越限输出 `REJECT`。缺 Ta 时标明 `electrical_only_thermal_unverified`，报告 `max_safe_ambient_c` 和待补板级环温。使用 `--require-thermal-check` 将缺 Ta 的第十项标为 `MANUAL_REVIEW`。 Case 1 U3 默认工况为 `5.25 V → 3.3 V / 220 mA`，`Pd = 0.429 W`。以 DBV 封装 `RθJA = 231.1 °C/W` 估算，环温 `25°C` 时结温为 `124.1°C`，环温 `85°C` 时为 `184.1°C`，超出 `125°C` 推荐上限 `59.1°C`。最高允许环温向下取整到 `25.85°C`。
 4. **同名异厂溯源拦截**：ECO 前校验板上器件制造商/立创编号与原件手册厂商一致性（如拦截用 AOS 手册给华朔 `C700953` 签核，仅放行原厂 AOS `C20917`）。
 5. **严禁凭记忆填补参数或猜测工况**：缺失 `VIN_min/max`、`IOUT_max`、`EN_high/low`、`COUT_effective` 或 MOSFET `VDS/ID/VGS` 时必须传 `null`，无硬指标越限时判 `MANUAL_REVIEW`。
 6. **同料多位号逐位号独立签核 + 用户显式确认闸门**：仅替换 `PASS` 位号，严格保留 `REJECT`/`MANUAL_REVIEW` 位号并输出人工改版指引；写盘 ECO 前必须经用户显式确认（CLI `--yes` / 交互 `y`，Agent `user_confirmed=true`，Web UI 严格布尔 `confirmed=true`）。
 7. **严禁在脏 PCB 上盲目全量导入**：ECO 前必须预检原理图与 PCB 是否存在未同步脏差异；支持 Tier-1 原生 `replace` 与 Tier-2 几何自适应引脚重连（含跨图元 `noConnect` 保留与 PCB 坐标复位）。
 
-8. MOSFET 只用满足 `VGS_test <= VGS_drive_min` 的最近 `GUARANTEED_MAX` 档计算 `I²R`，同时引用 `PD_max` 的散热测试条件。缺少适用档则人工复核。`VGS(th)` 只证明小电流开启。按原厂手册核实逐脚编号，缺证转人工，已证实的脚序冲突拒换。
-9. Generic IC 的 `constraints` 为空时返回 `MANUAL_REVIEW`。多 PCB 工程必须通过 `--board` 唯一选中板名、标题或 UUID，事务绑定同一 PCB UUID 直至重开核验。
+8. MOSFET 只用满足 `VGS_test <= VGS_drive_min` 的最近 `GUARANTEED_MAX` 档计算 `I²R`，同时引用 `PD_max` 的散热测试条件。缺少适用档则人工复核。`VGS(th)` 只证明小电流开启。按原厂手册核实逐脚编号，缺证转人工，已证实的脚序冲突拒换。 MOSFET 先按环境温度选择连续电流和耗散功率档，再用适用的高温保证电阻计算 `I²R`。缺少高温电阻时按 `25°C` 档初筛并提示温漂。
+9. Generic IC 的 `constraints` 为空时返回 `MANUAL_REVIEW`。多 PCB 工程必须通过 `--board` 唯一选中板名、标题或 UUID，事务绑定同一 PCB UUID 直至重开核验。 `capability_ge` 用器件保证下限减去板上最低要求。模拟器件标记为 `synthetic_demo`，仅用于教学。
 
-## 标准工作流与 13 个 CLI 子命令
+## 标准工作流与 14 个 CLI 子命令
 
 ### 方式 A：零额外依赖本地交互式 Web 工作台（推荐）
 ```powershell
@@ -49,7 +49,9 @@ specguard ui --project "D:\MyBoard" --project "D:\OtherBoard" --open-browser
 
 工程路径由启动者逐一授权。HTTP 请求使用 `/api/overview` 返回的工程令牌和手册路径。自有 PDF 可在「原件与候选手册」上传，或将 `application/pdf` 正文发送到 `POST /api/upload-pdf?filename=manual.pdf`。也可发送含 `filename`、`content_base64` 的 JSON。每次上传正文上限 12 MiB。
 
-从「人工核对补证」记录证据来源。调用 `/api/signoff`、`/api/eco` 或 `/api/export-bom-csv` 时，在同一请求传入 `manual_overrides` 数组。每项含 `target`（original 或 candidate）、`field`、`value` 和非空 `note`。脚序值为编号到功能的对象，电容、结温等值采用字段规定的单位。补录 MOSFET 的 `rds_on_max_mohm` 时同时提供该保证上限对应的 `vgs_test_v`。保存签核警告、`[MANUAL_OVERRIDE]` 标记和工程师核对说明。
+从「人工核对补证」记录证据来源。调用 `/api/signoff`、`/api/compare`、`/api/eco` 或 `/api/export-bom-csv` 时，在同一请求传入 `manual_overrides` 数组（或在 CLI 传入 `--manual-evidence <json>`）。每项含 `target`（original 或 candidate）、`field`、`value`、必填核对人 `reviewer`、可选页码 `page` 和至少 6 个字符的 `note`。单调防滥用门控严格禁止补证覆盖已有原厂参数或消除已有 `REJECT` 结论。Web 工作台会自动持久化至 `localStorage` 并支持 JSON 导入/导出。 `verified_at` 需要包含 T 与时区的 ISO-8601 时间戳。缺省时采用服务端生成并在 `applied_manual_overrides` 返回的时间。
+
+通用 IC 可通过 `specguard generic-signoff` 或 `POST /api/generic-signoff` 导入两份结构化规格。用 `--orig-pdf` 和 `--cand-pdf` 回查原句，按 `evidence_origin` 区分用户声明与手册回查。报价仅支持 CNY，使用 `--pricing <json|csv>`。非目录 LDO 分别核对系列、电压档和完整订货码。系列参考参数无法证明可订购性。峰值、典型电流和无法定位到封装或测试板列的热阻保留缺证。
 
 ### 方式 B：命令行五步闭环
 
@@ -133,7 +135,7 @@ specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_self
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-本地全量回归覆盖 287 项测试，0 失败、0 跳过。
+本地 `python -m pytest -q` 实测 423 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 最终必须核验保存重开后的全部硬断言为 `PASS`：
 1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；

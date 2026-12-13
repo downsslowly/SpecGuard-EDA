@@ -87,7 +87,7 @@ def search_pdf_evidence(
             hits = [t for t in terms if t in low]
             score = len(hits)
             # 首页/次页通常含订货型号、版本与摘要，给予轻度加权
-            if idx < 2:
+            if hits and idx < 2:
                 score += 1
             if score > 0:
                 scored_pages.append((score, idx + 1, hits, raw))
@@ -111,6 +111,7 @@ def search_pdf_evidence(
         "page_count": page_count,
         "returned_pages": [s["page"] for s in snippets],
         "pages": snippets,
+        "no_matches": not snippets,
     }
 
 
@@ -244,8 +245,8 @@ _PIN_PAIR = re.compile(rf"\b(?:Pin\s*)?([123])\s*(?:[=:–-]\s*|\s+)({_PIN_FUNCT
 _PIN_PAIR_REVERSED = re.compile(rf"\b({_PIN_FUNCTION})\s*(?:[=:–-]\s*|\s+)(?:Pin\s*)?([123])\b", re.I)
 _VGS = re.compile(r"\bVGS\s*=\s*(\d+(?:\.\d+)?)\s*V\b", re.I)
 _PACKAGE_MARKER = re.compile(
-    r"\b(?:(?:SOT|TO)[- ]?\d+(?:[-/]\d+)?[A-Z]*|"
-    r"(?:S[SO]OP|TSSOP|MSOP|SOIC|SO|[UTW]?DFN|[TVW]?QFN|QFP|DIP|BGA|DPAK|D2PAK)"
+    r"\b(?:(?:(?:SuperSOT|SOT|SC)[- ]?\d+|TO-?\d+|TO (?:92|220|252|263))(?:[-/]\d+)?[A-Z]*|"
+    r"(?:SuperSOT|S[SO]OP|TSSOP|MSOP|SOIC|SO|[UTW]?DFN|[TVW]?QFN|QFP|DIP|BGA|DPAK|D2PAK)"
     r"(?:[- ]?\d+(?:-\d+)?)?)\b", re.I)
 _SOT23 = re.compile(r"SOT[- ]?23(?:-3)?", re.I)
 
@@ -528,6 +529,38 @@ def _detect_mosfet_revision_and_maker(front_text: str, meta: dict[str, Any]) -> 
     return rev, maker
 
 
+_THRESHOLD_COLUMNS = re.compile(r"\b(MIN(?:IMUM)?|TYP(?:ICAL)?|MAX(?:IMUM)?)\b\.?", re.I)
+_MODEL_TOKEN = re.compile(r"\b(?:\d+[A-Z]+[0-9]+|[A-Z]+\d{3,})[A-Z0-9-]*\b", re.I)
+
+
+def _threshold_max(lines, index, part):
+    line = lines[index]
+    models = _MODEL_TOKEN.findall(line)
+    if models and (len(models) != 1 or models[0].casefold() != part.casefold()):
+        return None
+    context = re.sub(r"\bUSE\s+\w+", "", " ".join(lines[:index]), flags=re.I)
+    mentioned = {mpn.upper() for mpn in _MODEL_TOKEN.findall(context)}
+    if not models and (len(mentioned) > 1 or any(part != name and not part.startswith(name + "-") for name in mentioned)):
+        return None
+    for header in reversed(lines[max(0, index - 20):index + 1]):
+        cols = [name.upper()[:3] for name in _THRESHOLD_COLUMNS.findall(header)]
+        if "MAX" in cols and ("MIN" in cols or "TYP" in cols):
+            break
+    else:
+        return None
+    if len(cols) != len(set(cols)) or cols != sorted(cols, key=("MIN", "TYP", "MAX").index):
+        return None
+    clean = _MODEL_TOKEN.sub(" ", line)
+    clean = re.sub(r"\bID\s*=\s*[\d.]+\s*[μµum]?A\b", "", clean, flags=re.I)
+    cells = re.findall(r"(?<![\w.])(?:\d+(?:\.\d+)?|[-—–])(?![\w.])", clean)
+    if len(cells) != len(cols):
+        return None
+    value = cells[cols.index("MAX")]
+    if value[0].isdigit() and 0.2 <= float(value) <= 6.0:
+        return float(value)
+    return None
+
+
 def extract_mosfet_datasheet(
     pdf_path: str | Path,
     part_number: str,
@@ -599,28 +632,41 @@ def extract_mosfet_datasheet(
             )
             break
 
-    # 封装名称与编号脚序分别取证。
+    # 封装名称与编号脚序分别取证；若同页并列多个封装族，必须由订货/丝印行精确绑定料号才认定 SOT-23-3。
+    markers = _PACKAGE_MARKER.findall(re.sub(r"\bSOT-23\s*\(TO-236\)", "SOT-23", front, flags=re.I))
+    multiple = any(not _SOT23.fullmatch(m) for m in markers)
+    exact_part = re.compile(rf"(?<![A-Z0-9-]){re.escape(part)}(?![A-Z0-9-])", re.I)
     for idx, txt in enumerate(pages[:2], 1):
-        m_pkg = re.search(r"\bSOT[-\s]?23(?:-\s*3)?\b(?!-\s*\d)", txt, re.I)
-        if m_pkg:
-            sheet.package = "SOT-23-3"
-            ev_pkg = EvidenceRef(
-                part_number=part,
-                datasheet_file=str(p),
-                doc_revision=sheet.doc_revision,
-                section="Package / Pin Configuration",
-                page=idx,
-                quote=" ".join(m_pkg.group(0).split()),
-            )
-            sheet.params["package_pin_count"] = SpecParameter(
-                name="package_pin_count",
-                value=3.0,
-                unit="pins",
-                value_type=SpecValueType.NOMINAL,
-                evidence=ev_pkg,
-            )
-            break
+        lines = []
+        for line in txt.splitlines():
+            pkgs = _PACKAGE_MARKER.findall(line)
+            if not pkgs or not all(_SOT23.fullmatch(pkg) for pkg in pkgs):
+                continue
+            if multiple and (not exact_part.search(line) or len(pkgs) != 1):
+                continue
+            lines.append(" ".join(line.split()) if multiple else pkgs[0])
+        if not lines:
+            continue
+        quote_pkg = lines[0]
+        sheet.package = "SOT-23-3"
+        ev_pkg = EvidenceRef(
+            part_number=part,
+            datasheet_file=str(p),
+            doc_revision=sheet.doc_revision,
+            section="Package / Pin Configuration",
+            page=idx,
+            quote=quote_pkg,
+        )
+        sheet.params["package_pin_count"] = SpecParameter(
+            name="package_pin_count",
+            value=3.0,
+            unit="pins",
+            value_type=SpecValueType.NOMINAL,
+            evidence=ev_pkg,
+        )
+        break
 
+    thresholds = []
     # 逐页扫描绝对最大额定值与静态电气特性行
     for idx, txt in enumerate(pages[:4], 1):
         lines = [" ".join(ln.split()) for ln in txt.splitlines() if ln.strip()]
@@ -676,25 +722,20 @@ def extract_mosfet_datasheet(
                             ),
                         )
 
-            # 5) VGS(th) 小电流阈值；满载导通须另查 RDS(on) 保证档。
-            if "vgs_th_max" not in sheet.params and ("threshold voltage" in low or "vgs(th)" in low):
-                cleaned_vth = re.sub(r"id\s*=\s*\d+\s*[um]?a", "", low)
-                nums = [float(x) for x in re.findall(r"(?<![a-z0-9.])(\d+\.\d+)(?![a-z0-9.])", cleaned_vth)]
-                vths = [x for x in nums if 0.2 <= x <= 6.0]
-                if len(vths) >= 2:
-                    val = max(vths)
-                    sheet.params["vgs_th_max"] = SpecParameter(
-                        name="vgs_th_max",
-                        value=val,
-                        max_value=val,
-                        unit="V",
-                        value_type=SpecValueType.GUARANTEED_MAX,
-                        condition=threshold_conditions.get(idx),
-                        evidence=EvidenceRef(
-                            part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
-                            section="Electrical Characteristics", page=idx, quote=ln,
-                        ),
-                    )
+            # Use the printed MAX column only, never the largest number left on the row.
+            if "threshold voltage" in low or "vgs(th)" in low:
+                val = _threshold_max(lines, i, part)
+                if val is not None:
+                    thresholds.append((idx, ln, val))
+
+    if len(thresholds) == 1:
+        idx, ln, val = thresholds[0]
+        sheet.params["vgs_th_max"] = SpecParameter(
+            name="vgs_th_max", value=val, max_value=val, unit="V",
+            value_type=SpecValueType.GUARANTEED_MAX, condition=threshold_conditions.get(idx),
+            evidence=EvidenceRef(part_number=part, datasheet_file=str(p), doc_revision=sheet.doc_revision,
+                                 section="Electrical Characteristics", page=idx, quote=ln),
+        )
 
     # Preserve the 25 °C scalar API. Retain the mounting note of the selected row.
     for key, unit in (("id_max", "A"), ("pd_max", "W")):

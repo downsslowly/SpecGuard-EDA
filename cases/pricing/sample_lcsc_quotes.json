@@ -1,0 +1,89 @@
+{
+  "snapshot_date": "2026-12-01",
+  "currency": "CNY",
+  "source": "reference_snapshot",
+  "snapshot_notice": "离线演示参考报价快照（非实时立创商城价格与库存；正式采购前请以立创商城实时页面或上传最新自备报价 JSON/CSV 为准）",
+  "quotes": [
+    {
+      "part_number": "TPS7A2033PDBVR",
+      "lcsc": "C2862740",
+      "unit_price_cny": 1.85,
+      "tier_qty": 10,
+      "stock_qty": 48200,
+      "moq": 5,
+      "note": "原件参考快照"
+    },
+    {
+      "part_number": "TLV75533PDBVR",
+      "lcsc": "C404027",
+      "unit_price_cny": 0.92,
+      "tier_qty": 10,
+      "stock_qty": 135000,
+      "moq": 5,
+      "note": "TI 500mA SOT-23-5"
+    },
+    {
+      "part_number": "AP2112K-3.3TRG1",
+      "lcsc": null,
+      "unit_price_cny": 0.68,
+      "tier_qty": 10,
+      "stock_qty": 92400,
+      "moq": 5,
+      "note": "Diodes 600mA 6.0V"
+    },
+    {
+      "part_number": "ME6211C33M5G-N",
+      "lcsc": "C82942",
+      "unit_price_cny": 0.24,
+      "tier_qty": 10,
+      "stock_qty": 640000,
+      "moq": 10,
+      "note": "国产微盟 500mA"
+    },
+    {
+      "part_number": "RT9193-33GB",
+      "lcsc": null,
+      "unit_price_cny": 0.45,
+      "tier_qty": 10,
+      "stock_qty": 86500,
+      "moq": 10,
+      "note": "Richtek Pin4=BP"
+    },
+    {
+      "part_number": "TPS7A0233PDBVR",
+      "lcsc": null,
+      "unit_price_cny": 2.35,
+      "tier_qty": 10,
+      "stock_qty": 19300,
+      "moq": 5,
+      "note": "TI 超低静态 200mA"
+    },
+    {
+      "part_number": "AO3400A",
+      "lcsc": "C20917",
+      "unit_price_cny": 0.19,
+      "tier_qty": 10,
+      "stock_qty": 820000,
+      "moq": 10,
+      "note": "AOS 30V 5.7A"
+    },
+    {
+      "part_number": "Si2302CDS-T1-GE3",
+      "lcsc": "C10488",
+      "unit_price_cny": 0.31,
+      "tier_qty": 10,
+      "stock_qty": 215000,
+      "moq": 10,
+      "note": "Vishay 20V 2.6A"
+    },
+    {
+      "part_number": "DMG2302U",
+      "lcsc": null,
+      "unit_price_cny": 0.26,
+      "tier_qty": 10,
+      "stock_qty": 168000,
+      "moq": 10,
+      "note": "Diodes 20V 4.2A"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 > 话题标签：`#嘉立创EDA AI生态热身赛` ｜ 赛道：**AI Agent 赛道（自选命题）** ｜ 开源协议：**MIT License**
 > 公开 GitHub 仓库：**https://github.com/downsslowly/SpecGuard-EDA** ｜ 正式发布：**[`v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0)**
-> 🎬 **1080p 中文配音演示视频（3分14秒）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4
+> 🎬 **1080p 中文配音演示视频（3分21秒）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4
 
 ---
 
@@ -16,7 +16,7 @@
 
 1. **同料不同命，不能一刀切**：它直接读取你的 `.eprj3` 原理图与 PCB，发现 BOM 里合在一起的 `U3` 和 `U7`，实际上 **`U3` 接在 5.25V 轨，`U7` 接在 5.80V 轨**！
 2. **别把“保命红线”当“正常工作上限”**：它自动翻开原厂 PDF 第 4 页指出——**`6.0V` 是不立刻烧毁的绝对最大值，真正的长期推荐上限只有 `5.5V`！** 因此判定 **🟢 `U3` 可换（`+0.25V`）**、**🔴 `U7` 绝不能换（`-0.30V`）**，自动把采购表拆成 `1 + 1`（换 `U3`、留 `U7`）。
-3. **室温没事，夏天进机箱必烧片**：在网页工作台里把环境温度滑块从 `25°C` 拖到工业机箱常见的 **`85°C`**，结合 DBV 封装原厂热阻 `231.1 °C/W`，芯片内部估算结温瞬间从 `115.1°C` 飙到 **`175.1°C`（超 125°C 上限整整 50°C）**，立刻翻红拦截；哪怕你漏填了温度，界面也会自动反推最高允许环温仅 **`25.85°C`** 并挂出醒目黄色预警！
+3. **温度滑块如何改变结论**。Case 1 U3 默认工况为 `5.25 V → 3.3 V / 220 mA`，`Pd = 0.429 W`。以 DBV 封装 `RθJA = 231.1 °C/W` 估算，环温 `25°C` 时结温为 `124.1°C`，环温 `85°C` 时为 `184.1°C`，超出 `125°C` 推荐上限 `59.1°C`。最高允许环温向下取整到 `25.85°C`。 未填环境温度时显示 **`PASS · 仅电气`**，开启严格热核验后转人工复核。
 
 审查通过后，**你亲手勾选确认，它才会在复制出来的独立副本里调用嘉立创EDA专业版改图**：只换绿灯芯片、自动接好连线并保留第 4 脚空脚标记、关掉客户端再全新重开做全套体检——确认 **0 报错、0 飞线、原工程丝毫未动、其他走线一根没碰歪**！
 
@@ -24,11 +24,11 @@
 
 ## 二、普通人 4 步就能用起来
 
-从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser`，即可载入自己的工程。重复 `--project` 可以授权多个目录。CLI 共 13 个子命令，其中 `specguard scan "D:\MyBoard" --json` 可以在准备手册前扫描全板。
+从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser`，即可载入自己的工程。重复 `--project` 可以授权多个目录。CLI 共 14 个子命令（含 `generic-signoff` 与 `scan`），其中 `specguard scan "D:\MyBoard" --json` 可以在准备手册前扫描全板并自动折叠电阻/电容/排针等无源件。
 
-1. **① 看懂板子接线**：选中 `.eprj3` 工程，画布直接标出哪颗芯片接哪根电源线、配了多大的电容，一键从拓扑生成待确认工况草案（未声明电流/使能严格留空拒猜）。
-2. **② 一键体检 & 多厂商比选**：把 TI、Diodes、立锜、微盟、威世等几家原厂 PDF 丢进去一键比选，网页顶部直接弹出**「人话结论卡」**告诉你建议换哪颗、哪颗会烧、哪颗缺资料；点击任何数字直接跳到原厂 PDF 对应页码。
-3. **③ 副本预演与采购配单。** 在「原件与候选手册」上传本地 PDF，按提取结果回查原文。黄灯项可填写人工依据后复算。Case 2 核实原件脚序后，雷达发现的 12 V 位号 Q1 可换、24 V 位号 Q2 仍须保留。在 ECO 沙箱输入可选目标 C 编号并运行 Dry-Run，点击导出 UTF-8 BOM 配单 CSV 即可取得全部 12 个器件的采购清单。
+1. **① 看懂板子接线 & 有源/无源降噪雷达**：选中 `.eprj3` 工程，风险雷达自动把无源器件折叠，主表直指跨轨高危有源组（如 Case 1 仅 1 行 `U3/U7`）；画布标出每颗芯片的供电网与外围电容，一键生成零幻觉工况草案。
+2. **一键体检、通用 IC 与报价对照**。内置 6 家原厂 9 份 PDF。另用 PyMuPDF 现场生成四类非目录 LDO 版式做回归。通用 IC 提供两个独立预设。按 MPS 与 TI 引脚表转录的 `MP1584EN → TPS54331DR` 因脚序冲突被拒绝。虚构的 `DEMO-BUCK-3A → DEMO-BUCK-3A-ALT` 标记为 `synthetic_demo`，用 `capability_ge` 比较保证下限与板上要求。要求从 `2.5 A` 调至 `3.2 A` 时，`3000 mA` 的裕量由 `+0.5 A` 变为 `−0.2 A`，另有 `500 kHz = 0.5 MHz` 的定值示例。也可导入自己的两份结构化规格，选择手册核对引文。离线 CNY 参考报价独立展示，排序按电气安全性决定。
+3. **③ 人工留痕补证 & 立创配单导出**：黄灯项可填写核对人 `reviewer`、页码与说明（≥6 字符）复算，自动存入浏览器 `localStorage` 并支持 JSON 导出给 CLI `--manual-evidence` 复用（单调门控严禁补证覆盖或消除已有 `REJECT`）。在 ECO 沙箱运行 Dry-Run 后，一键导出 UTF-8-SIG 立创配单 CSV（自动过滤 `Add into BOM = no` 器件、拦冲突 SKU 并标注结温未核提示）。
 4. **④ 勾选确认 → 真机自动改板并复检**：勾选确认后在副本中驱动嘉立创EDA专业版完成替换并重开验收，输出可归档的 Markdown / HTML 报告。
 
 ---
@@ -50,9 +50,9 @@
 
 ### 2. 经过两轮严苛对抗审计的物理安全防呆（`v1.0.0`）
 - **6 家原厂 9 份真实 PDF 零配置离线抽取**（6 LDO + 3 MOSFET），支持 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**一键比选（`U7 → AP2112` 推荐输入 `+0.20V` 通过但因缺 `cout_min_uf`/`tj_min`/`tj_max` 转 `MANUAL_REVIEW`）。
-- **MOSFET 严格物理选档与高温降额**：在 `Q1` 的 `3.3V / 1.2A` 下强制按 `VGS_test ≤ VGS_drive_min` 匹配 **`2.5V` 保证档**（`DMG2302U 120 mΩ / +0.6272 W`、`Si2302CDS 75 mΩ / +0.602 W`；历史 `bbaa115` 同引擎日志按 `4.5V` 档计 `+0.6279 W`），并在 `70°C` 工况下强制匹配高温降额档（`Si2302CDS 70°C → 2.1A / 0.46W`）；彻底禁止盲猜 `1=G, 2=S, 3=D`（原件 AO3400A 本地 PDF 缺编号脚序，当前引擎诚实转 `MANUAL_REVIEW`）并隔离同页多封装编号串扰。
+- **MOSFET 严格物理选档与高温降额**：在 `Q1` 的 `3.3V / 1.2A` 下强制按 `VGS_test ≤ VGS_drive_min` 匹配 **`2.5V` 保证档**（`DMG2302U 120 mΩ / +0.6272 W`、`Si2302CDS 75 mΩ / +0.602 W`；历史 `bbaa115` 同引擎日志按 `4.5V` 档计 `+0.6279 W`），并在 `70°C` 工况下强制匹配高温降额档（`Si2302CDS 70°C → 2.1A / 0.46W`）；彻底禁止盲猜 `1=G, 2=S, 3=D`（原件 AO3400A 本地 PDF 缺编号脚序，当前引擎诚实转 `MANUAL_REVIEW`）并隔离同页多封装编号串扰。 MOSFET 先按环境温度选择连续电流和耗散功率档，再用适用的高温保证电阻计算 `I²R`。缺少高温电阻时按 `25°C` 档初筛并提示温漂。
 - **Generic IC 物理单位归一化 & 多 PCB 跨板防复用**：统一 `mA`/`A`、`mV`/`V` 等物理量纲，禁止空约束或纯机械字段冒充电气约束放行 `PASS`；多 PCB 按板名/标题/UUID 唯一绑定，Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)` 杜绝跨板误放行。
-- **质量与可复验性**：本地全量回归 **`287 / 287` 通过（0 跳过）**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。
+- **质量与可复验性**：本地全量回归 **423 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 ---
 
@@ -80,6 +80,6 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
   --datasheets-dir datasheets
 ```
 
-- **正式发布与 1080p 演示视频（3分14秒，含中文配音与字幕）**：[GitHub Release `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 视频直链：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
+- **正式发布与 1080p 演示视频（3分21秒，含中文配音与字幕）**：[GitHub Release `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 视频直链：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
 
 欢迎各位硬件工程师与评委体验、提 Issue 和 Star！`#嘉立创EDA AI生态热身赛`

@@ -20,6 +20,7 @@ from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.eprj3_parser import diff_board_snapshots, load_board_snapshot
 from specguard_eda.models import (
     BoardSnapshot,
+    CheckItemResult,
     EcoAuditReport,
     RefdesSignOffResult,
     SignOffStatus,
@@ -71,15 +72,59 @@ def _canonical_manufacturer(name: Optional[str]) -> Optional[str]:
     return low
 
 
+def snapshot_fingerprint(snapshot: BoardSnapshot) -> str:
+    """Compute a deterministic fingerprint binding sign-off results to one specific board snapshot."""
+    payload = {
+        "project_name": snapshot.project_name,
+        "board_name": snapshot.board_name,
+        "pcb_uuid": snapshot.pcb_uuid,
+        "pcb_routing_digest": snapshot.pcb_routing_digest,
+        "components": [
+            (ref, comp.manufacturer_part, comp.device_name, comp.lcsc_part, comp.footprint, comp.value,
+             comp.add_into_bom, comp.pin_names, comp.pin_nets, comp.properties.get("Manufacturer"))
+            for ref, comp in sorted(snapshot.components.items())
+        ],
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def bind_results_to_snapshot(results: list[RefdesSignOffResult], snapshot: BoardSnapshot) -> list[RefdesSignOffResult]:
+    """Stamp board_uuid and project_fingerprint onto sign-off results so they cannot be replayed on another board."""
+    fp = snapshot_fingerprint(snapshot)
+    buuid = snapshot.pcb_uuid or snapshot.board_name
+    for r in results:
+        r.board_uuid = buuid
+        r.project_fingerprint = fp
+    return results
+
+
 def check_signoff_board_provenance(
     snapshot: BoardSnapshot,
     signoff_results: list[RefdesSignOffResult],
+    *,
+    include_non_pass: bool = False,
 ) -> list[dict[str, Any]]:
     """预检签核原器件的厂商与料号是否与板上实际放置器件一致（杜绝如用 AOS 手册给华朔 C700953 签核）。"""
     mismatches: list[dict[str, Any]] = []
+    expected_buuid = snapshot.pcb_uuid or snapshot.board_name
+    expected_fp = snapshot_fingerprint(snapshot)
     for sr in signoff_results:
-        if sr.status != SignOffStatus.PASS:
+        if not include_non_pass and sr.status != SignOffStatus.PASS:
             continue
+        if sr.board_uuid and expected_buuid and sr.board_uuid != expected_buuid:
+            mismatches.append({
+                "refdes": sr.refdes,
+                "kind": "BOARD_UUID_MISMATCH",
+                "signoff_board_uuid": sr.board_uuid,
+                "actual_board_uuid": expected_buuid,
+            })
+        if sr.project_fingerprint and sr.project_fingerprint != expected_fp:
+            mismatches.append({
+                "refdes": sr.refdes,
+                "kind": "PROJECT_FINGERPRINT_MISMATCH",
+                "signoff_fingerprint": sr.project_fingerprint[:16],
+                "actual_fingerprint": expected_fp[:16],
+            })
         comp = snapshot.components.get(sr.refdes)
         if not comp:
             mismatches.append({"refdes": sr.refdes, "kind": "REFDES_MISSING_IN_BOARD"})
@@ -102,6 +147,25 @@ def check_signoff_board_provenance(
             mismatches.append({"refdes": sr.refdes, "kind": "ORIGINAL_MPN_MISMATCH",
                                "board_mpn": placed, "datasheet_part": sr.original_part})
     return mismatches
+
+
+def apply_board_provenance_gate(snapshot: BoardSnapshot, results: list[RefdesSignOffResult]):
+    """A shared original sheet cannot authorize any replacements if a placement disagrees."""
+    mismatches = check_signoff_board_provenance(snapshot, results, include_non_pass=True)
+    if mismatches:
+        reason = "板上原件与所选手册溯源不符。" + "。".join(
+            f"{m['refdes']} {m['kind']} 板上 {m.get('board_mpn', '?')} {m.get('board_manufacturer', '')}"
+            f" / 手册 {m.get('datasheet_part', '?')} {m.get('datasheet_manufacturer', '')}" for m in mismatches
+        )
+        for result in results:
+            if not any(c.check_id == "board_provenance" for c in result.checks):
+                result.checks.insert(0, CheckItemResult(
+                    check_id="board_provenance", title="板上原件与所选手册溯源一致",
+                    status=SignOffStatus.REJECT, reason=reason,
+                ))
+            result.status = SignOffStatus.REJECT
+            result.summary = reason
+    return bind_results_to_snapshot(results, snapshot)
 
 
 def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, Any]]:
@@ -170,6 +234,7 @@ def execute_transactional_eco(
     cli_bridge: Optional[LcedaCliBridge] = None,
     allow_dirty_pcb: bool = False,
     dry_run: bool = False,
+    require_bound_snapshot: bool = False,
 ) -> EcoAuditReport:
     """执行事务级选择性 ECO 与重开四项硬断言审计。
 
@@ -202,6 +267,11 @@ def execute_transactional_eco(
 
     # 1.5 预检签核原厂手册与板上实际器件的厂商溯源一致性（杜绝同名异厂错配，如 AOS C20917 vs 华朔 C700953）
     provenance_mismatches = check_signoff_board_provenance(before_snapshot, signoff_results)
+    unbound = [r.refdes for r in signoff_results if not r.board_uuid or not r.project_fingerprint]
+    if unbound:
+        report.warnings.append("签核缺少 board_uuid 或 project_fingerprint，无法确认快照绑定。" + "、".join(unbound))
+        if require_bound_snapshot:
+            provenance_mismatches.extend({"kind": "UNBOUND_SNAPSHOT", "refdes": ref} for ref in unbound)
     if provenance_mismatches:
         report.rolled_back = True
         report.errors.append(

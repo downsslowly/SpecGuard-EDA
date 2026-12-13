@@ -9,13 +9,16 @@ from pathlib import Path
 from typing import Any
 
 from .datasheet_evidence import extract_datasheet
+from .eco_transaction import apply_board_provenance_gate
 from .eprj3_parser import load_board_snapshot, locate_refdes_context
+from .manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
 from .models import MosfetOperatingCondition, OperatingCondition, SignOffStatus
 from .multi_category_signoff import evaluate_multi_mosfet
-from .part_catalog import DEFAULT_LDO_CANDIDATES, DEFAULT_MOSFET_CANDIDATES
+from .part_catalog import DEFAULT_LDO_CANDIDATES, DEFAULT_MOSFET_CANDIDATES, resolve_candidate_lcsc
 from .pdf_grounding import extract_mosfet_datasheet
 from .reporting import _status_badge_html
 from .signoff_engine import evaluate_multi_refdes
+from .supply_intel import load_pricing_catalog, lookup_quote
 
 
 _CATALOG = {"ldo": DEFAULT_LDO_CANDIDATES, "mosfet": DEFAULT_MOSFET_CANDIDATES}
@@ -73,9 +76,9 @@ def validate_conditions(category, rows):
         if not isinstance(ref, str) or not ref.strip():
             raise ValueError("请提供 位号")
         ref = ref.strip()
-        if ref in seen:
+        if ref.casefold() in seen:
             raise ValueError("同一次签核包含重复位号")
-        seen.add(ref)
+        seen.add(ref.casefold())
         values = {**row, "refdes": ref}
         ambient = values.get("ambient_temp_max_c")
         if isinstance(ambient, str) and not ambient.strip():
@@ -106,7 +109,8 @@ def _comparison_cell(result, metrics):
         if check.selected_rds_on_tier:
             sources.append(data["selected_rds_on_tier"])
         for evidence in sources:
-            evidence["datasheet_file"] = Path(evidence["datasheet_file"]).as_posix()
+            if evidence["datasheet_file"]:
+                evidence["datasheet_file"] = Path(evidence["datasheet_file"]).as_posix()
         checks[check.check_id] = data
     return {
         "status": result.status.value,
@@ -181,6 +185,9 @@ def compare_candidates(
     candidates: Sequence[tuple[str | Path, str, str | None]] | None = None,
     datasheets_dir: str | Path = "datasheets", project_dir: str | Path | None = None,
     board_name: str | None = None, *, require_thermal_check: bool = False,
+    manual_overrides: Sequence[dict[str, Any]] | None = None,
+    pricing_catalog: dict[str, Any] | None = None,
+    pricing_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Rank candidates by verdict counts, then by the worst PASS margin in each native unit."""
     conditions = validate_conditions(category, conditions)
@@ -189,6 +196,12 @@ def compare_candidates(
     orig_part = orig_part.strip()
     if not Path(orig_pdf).is_file():
         raise FileNotFoundError(f"未找到原器件 PDF {orig_pdf}")
+    if pricing_catalog is None and pricing_path is not None:
+        pricing_catalog = load_pricing_catalog(pricing_path)
+    if manual_overrides is not None and not isinstance(manual_overrides, (list, tuple)):
+        raise ValueError("manual_overrides 需要数组")
+    override_list = normalize_manual_overrides(list(manual_overrides or []))
+    applied = []
     if candidates is None:
         directory = Path(datasheets_dir)
         candidates = [(directory / name, part, lcsc)
@@ -206,7 +219,7 @@ def compare_candidates(
         if not Path(path).is_file():
             raise FileNotFoundError(f"未找到候选 PDF {path}")
         seen.add(key)
-        entries.append((path, part, lcsc))
+        entries.append((path, part, resolve_candidate_lcsc(part, lcsc)))
     if not entries:
         raise ValueError("未找到原件以外的候选 PDF，请核对候选清单或手册目录")
 
@@ -222,14 +235,39 @@ def compare_candidates(
 
     extract = extract_datasheet if category == "ldo" else extract_mosfet_datasheet
     original = extract(orig_pdf, orig_part)
+    orig_quote = lookup_quote(pricing_catalog, orig_part, resolve_candidate_lcsc(orig_part))
     metrics = _METRICS[category]
     ranking = []
     for path, part, lcsc in entries:
         sheet = extract(path, part)
+        applicable = [
+            item for item in override_list
+            if isinstance(item, dict) and (
+                item.get("target") == "original"
+                or (item.get("target") == "candidate" and (
+                    (item.get("part_number") is not None and str(item["part_number"]).strip().casefold() == part.casefold())
+                    or (item.get("part_number") is None and len(entries) == 1)
+                ))
+            )
+        ]
         if category == "ldo":
-            results = evaluate_multi_refdes(original, sheet, conditions, contexts, require_thermal_check=require_thermal_check)
+            base_results = evaluate_multi_refdes(original, sheet, conditions, contexts, require_thermal_check=require_thermal_check)
         else:
-            results = evaluate_multi_mosfet(original, sheet, conditions, contexts)
+            base_results = evaluate_multi_mosfet(original, sheet, conditions, contexts)
+        if applicable:
+            orig_use, sheet_use, audit = apply_manual_overrides(original, sheet, category, applicable)
+            if category == "ldo":
+                results = evaluate_multi_refdes(orig_use, sheet_use, conditions, contexts, require_thermal_check=require_thermal_check)
+            else:
+                results = evaluate_multi_mosfet(orig_use, sheet_use, conditions, contexts)
+            assert_manual_overrides_did_not_clear_reject(base_results, results)
+            for r in results:
+                r.warnings.extend(audit)
+        else:
+            results = base_results
+        applied.extend(item for item in applicable if item not in applied)
+        if project_dir is not None:
+            apply_board_provenance_gate(snapshot, results)
         cells = {r.refdes: _comparison_cell(r, metrics) for r in results}
         passed = [c for c in cells.values() if c["status"] == "PASS"]
         pass_margins = {}
@@ -244,6 +282,10 @@ def compare_candidates(
                             and c["checks"][cid]["status"] == "PASS" and name in c["key_margins"]]
                 if measured:
                     review_margins[name] = min(measured)
+        quote = lookup_quote(pricing_catalog, part, lcsc)
+        price_delta = None
+        if quote and orig_quote and quote.get("unit_price_cny") is not None and orig_quote.get("unit_price_cny") is not None:
+            price_delta = round(quote["unit_price_cny"] - orig_quote["unit_price_cny"], 6)
         ranking.append({
             "part_number": part, "pdf_path": Path(path).as_posix(), "lcsc": lcsc,
             "manufacturer": sheet.manufacturer, "doc_revision": sheet.doc_revision,
@@ -252,6 +294,7 @@ def compare_candidates(
             "pass_margins": pass_margins, "pass_margin_summary": _margin_text(pass_margins, metrics),
             **({"review_margins": review_margins, "review_margin_summary": _margin_text(review_margins, metrics)}
                if category == "mosfet" else {}),
+            **({"quote": quote, "unit_price_delta_cny": price_delta} if pricing_catalog is not None else {}),
             "per_refdes": cells,
         })
     ranking.sort(key=lambda r: (-r["pass_count"], r["reject_count"], r["manual_review_count"],
@@ -262,7 +305,7 @@ def compare_candidates(
     recommendations = {ref: _recommend(ref, ranking, metrics, orig_part) for ref in refs}
     strategy, plan, summary = _board_plan(ranking, recommendations, orig_part)
     order = "、".join(f"{name}（{unit}）" for name, _, unit in metrics)
-    return {
+    result = {
         "category": category, "orig_part": orig_part, "orig_pdf": Path(orig_pdf).as_posix(),
         "project_dir": Path(project_dir).as_posix() if project_dir is not None else None, "board_name": board_name,
         "refdes": refs, "conditions": [c.model_dump(mode="json") for c in conditions],
@@ -270,22 +313,49 @@ def compare_candidates(
         "ranking_rule": f"先按通过数降序、拒绝数升序、待复核数升序，再依次比较 {order}。"
                         "每项取通过位号中有该项数据的最小裕量，裕量大的优先，缺测项排后。"
                         + ("若仍同分，比较待复核位号已通过电气项的最小裕量。待复核位号保留原件。" if category == "mosfet" else "")
-                        + "同分按料号字母序。",
+                        + "同分按料号字母序。"
+                        + ("（参考单价与库存仅作供应链辅助参考，绝不覆盖电气安全排序。）" if pricing_catalog is not None else ""),
         "per_refdes_recommendations": recommendations, "board_strategy": strategy,
         "bom_plan": plan, "strategy_summary": summary,
     }
+    if override_list:
+        result["applied_manual_overrides"] = applied
+        result["unapplied_manual_overrides"] = [
+            {"override": item, "reason": "多候选补证需要指定候选完整料号" if item.get("target") == "candidate"
+             and not item.get("part_number") else "目标或候选料号与本次比选不匹配"}
+            for item in override_list if item not in applied
+        ]
+    if pricing_catalog is not None:
+        result["pricing_meta"] = {
+            "snapshot_date": pricing_catalog.get("snapshot_date"),
+            "currency": pricing_catalog.get("currency", "CNY"),
+            "source": pricing_catalog.get("source"),
+            "snapshot_notice": pricing_catalog.get("snapshot_notice"),
+            "orig_quote": orig_quote,
+        }
+    return result
 
 
 def _report_tables(report):
     refs = report["refdes"]
     metrics = _METRICS[report["category"]]
     key_checks = {cid for _, cid, _ in metrics}
+    has_pricing = bool(report.get("pricing_meta"))
     matrix, decisions, details = [], [], []
     for row in report["ranking"]:
         cells = row["per_refdes"]
+        extra_pricing = []
+        if has_pricing:
+            q = row.get("quote") or {}
+            price_txt = f"¥{q['unit_price_cny']:g}" if q.get("unit_price_cny") is not None else "报价待查"
+            if row.get("unit_price_delta_cny") is not None:
+                price_txt += f" ({row['unit_price_delta_cny']:+g})"
+            stock_txt = f"{q['stock_qty']:,}" if q.get("stock_qty") is not None else "—"
+            extra_pricing = [price_txt, stock_txt]
         matrix.append([str(row["rank"]), row["manufacturer"] or "待核实", row["part_number"],
                        *(cells[ref]["status"] for ref in refs), row["pass_margin_summary"]]
-                      + ([row.get("review_margin_summary", "—")] if report["category"] == "mosfet" else []))
+                      + ([row.get("review_margin_summary", "—")] if report["category"] == "mosfet" else [])
+                      + extra_pricing)
         for ref, cell in cells.items():
             for warning in cell.get("warnings", []):
                 item = "thermal_tj" if report["category"] == "ldo" else "ID / PD 环温降额"
@@ -303,7 +373,8 @@ def _report_tables(report):
                           "、".join(rec["missing_evidence"]) or "—"])
     return [
         ("多厂商候选 × 位号矩阵", ["排名", "厂商", "候选料号", *refs, "通过位号最小裕量"]
-         + (["待复核位号已通过电气项裕量"] if report["category"] == "mosfet" else []), matrix),
+         + (["待复核位号已通过电气项裕量"] if report["category"] == "mosfet" else [])
+         + (["参考单价(快照)", "参考库存(快照)"] if has_pricing else []), matrix),
         ("逐位号推荐", ["位号", "动作", "料号", "工程依据", "待补证项"], decisions),
         ("瓶颈项与关键裕量依据", ["候选料号", "位号", "核验项", "状态", "原因、公式与缺证项", "手册依据"], details),
     ]

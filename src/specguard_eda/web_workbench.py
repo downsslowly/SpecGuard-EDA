@@ -40,15 +40,16 @@ from pymupdf import FileDataError
 from .cli_bridge import LcedaCliBridge, LcedaCliError
 from .compare_engine import candidate_entry, compare_candidates, default_candidate_catalog, validate_conditions
 from .datasheet_evidence import extract_datasheet, quantity_in
-from .eco_transaction import execute_transactional_eco
+from .eco_transaction import apply_board_provenance_gate, execute_transactional_eco
 from .eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context, scan_board_substitution_risks
-from .manual_evidence import apply_manual_overrides
-from .models import SignOffStatus
-from .multi_category_signoff import evaluate_multi_mosfet
-from .pdf_grounding import extract_mosfet_datasheet
+from .manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
+from .models import DeviceSpecSheet, SignOffStatus
+from .multi_category_signoff import evaluate_generic_substitution, evaluate_multi_mosfet, validate_generic_conditions
+from .pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence, verify_grounded_spec_sheet
 from .part_catalog import LIBRARY_IDS as _LIBRARY_IDS, resolve_candidate_lcsc
 from .reporting import build_manual_rework_guidance, render_audit_html, render_lcsc_bom_csv
 from .signoff_engine import evaluate_multi_refdes
+from .supply_intel import load_pricing_catalog, parse_pricing_payload
 
 
 _LDO = {
@@ -74,6 +75,58 @@ _PRESETS = {
     "case5_thermal": {**_LDO, "label": "Case 5 · 85°C 热失控拦截",
                       "conditions": "cases/conditions/case6_thermal_runaway_85c.json"},
 }
+
+
+def _generic_presets():
+    """The pin maps are transcriptions. Page 1 refers to the local example record, not a vendor PDF."""
+    def device(part, maker, package, pins, source, synthetic=False):
+        revision = "synthetic v1" if synthetic else "pin transcription v1"
+        sheet = {"part_number": part, "manufacturer": maker, "category": "DC_DC_BUCK",
+                 "package": package, "pinout": {str(i): pin for i, pin in enumerate(pins, 1)},
+                 "datasheet_file": source, "doc_revision": revision, "params": {}}
+
+        def parameter(key, value, unit, quote, kind="NOMINAL", section="Pin configuration"):
+            ev = {"part_number": part, "datasheet_file": source, "doc_revision": revision,
+                  "section": section, "page": 1, "quote": quote, "table_or_clause": source}
+            param = {"name": key, "value": value, "unit": unit, "value_type": kind, "evidence": ev}
+            if kind == "GUARANTEED_MIN":
+                param["min_value"] = value
+            if kind == "GUARANTEED_MAX":
+                param["max_value"] = value
+            sheet["params"][key] = param
+
+        parameter("package_pin_count", len(pins), "pins", f"{package} · {len(pins)} numbered pins")
+        parameter("pinout", len(pins), "pins", " ".join(f"{i}={name}" for i, name in sheet["pinout"].items()))
+        if synthetic:
+            parameter("vin_rec_max", 24, "V", "Recommended input limit 24 V", "GUARANTEED_MAX", "Demo operating limits")
+            parameter("iout_max", 3000, "mA", "Guaranteed continuous output capability 3000 mA",
+                      "GUARANTEED_MIN", "Demo operating limits")
+            parameter("fsw", 500, "kHz", "Nominal switching frequency 500 kHz", section="Demo nominal values")
+        return sheet
+
+    mps = device("MP1584EN", "MPS", "SOIC-8E", "SW EN COMP FB GND FREQ VIN BST".split(),
+                 "MPS MP1584 · Package Reference / Pin Functions（示例转录）")
+    ti = device("TPS54331DR", "Texas Instruments", "SOIC-8", "BOOT VIN EN SS VSENSE COMP GND PH".split(),
+                "TI TPS54331 · Pin Configuration and Functions · D (SOIC)（示例转录）")
+    demo = [device(part, "教学模拟", "DEMO-8", "VIN EN OUT FB GND NC NC NC".split(),
+                   "模拟演示数据，非真实原厂手册", True) for part in ("DEMO-BUCK-3A", "DEMO-BUCK-3A-ALT")]
+    return [
+        {"id": "dcdc_pin_conflict", "label": "脚序冲突 · MP1584EN → TPS54331DR", "evidence_origin": "demo_preset",
+         "note": "参考 MPS MP1584 Pin Functions 与 TI TPS54331 Pin Configuration and Functions。"
+                 "仅对照 8 个编号引脚，另需核对裸露焊盘和封装。页码与版本标识示例转录记录，未执行 PDF 回查。",
+         "original_sheet": mps, "candidate_sheet": ti,
+         "condition": {"refdes": "U10", "source_note": "pin comparison only", "constraints": []}},
+        {"id": "dcdc_buck_si", "label": "模拟演示 · 3 A 能力与 SI 换算", "evidence_origin": "synthetic_demo",
+         "note": "模拟演示数据，非真实原厂手册。将最低输出能力要求从 2.5 A 调到 3.2 A，对比裕量。",
+         "original_sheet": demo[0], "candidate_sheet": demo[1],
+         "condition": {"refdes": "U10", "source_note": "synthetic_demo", "constraints": [
+             {"param_key": "vin_rec_max", "title": "输入上限", "operator": "max_le", "board_value": 12, "unit": "V"},
+             {"param_key": "iout_max", "title": "最低连续输出能力", "operator": "capability_ge", "board_value": 2.5, "unit": "A"},
+             {"param_key": "fsw", "title": "标称开关频率", "operator": "eq", "board_value": 0.5, "unit": "MHz"},
+         ]}},
+    ]
+
+
 _UPLOADS = "reports/workbench/uploads"
 _IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".avif"}
 _STATIC = {
@@ -306,6 +359,8 @@ def _overview(root, check_cli, external=None):
         except (LcedaCliError, OSError, TimeoutExpired) as exc:
             cli = {"ok": False, "error": str(exc)}
     return {"projects": projects, "datasheets": datasheets, "presets": presets,
+            "generic_presets": _generic_presets(),
+            "pricing_available": (root / "cases/pricing/sample_lcsc_quotes.json").is_file(),
             "reports": _inventory(root, "reports/showcase", {".html", ".htm"}, "showcase"),
             "assets": _inventory(root, "docs/assets", _IMAGES, "assets"), "cli": cli}
 
@@ -367,6 +422,21 @@ def _arguments(body):
     return args
 
 
+def _pricing_catalog(root, args):
+    mode = args.get("pricing_mode", "none")
+    if not mode or mode == "none":
+        return None
+    if mode == "snapshot":
+        sample = _file(root, "cases", "cases/pricing/sample_lcsc_quotes.json", {".json"})
+        return load_pricing_catalog(sample)
+    if mode == "custom":
+        payload = args.get("pricing_payload")
+        if payload is None:
+            raise _RequestError("pricing_mode=custom 需要提供 pricing_payload (JSON 或 CSV 文本)")
+        return parse_pricing_payload(payload)
+    raise _RequestError("pricing_mode 可选 none、snapshot 或 custom")
+
+
 def _signoff(root, args, for_eco=False, external=None):
     category = _category(args.get("category", "ldo"))
     conditions = validate_conditions(category, _condition_rows(root, args.get("conditions")))
@@ -382,19 +452,103 @@ def _signoff(root, args, for_eco=False, external=None):
             contexts[ref] = locate_refdes_context(snapshot, ref)
     original = _sheet(root, category, args.get("orig_pdf"), args.get("orig_part"))
     candidate = _sheet(root, category, args.get("cand_pdf"), args.get("cand_part"))
-    original, candidate, audit = apply_manual_overrides(original, candidate, category, args.get("manual_overrides", []))
+    overrides = normalize_manual_overrides(args.get("manual_overrides", []))
+    args["manual_overrides"] = overrides
     if category == "ldo":
-        results = evaluate_multi_refdes(original, candidate, conditions, contexts,
-                                        require_thermal_check=args.get("require_thermal_check", False))
+        base_results = evaluate_multi_refdes(original, candidate, conditions, contexts,
+                                             require_thermal_check=args.get("require_thermal_check", False))
     else:
-        results = evaluate_multi_mosfet(original, candidate, conditions, contexts)
-    for result in results:
-        result.warnings.extend(audit)
+        base_results = evaluate_multi_mosfet(original, candidate, conditions, contexts)
+    if overrides:
+        orig_u, cand_u, audit = apply_manual_overrides(original, candidate, category, overrides)
+        if category == "ldo":
+            results = evaluate_multi_refdes(orig_u, cand_u, conditions, contexts,
+                                            require_thermal_check=args.get("require_thermal_check", False))
+        else:
+            results = evaluate_multi_mosfet(orig_u, cand_u, conditions, contexts)
+        assert_manual_overrides_did_not_clear_reject(base_results, results)
+        for result in results:
+            result.warnings.extend(audit)
+        original, candidate = orig_u, cand_u
+    else:
+        results = base_results
+    if snapshot is not None:
+        apply_board_provenance_gate(snapshot, results)
     if for_eco and any(r.status == SignOffStatus.PASS for r in results):
         for sheet in (original, candidate):
             if "part_number" in sheet.missing_fields:
                 raise _RequestError(f"原厂 PDF 缺少 {sheet.part_number} 的料号证据，无法执行 ECO")
     return snapshot, results, conditions
+
+
+def _pdf_search(root, body):
+    pdf = _pdf_file(root, body.get("pdf", body.get("pdf_path")))
+    terms = body.get("query_terms")
+    if terms is not None:
+        if isinstance(terms, str):
+            terms = [t.strip() for t in re.split(r"[,，\s]+", terms) if t.strip()]
+        elif not isinstance(terms, list) or not all(isinstance(t, str) for t in terms):
+            raise _RequestError("query_terms 需要字符串列表或空格分隔关键词")
+    max_pages = body.get("max_pages", 5)
+    if type(max_pages) is not int or not 1 <= max_pages <= 15:
+        raise _RequestError("max_pages 需要 1~15 的整数")
+    with _PDF_LOCK:
+        res = search_pdf_evidence(pdf, query_terms=terms or None, max_pages=max_pages)
+    if res.get("ok"):
+        res["pdf_path"] = pdf.relative_to(root).as_posix()
+    return res
+
+
+def _generic_signoff(root, body, external=None):
+    presets = {p["id"]: p for p in _generic_presets()}
+    base = presets[body["preset"]] if "preset" in body and body["preset"] in presets else {}
+    if "preset" in body and body["preset"] not in presets:
+        raise _RequestError("未找到该通用 IC 预设")
+    orig_raw = body.get("original_sheet", base.get("original_sheet"))
+    cand_raw = body.get("candidate_sheet", base.get("candidate_sheet"))
+    cond_raw = body.get("conditions", body.get("condition", base.get("condition")))
+    if not isinstance(orig_raw, dict) or not isinstance(cand_raw, dict) or cond_raw is None:
+        raise _RequestError("请提供 original_sheet、candidate_sheet 与 condition(s)")
+    original = DeviceSpecSheet.model_validate(orig_raw)
+    candidate = DeviceSpecSheet.model_validate(cand_raw)
+    cond_list = cond_raw if isinstance(cond_raw, list) else [cond_raw]
+    conditions = validate_generic_conditions(cond_list)
+    supplied = "original_sheet" in body or "candidate_sheet" in body
+    origin = "user_json" if supplied else base["evidence_origin"]
+    rejected = {}
+    for key, sheet in (("orig_pdf", original), ("cand_pdf", candidate)):
+        if body.get(key) is None:
+            continue
+        path = _pdf_file(root, body[key])
+        with _PDF_LOCK:
+            checked, rejected[key] = verify_grounded_spec_sheet(path, sheet)
+        if key == "orig_pdf":
+            original = checked
+        else:
+            candidate = checked
+    if len(rejected) == 2:
+        origin = "pdf_grounded"
+    if any(s.part_number.startswith("DEMO-BUCK-") for s in (original, candidate)):
+        origin = "synthetic_demo"
+    snapshot = None
+    contexts = {}
+    if body.get("project") is not None:
+        project = _project(root, body.get("project"), external)
+        snapshot = load_board_snapshot(project, board_name=body.get("board", body.get("board_name")))
+        for cond in conditions:
+            if cond.refdes not in snapshot.components:
+                raise _RequestError(f"工程中没有位号 {cond.refdes}")
+            contexts[cond.refdes] = locate_refdes_context(snapshot, cond.refdes)
+    results = [evaluate_generic_substitution(original, candidate, c, contexts.get(c.refdes)) for c in conditions]
+    if snapshot is not None:
+        apply_board_provenance_gate(snapshot, results)
+    for result in results:
+        result.evidence_origin = origin
+    return {
+        "evidence_origin": origin, "rejected_claims": rejected,
+        "results": [r.model_dump(mode="json") for r in results],
+        "manual_rework_guidance": build_manual_rework_guidance(results),
+    }
 
 
 def _compare(root, body, external=None):
@@ -406,6 +560,7 @@ def _compare(root, body, external=None):
     project_name = body.get("project", body.get("project_dir", args.get("project")))
     project = _project(root, project_name, external) if project_name is not None else None
     directory = _safe_path(root, "datasheets", args.get("datasheets_dir", "datasheets"))
+    pricing_catalog = _pricing_catalog(root, args)
     entries = args.get("candidates")
     use_catalog = entries is None
     if use_catalog:
@@ -431,7 +586,11 @@ def _compare(root, body, external=None):
     with _PDF_LOCK:
         report = compare_candidates(category, original, orig_part, rows, candidates=candidates,
                                     project_dir=project, board_name=args.get("board", args.get("board_name")),
-                                    require_thermal_check=args.get("require_thermal_check", False))
+                                    require_thermal_check=args.get("require_thermal_check", False),
+                                    manual_overrides=args.get("manual_overrides"),
+                                    pricing_catalog=pricing_catalog)
+    report.setdefault("unapplied_manual_overrides", [])
+    report.setdefault("applied_manual_overrides", [])
     report["orig_pdf"] = original.relative_to(root).as_posix()
     if project:
         report["project_dir"] = project_name if project_name in (external or {}) else project.relative_to(root).as_posix()
@@ -463,7 +622,14 @@ def _bom_context(snapshot, results, code):
     digest = hashlib.sha256(snapshot.model_dump_json().encode())
     digest.update(json.dumps(code).encode())
     for result in results:
-        digest.update(result.model_dump_json().encode())
+        # The warning repeats the attestation including its default display timestamp.
+        # Keep reviewer, note, page, values and all identity/decision data in the receipt.
+        record = result.model_dump(mode="json", exclude={"warnings"})
+        for check in record["checks"]:
+            for ev in [*check["evidence"], check.get("selected_rds_on_tier")]:
+                if ev and ev.get("table_or_clause") == "[MANUAL_OVERRIDE]":
+                    ev.pop("verified_at", None)
+        digest.update(json.dumps(record, sort_keys=True, ensure_ascii=False).encode())
     return digest.digest()
 
 
@@ -483,6 +649,10 @@ def _eco(server, body):
         snapshot, results, _ = _signoff(root, args, for_eco=True, external=server.external_projects)
         if sandbox.is_relative_to(snapshot.project_dir):
             raise _RequestError("ECO 沙箱必须位于原工程之外", 403)
+        for result in results:
+            prov_fail = next((c for c in result.checks if c.check_id == "board_provenance" and c.status == SignOffStatus.REJECT), None)
+            if prov_fail is not None:
+                raise _RequestError(prov_fail.reason)
         replace = [r.refdes for r in results if r.status == SignOffStatus.PASS]
         preserve = [r.refdes for r in results if r.status != SignOffStatus.PASS]
         for result in results:
@@ -497,7 +667,7 @@ def _eco(server, body):
         target = supplied.strip() if supplied else library_id or candidate
         report = execute_transactional_eco(
             original_project_dir=snapshot.project_dir, signoff_results=results,
-            candidate_lcsc_or_name=target, sandbox_root=sandbox, dry_run=dry,
+            candidate_lcsc_or_name=target, sandbox_root=sandbox, dry_run=dry, require_bound_snapshot=True,
             board_name=args.get("board", args.get("board_name")),
         )
         receipt = secrets.token_urlsafe(18)
@@ -522,7 +692,7 @@ def _eco(server, body):
         document = render_audit_html(results, title=title).replace("</header>", "</header>" + summary, 1)
     else:
         document = render_audit_html(results, eco_report=report)
-    return {"dry_run": dry, "eco_receipt": receipt, "report": report.model_dump(mode="json"), "html": document,
+    return {"dry_run": dry, "applied_manual_overrides": args["manual_overrides"], "eco_receipt": receipt, "report": report.model_dump(mode="json"), "html": document,
             "plan": {"replace": replace, "preserve": preserve}, "assertions": assertions,
             "bom_before": report.diffs.get("bom_before", snapshot.bom_groups),
             "bom_planned": {p: sorted(refs) for p, refs in planned.items() if refs},
@@ -621,7 +791,8 @@ class _Handler(BaseHTTPRequestHandler):
         external = self.server.external_projects
         upload = path == "/api/upload-pdf"
         if not upload and path not in ("/api/extract", "/api/signoff", "/api/eco", "/api/compare",
-                                       "/api/inspect", "/api/export-bom-csv", "/api/draft-conditions"):
+                                       "/api/inspect", "/api/export-bom-csv", "/api/draft-conditions",
+                                       "/api/pdf-search", "/api/generic-signoff"):
             raise _RequestError("未找到该接口", 404)
         raw_pdf = upload and self.headers.get_content_type() == "application/pdf"
         if not raw_pdf and self.headers.get_content_type() != "application/json":
@@ -655,14 +826,21 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(_draft_conditions(root, body, external))
         elif path == "/api/compare":
             self._json(_compare(root, body, external))
+        elif path == "/api/pdf-search":
+            self._json(_pdf_search(root, body))
+        elif path == "/api/generic-signoff":
+            self._json(_generic_signoff(root, body, external))
         elif path == "/api/signoff":
-            _, results, conditions = _signoff(root, _arguments(body), external=external)
+            args = _arguments(body)
+            _, results, conditions = _signoff(root, args, external=external)
             self._json({"results": [r.model_dump(mode="json") for r in results],
+                        "applied_manual_overrides": args["manual_overrides"],
                         "conditions": [c.model_dump(mode="json") for c in conditions],
                         "manual_rework_guidance": build_manual_rework_guidance(results)})
         elif path == "/api/export-bom-csv":
             args = _arguments(body)
             snapshot, results, _ = _signoff(root, args, for_eco=True, external=external)
+            pricing_catalog = _pricing_catalog(root, args)
             code = resolve_candidate_lcsc(results[0].candidate_part, args.get("candidate_lcsc", args.get("candidate_lcsc_or_name")))
             report = None
             if "eco_receipt" in args:
@@ -672,7 +850,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if not previous or previous[0] != _bom_context(snapshot, results, code):
                     raise _RequestError("工程、签核或目标编号已变化，或事务已过期，请重新预检", 409)
                 report = previous[1]
-            data = render_lcsc_bom_csv(snapshot, results, code, eco_report=report).encode("utf-8")
+            data = render_lcsc_bom_csv(snapshot, results, code, eco_report=report, pricing_catalog=pricing_catalog).encode("utf-8")
             self._headers(200, "text/csv; charset=utf-8", len(data), disposition='attachment; filename="lcsc-bom.csv"')
             self.wfile.write(data)
         else:
@@ -842,7 +1020,8 @@ tbody tr:hover{background:#f7faf7}.empty{padding:16px 0;font-size:14px}.error{co
 .condition .ref-input{max-width:76px;font-weight:700}.slider-line{display:grid;grid-template-columns:1fr 88px;gap:13px;align-items:center}
 .condition details{margin-top:11px}.condition details[open] summary,.settings[open]>summary{margin-bottom:11px}
 .badge{border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap;padding:3px 7px;border:1px solid #c4d1cb;background:#eef3ef;color:#475e55}
-.badge.pass{color:#126645;background:#e0f5e7;border-color:#abd7ba}.badge.reject,.badge.fail{color:#9a2f21;background:#fff0eb;border-color:#efc2b5}
+.badge.pass{color:#126645;background:#e0f5e7;border-color:#abd7ba}.badge.pass_elec{color:#145a32;background:#eef8e6;border-color:#d49e1c}.badge.reject,.badge.fail{color:#9a2f21;background:#fff0eb;border-color:#efc2b5}
+.pricing-tag{font-size:11px;padding:3px 7px;border-radius:4px;background:#eef4f1;color:#35564c;border:1px solid #c3d5cd}
 .thermal-warning{padding:8px 12px;background:#fff2c3;border-left:4px solid #b07800;color:#684100;font-weight:650;border-radius:4px}
 .radar{margin:14px 0}.radar .high-risk{color:#9a2f21;background:#fff0eb;padding:3px 6px;font-weight:700}
 .radar tr:has(.high-risk){background:#fff6f2}
@@ -887,7 +1066,7 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 @media(prefers-reduced-motion:no-preference){button,a,input,select{transition:background-color .13s,border-color .13s}}
 </style></head><body>
 <a class="skip" href="#main">跳至工作区</a>
-<header class="mast"><div class="wrap"><div class="brand-group"><a class="brand" href="#inspect"><span class="chip" aria-hidden="true"></span>SpecGuard-EDA</a><span class="brand-sub">工程工作台</span></div>
+<header class="mast"><div class="wrap"><div class="brand-group"><a class="brand" href="#inspect"><span class="chip" aria-hidden="true"></span>SpecGuard-EDA</a><span class="brand-sub">嘉立创EDA 替代料把关与安全改板工作台</span></div>
 <div class="mast-meta"><span class="led">本地服务</span><span>#嘉立创EDA AI生态热身赛</span></div></div></header>
 <nav class="nav-wrap" aria-label="工作区"><div class="wrap tabs"><a href="#inspect" aria-current="page">工程拓扑</a><a href="#lab">交互签核</a><a href="#eco">ECO 沙箱</a><a href="#archive">归档与证据</a></div></nav>
 <div class="guide-bar" aria-label="四步上手指引"><div class="wrap guide-steps">
@@ -908,9 +1087,13 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <div class="padded"><div class="compact" id="context-tabs"></div><div id="context-details"><p class="empty">请选择工程与位号。</p></div></div></article></div>
 <article class="card"><div class="card-head split"><div class="seg" aria-label="清单视图"><button id="tab-bom" aria-pressed="true">BOM 分组</button><button id="tab-components" aria-pressed="false">器件清单</button></div><span id="list-count" class="count"></span></div><div id="inventory-table"></div></article></section>
 
-<section id="lab" hidden><div class="section-head"><div><h1>跨手册交互签核实验室</h1><p>调整每个位号的工况，查看确定性裕量公式与原厂 PDF 引文。</p></div><div class="seg" aria-label="器件类别"><button id="mode-ldo" aria-pressed="true">LDO 模式</button><button id="mode-mosfet" aria-pressed="false">MOSFET 模式</button></div></div>
+<section id="lab" hidden><div class="section-head"><div><h1>跨手册交互签核实验室</h1><p>调整每个位号的工况，查看确定性裕量公式与原厂 PDF 引文。</p></div><div class="seg" aria-label="器件类别"><button id="mode-ldo" aria-pressed="true">LDO 模式</button><button id="mode-mosfet" aria-pressed="false">MOSFET 模式</button><button id="mode-generic" aria-pressed="false">通用 IC 模式</button></div></div>
+<div id="ldo-mosfet-workspace">
 <article class="card compare-panel"><div class="card-head split"><div><h2>多厂商横向比选</h2><p class="sub" id="compare-state" role="status"></p></div>
-<button type="button" class="button primary" id="run-compare" aria-controls="compare-results">跨厂商候选一键比选</button></div>
+<div class="row"><select id="pricing-mode" aria-label="参考报价来源" style="width:auto"><option value="snapshot">离线参考报价快照</option><option value="none">不附带报价</option><option value="custom">上传 JSON/CSV 报价</option></select>
+<input id="pricing-file" type="file" accept=".json,.csv,application/json,text/csv" hidden>
+<span class="pricing-tag" id="pricing-badge">离线快照 · 非实时 · 不覆盖安全排序</span>
+<button type="button" class="button primary" id="run-compare" aria-controls="compare-results">跨厂商候选一键比选</button></div></div>
 <div id="compare-results" class="padded stack" hidden></div></article>
 <div class="lab-layout"><div class="stack"><article class="card"><div class="padded stack"><div class="row"><label class="field" style="flex:1">预设场景<select id="preset"></select></label><button class="button" style="align-self:end" id="restore-preset">还原预设</button></div><label class="field">签核工程<select id="lab-project"></select></label></div>
 <label class="field settings">多板工程板名或 UUID<input id="lab-board" placeholder="单板可留空"></label>
@@ -920,13 +1103,36 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <span id="upload-status" class="sub" role="status"></span></div></details><p id="part-pair" class="settings meta"></p></article>
 <article class="card"><div class="card-head split"><h2>位号工况</h2><div class="row"><label id="thermal-policy"><input type="checkbox" id="strict-thermal"> 要求结温签核</label><button id="draft-from-topology" class="button">从拓扑生成工况草案</button><button id="add-ref" class="button">添加位号</button></div></div><div id="draft-sources" aria-live="polite"></div><div id="conditions"></div></article></div>
 <div class="stack"><div class="split"><h2>逐位号签核结果</h2><span class="count" id="lab-state" role="status"></span></div><div id="plain-summary-card" class="plain-summary" hidden aria-live="polite"></div>
-<form id="manual-form" class="card padded stack" hidden><h2>人工核对补证（留痕复算）</h2><p id="manual-gaps" class="sub"></p><div id="manual-applied"></div>
+<form id="manual-form" class="card padded stack" hidden><h2>人工核对补证（留痕复算 · 本地持久化）</h2><p id="manual-gaps" class="sub"></p><div id="manual-applied"></div>
 <div class="grid2"><label class="field">补证对象<select id="manual-target"><option value="original">原件</option><option value="candidate">候选</option></select></label><label class="field">补证字段<select id="manual-field"></select></label></div>
+<div class="grid2"><label class="field">核对人 reviewer（必填）<input id="manual-reviewer" required placeholder="例如 张工 / EE-QA"></label><label class="field">原厂页码 page（选填）<input id="manual-page" type="number" min="1" step="1" placeholder="例如 4"></label></div>
 <label class="field">核对值<input id="manual-value" required></label><button type="button" class="button" id="pin-example">填入脚序示例 1=G,2=S,3=D</button>
 <label id="manual-gate-label" class="field" hidden>该保证档的测试 VGS（V）<input id="manual-gate" type="number" min="0" step="any"></label>
-<label class="field">核对说明与依据（必填）<textarea id="manual-note" required placeholder="记录来源、版本及核对位置"></textarea></label>
-<button class="button" type="submit">应用补证并重算</button><span id="manual-status" role="status"></span></form>
-<div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div></section>
+<label class="field">核对说明与依据（必填，至少 6 个字符）<textarea id="manual-note" required placeholder="记录原厂手册版本、章节/页码及核对依据"></textarea></label>
+<div class="row"><button class="button primary" type="submit">应用补证并重算</button><button class="button" type="button" id="export-manual">导出补证 JSON</button><button class="button" type="button" id="import-manual">导入补证 JSON</button><input id="import-manual-file" type="file" accept=".json,application/json" hidden></div><span id="manual-status" role="status"></span></form>
+<div id="verdicts" class="verdict-strip" aria-label="跳至位号核验详情"></div><div id="lab-results" class="stack"></div><div id="guidance"></div></div></div>
+</div>
+<div id="generic-workspace" class="stack" hidden>
+<div class="lab-layout"><div class="stack">
+<article class="card padded stack"><div class="split"><h2>通用 IC 跨品类签核（DC-DC / 运放 / 比较器等）</h2><span class="pricing-tag">SI 单位自动换算</span></div>
+<label class="field">内置演示场景<select id="generic-preset"></select></label>
+<strong id="generic-note" role="status"></strong>
+<details class="card padded"><summary>导入自己的结构化规格 JSON</summary>
+<div class="stack">
+<label class="field">原件 DeviceSpecSheet<input id="generic-orig-json" type="file" accept=".json,application/json"></label>
+<label class="field">候选 DeviceSpecSheet<input id="generic-cand-json" type="file" accept=".json,application/json"></label>
+<label class="field">原件 PDF 回查（可选）<select id="generic-orig-pdf"></select></label>
+<label class="field">候选 PDF 回查（可选）<select id="generic-cand-pdf"></select></label>
+<button type="button" class="button" id="generic-import">导入两份 JSON 并重算</button>
+<p class="sub">导入后请为自己的器件添加约束。未提供 PDF 的规格仅按用户声明核对。</p>
+</div></details>
+<div class="split"><label class="field" style="flex:1">位号<input id="generic-refdes" class="ref-input" value="U10"></label><button type="button" class="button" id="generic-add-con">+ 添加约束</button><button type="button" class="button primary" id="generic-run">执行通用 IC 签核</button></div>
+<div id="generic-constraints" class="stack"></div></article>
+<article class="card padded stack"><h2>任意 PDF 关键词取证检索</h2><p class="sub">上传任意品类原厂 PDF 后，快速定位极限参数、推荐工作条件与引脚定义页码。</p>
+<div class="grid2"><label class="field">目标 PDF<select id="pdf-search-select"></select></label><label class="field">关键词（空格分隔，留空默认额定值/引脚）<input id="pdf-search-terms" placeholder="例如 VIN Recommended Pin"></label></div>
+<button type="button" class="button" id="run-pdf-search">检索原厂 PDF 证据</button><div id="pdf-search-results" class="stack"></div></article>
+</div><div class="stack"><div class="split"><h2>通用 IC 签核结果</h2><span class="count" id="generic-state" role="status"></span></div><div id="generic-results" class="stack"></div></div></div>
+</div></section>
 
 <section id="eco" hidden><div class="section-head"><div><h1>事务级 ECO 沙箱</h1><p>核对本次签核的替换范围，预检后在独立工程副本执行。</p></div><a class="link-button" href="#lab">编辑签核工况 ↗</a></div>
 <div class="eco-layout"><div class="stack"><article class="card padded stack"><h2>当前替换计划</h2><div id="eco-plan"></div>
@@ -956,6 +1162,19 @@ function badge(value) {
     const state = statuses.includes(value) ? value : "PENDING";
     return `<span class="badge ${state.toLowerCase()}">${state === "PENDING" ? "待验证" : state}</span>`;
 }
+function thermalUnverified(r) {
+    return r.thermal_evaluated === false || (r.warnings || []).some(w => /未做高温降额|正温度系数|结温/.test(w))
+        || ["ambient_25c_only_unverified_high_temp","ambient_derated_25c_rdson_unverified"].includes(r.signoff_scope);
+}
+function resultBadge(r) {
+    if (r?.status === "PASS" && r.thermal_evaluated == null && thermalUnverified(r)) {
+        return '<span class="badge pass_elec" title="按 25°C 导通电阻初筛，高温损耗待核验">PASS · 25°C初筛</span>';
+    }
+    if (r && r.status === "PASS" && r.thermal_evaluated === false) {
+        return '<span class="badge pass_elec" title="已完成9项电气初筛，未填环境温度 Ta，结温尚未验证">PASS · 仅电气</span>';
+    }
+    return badge(r?.status);
+}
 function table(headers, rows) {
     const head = headers.map(h => `<th scope="col">${esc(h)}</th>`).join("");
     const body = rows.map(cells => `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
@@ -973,10 +1192,10 @@ async function api(path, body) {
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     return data;
 }
-let manifest = {projects:[],datasheets:[],reports:[],assets:[],presets:[]};
+let manifest = {projects:[],datasheets:[],reports:[],assets:[],presets:[],generic_presets:[]};
 let snapshot = null, radar = null, contexts = {}, selected = "", listView = "bom", inspectVersion = 0, mapPoints = [];
 let draft = null, live = null, revision = 0, timer = null, transaction = null, ecoBusy = false;
-let comparison = null, compareVersion = 0;
+let comparison = null, compareVersion = 0, customPricingPayload = null, genericDraft = null;
 let archiveSelection = "";
 const panels = ["inspect","lab","eco","archive"];
 function navigate() {
@@ -1028,13 +1247,19 @@ function renderContext() {
 function renderInspect() {
     $("risk-card").hidden=!radar;
     if (radar) {
-        $("risk-count").textContent=`${radar.high_risk_groups} 个跨轨高危组 / ${radar.total_bom_groups} 组`;
-        const labels={SPLIT_RAIL_HIGH_RISK:"跨轨高危",MULTI_INSTANCE_CHECK_RAIL:"多位号待核",SINGLE_INSTANCE_LOW_RISK:"单个位号"};
-        $("risk-groups").innerHTML=table(["风险","料号","位号 · 供电 / 输出 · 网名推断","建议动作"],radar.groups.map((g,index)=>{
+        const labels={SPLIT_RAIL_HIGH_RISK:"跨轨高危",MULTI_INSTANCE_CHECK_RAIL:"多位号待核",
+                      SAME_VOLTAGE_MULTI_RAIL:"同压多位号",SINGLE_INSTANCE_LOW_RISK:"单个位号",PASSIVE_REVIEW:"无源/接插件"};
+        const activeRows=[], passiveRows=[];
+        radar.groups.forEach((g,index)=>{
             const ports=g.placements.map(p=>`<div title="${esc(p.action)}">${refButton(p.refdes)} ${mono(p.supply_net)} / ${mono(p.output_net)} · ${p.inferred_voltage_v==null?"电压待核":mono(p.inferred_voltage_v+" V")}</div>`).join("");
             const sign=g.placements.every(p=>/^[UQ]/i.test(p.refdes)) ? `<button class="button small-gap" data-sign-group="${index}">带入交互签核</button>` : "";
-            return [`<span class="${g.risk==="SPLIT_RAIL_HIGH_RISK"?"high-risk":""}">${esc(labels[g.risk])}</span>`,mono(g.part),ports,esc(g.action)+sign];
-        }));
+            const row=[`<span class="${g.risk==="SPLIT_RAIL_HIGH_RISK"?"high-risk":""}">${esc(labels[g.risk] || g.risk)}</span>`,mono(g.part),ports,esc(g.action)+sign];
+            if (g.risk==="PASSIVE_REVIEW") passiveRows.push(row); else activeRows.push(row);
+        });
+        $("risk-count").textContent=`${radar.high_risk_groups} 个跨轨高危 / ${activeRows.length} 个有源组（${passiveRows.length} 组无源已折叠）`;
+        const activeHtml=activeRows.length ? table(["风险","料号","位号 · 供电 / 输出 · 网名推断","建议动作"],activeRows) : empty("当前板上无有源器件组。");
+        const passiveHtml=passiveRows.length ? `<details class="settings"><summary>无源器件 / 接插件（${passiveRows.length} 组 · 仅核额定耐压/容值，已降噪折叠）</summary>${table(["风险","料号","位号 · 供电 / 输出 · 网名推断","建议动作"],passiveRows)}</details>` : "";
+        $("risk-groups").innerHTML=activeHtml+passiveHtml;
     }
     $("stats").hidden = !snapshot;
     if (snapshot) {
@@ -1160,12 +1385,38 @@ const parameters = {
         ["en_high_min_v","EN 高电平下限 (V)"],["en_low_max_v","EN 低电平上限 (V)"],
         ["cout_nominal_uf","标称输出电容 (µF)"],["cout_effective_uf","有效输出电容 (µF)"],["cout_esr_mohm","输出电容 ESR (mΩ)"]],
     mosfet:[["channel","沟道极性 (N/P)"],["vgs_drive_min_v","栅极驱动下限 (V)"],["vgs_drive_max_v","栅极驱动上限 (V)"],
-        ["id_max_a","ID_max (A)"],["id_rms_a","ID_rms (A)"],["pd_budget_w","耗散预算 (W)"]]
+        ["id_max_a","ID_max (A)"],["id_rms_a","ID_rms (A)"],["pd_budget_w","耗散预算 (W)"],
+        ["ambient_temp_max_c","最高环境温度 Ta (°C)"]]
 };
 function projectOptions() {
     return options(manifest.projects.map(p=>({...p,name:(p.directory?p.directory+" / ":"")+p.name.replace(/\.eprj3$/i,"")})));
 }
+function manualStorageKey() {
+    if (!draft) return "";
+    return "specguard_manual_v2::"+JSON.stringify([draft.category,draft.project,draft.orig_pdf,
+        (draft.orig_part || "").toUpperCase(),draft.cand_pdf,(draft.cand_part || "").toUpperCase(),draft.board || ""]);
+}
+function loadStoredOverrides() {
+    try {
+        const key=manualStorageKey(); if (!key) return [];
+        const saved=localStorage.getItem(key);
+        const parsed=saved ? JSON.parse(saved) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+}
+function saveStoredOverrides() {
+    try {
+        const key=manualStorageKey(); if (!key) return;
+        const list=draft.manual_overrides || [];
+        if (list.length) localStorage.setItem(key, JSON.stringify(list));
+        else localStorage.removeItem(key);
+    } catch {}
+}
 function selectMode(mode, key) {
+    const isGen=mode==="generic";
+    $("ldo-mosfet-workspace").hidden=isGen; $("generic-workspace").hidden=!isGen;
+    pressed($("mode-ldo"),mode==="ldo"); pressed($("mode-mosfet"),mode==="mosfet"); pressed($("mode-generic"),isGen);
+    if (isGen) { renderGenericPanel(); return; }
     $("candidate-lcsc").value=""; $("manual-form").reset(); $("manual-form").hidden=true;
     notice("manual-status"); notice("upload-status"); $("lab-board").value="";
     $("draft-sources").replaceChildren();
@@ -1177,7 +1428,8 @@ function selectMode(mode, key) {
         id:"custom",category:mode,project:$("project").value,conditions:[{refdes:""}],
         orig_part:"",cand_part:"",orig_pdf:"",cand_pdf:""
     };
-    pressed($("mode-ldo"),mode==="ldo"); pressed($("mode-mosfet"),mode==="mosfet");
+    draft.overrideScope=manualStorageKey();
+    draft.manual_overrides = loadStoredOverrides();
     $("preset").innerHTML = presets.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("")
                           + '<option value="custom">自定义工况</option>';
     $("preset").value = draft.id;
@@ -1187,8 +1439,11 @@ function selectMode(mode, key) {
     renderSheetInputs(); renderConditions(); scheduleSignoff();
 }
 function sourceEvidence(e) {
-    if(e.table_or_clause==="[MANUAL_OVERRIDE]") return `<div class="evidence"><strong>${esc(e.section)}</strong> · ${mono(e.part_number)}
+    if(e.table_or_clause==="[MANUAL_OVERRIDE]") {
+        const meta=[e.reviewer?`核对人 ${e.reviewer}`:"",e.verified_at || "",e.page>0?`P.${Number(e.page)}`:""].filter(Boolean).join(" · ");
+        return `<div class="evidence"><strong>${esc(e.section)}</strong> · ${mono(e.part_number)}${meta?` · ${esc(meta)}`:""}
         <div>[MANUAL_OVERRIDE]</div><blockquote>${esc(e.quote)}</blockquote></div>`;
+    }
     const filename = (e.datasheet_file || "").replaceAll("\\","/").toLowerCase();
     const file = manifest.datasheets.find(p=>filename === p.path.toLowerCase() || filename.endsWith("/"+p.path.toLowerCase()));
     const page = file && e.page > 0
@@ -1207,8 +1462,7 @@ function renderSheetInputs() {
     $("sheet-inputs").querySelectorAll("select").forEach(s=>{s.value=draft[s.dataset.setting];});
 }
 function clearSheetEvidence(role) {
-    const target=role==="orig"?"original":"candidate";
-    draft.manual_overrides=(draft.manual_overrides || []).filter(item=>item.target!==target);
+    draft.manual_overrides=[];
     if(role==="cand") $("candidate-lcsc").value="";
 }
 $("upload-pdf").onclick=async()=>{
@@ -1257,7 +1511,7 @@ async function extractSheet(role) {
 }
 function renderConditions() {
     const ldo=draft.category==="ldo", main=ldo?"vin_max_v":"vds_max_v", title=ldo?"VIN_max":"VDS_max";
-    const fields=[...parameters[draft.category],...(ldo?[]:[["ambient_temp_max_c","环境温度上限 (°C)"]]),["source_note","工况来源"]];
+    const fields=[...parameters[draft.category],["source_note","工况来源"]];
     $("conditions").innerHTML=draft.conditions.map((c,i)=>{
         const extra=fields.map(([key,label])=>{
             const text=key==="channel" || key==="source_note";
@@ -1287,8 +1541,10 @@ function signPayload() {
 function renderComparison() {
     const {ranking,refdes,per_refdes_recommendations:recommendations}=comparison;
     const actions={REPLACE:"替换",VERIFY_MISSING_EVIDENCE:"保留原件并补证",KEEP_ORIGINAL:"保留原件"};
+    const hasPricing=Boolean(comparison.pricing_meta);
     const columns=["排名","厂商","候选料号",...refdes,"通过位号最小裕量"];
     if (comparison.category==="mosfet") columns.push("待复核位号已通过电气项裕量");
+    if (hasPricing) columns.push("参考单价(快照)","参考库存(快照)");
     const rows=ranking.map((row,index)=>{
         const active=draft.cand_part.toUpperCase()===row.part_number.toUpperCase() && draft.cand_pdf===row.pdf_path;
         const select=`<button type="button" class="ref" data-candidate="${index}" aria-pressed="${active}"
@@ -1299,10 +1555,16 @@ function renderComparison() {
             const power=cell.checks.rds_on_power;
             if (power?.selected_rds_on_tier) limits.push(`RDS(on) @ VGS=${power.selected_rds_on_tier.vgs_test_v} V · ${power.margin ?? "—"} W 裕量`);
             for (const warning of cell.warnings || []) limits.push(warning);
-            return badge(cell.status)+(limits.length?`<span class="sub">${esc(limits.join("、"))}</span>`:"");
+            return resultBadge(cell)+(limits.length?`<span class="sub">${esc(limits.join("、"))}</span>`:"");
         });
         const values=[mono(row.rank),esc(row.manufacturer || "待核实"),select,...cells,mono(row.pass_margin_summary)];
         if (comparison.category==="mosfet") values.push(mono(row.review_margin_summary));
+        if (hasPricing) {
+            const q=row.quote || {};
+            const pText=q.unit_price_cny!=null ? `¥${q.unit_price_cny}`+(row.unit_price_delta_cny!=null?` (${row.unit_price_delta_cny>0?"+":""}${row.unit_price_delta_cny})`:"") : "报价待查";
+            const sText=q.stock_qty!=null ? Number(q.stock_qty).toLocaleString() : "—";
+            values.push(mono(pText),mono(sText));
+        }
         return values;
     });
     const decisions=refdes.map(ref=>{
@@ -1319,13 +1581,25 @@ function renderComparison() {
         }
     }
     const target=$("compare-results");
+    const pricingNote=hasPricing ? `<p class="sub">${esc(comparison.pricing_meta.snapshot_notice || "")}</p>` : "";
     target.innerHTML=`<p><strong>全板 BOM 策略</strong>　${esc(comparison.strategy_summary)}</p>
-        <p class="sub">${esc(comparison.ranking_rule)} 点击候选行可切换签核料号。</p>
+        <p class="sub">${esc(comparison.ranking_rule)} 点击候选行可切换签核料号。</p>${pricingNote}
         <div id="compare-matrix">${table(columns,rows)}</div>
         <h3>逐位号推荐</h3>${table(["位号","动作","料号","依据","待补证项"],decisions)}
         ${details.length?`<details><summary>瓶颈原因与缺证明细</summary>${table(["候选料号","位号","核验项","状态","工程依据"],details)}</details>`:""}`;
     target.hidden=false;
 }
+$("pricing-mode").onchange=()=>{
+    if ($("pricing-mode").value==="custom") { $("pricing-file").click(); }
+    $("pricing-badge").textContent=$("pricing-mode").value==="none" ? "未附加报价" :
+        $("pricing-mode").value==="custom" ? "已选自定义报价 · 不覆盖安全排序" : "离线快照 · 非实时 · 不覆盖安全排序";
+};
+$("pricing-file").onchange=async()=>{
+    const file=$("pricing-file").files[0];
+    if (!file) { $("pricing-mode").value="snapshot"; return; }
+    customPricingPayload=await file.text();
+    $("pricing-badge").textContent=`自定义报价 ${file.name} · 不覆盖安全排序`;
+};
 function clearComparison() {
     ++compareVersion;
     comparison=null;
@@ -1333,6 +1607,10 @@ function clearComparison() {
     $("compare-results").replaceChildren();
     $("run-compare").disabled=false;
     notice("compare-state");
+}
+function pricingPayload() {
+    const pricing_mode=$("pricing-mode").value;
+    return {pricing_mode,pricing_payload:pricing_mode==="custom" ? customPricingPayload : undefined};
 }
 $("run-compare").onclick=async()=>{
     if (!draft || ecoBusy) return;
@@ -1342,10 +1620,14 @@ $("run-compare").onclick=async()=>{
     $("run-compare").disabled=true;
     notice("compare-state","正在读取候选手册并逐位号签核…");
     try {
-        const response=await api("/api/compare",{...signPayload(),project:project || undefined});
+        const payload={...signPayload(),project:project || undefined,...pricingPayload()};
+        const response=await api("/api/compare",payload);
         if (version!==compareVersion) return;
         comparison=response;
         renderComparison();
+        if (response.unapplied_manual_overrides?.length) {
+            notice("manual-status","未应用补证 · "+response.unapplied_manual_overrides.map(x=>x.reason).join("、"),true);
+        }
         notice("compare-state",`已比选 ${response.ranking.length} 个候选料，覆盖 ${response.refdes.length} 个位号`);
     } catch(e) {
         if (version===compareVersion) notice("compare-state",e.message,true);
@@ -1365,6 +1647,10 @@ $("compare-results").onclick=e=>{
     scheduleSignoff(true);
 };
 function scheduleSignoff(keepComparison=false) {
+    if (draft.overrideScope!==manualStorageKey()) {
+        draft.overrideScope=manualStorageKey();
+        draft.manual_overrides=loadStoredOverrides();
+    }
     if (!keepComparison) clearComparison();
     const version=++revision;
     clearTimeout(timer); live=null; transaction=null;
@@ -1385,6 +1671,7 @@ function scheduleSignoff(keepComparison=false) {
         try {
             const response=await api("/api/signoff",signPayload());
             if (version!==revision) return;
+            draft.manual_overrides=response.applied_manual_overrides;
             live=response; $("lab-results").setAttribute("aria-busy","false"); $("guidance").hidden=false;
             $("lab-state").textContent=`已核验 ${live.results.length} 个位号`;
             renderResults(); renderPlan();
@@ -1400,26 +1687,35 @@ function scheduleSignoff(keepComparison=false) {
 function renderPlainSummary() {
     const card=$("plain-summary-card");
     if (!live || !live.results || !live.results.length) { card.hidden=true; return; }
-    const passRefs=live.results.filter(r=>r.status==="PASS").map(r=>r.refdes);
+    const passItems=live.results.filter(r=>r.status==="PASS");
+    const passRefs=passItems.map(r=>r.refdes);
+    const hasThermalUnverified=passItems.some(thermalUnverified);
     const rejectRefs=live.results.filter(r=>r.status==="REJECT").map(r=>r.refdes);
     const reviewRefs=live.results.filter(r=>r.status==="MANUAL_REVIEW").map(r=>r.refdes);
     const cand=draft.cand_part || "候选料";
     let headline="", tone="pass";
     if (passRefs.length && !rejectRefs.length && !reviewRefs.length) {
-        headline=`人话结论：${passRefs.join("、")} 可以替换为 ${cand}，可进入「ECO 沙箱」在副本中安全改板。`;
-        tone="pass";
+        headline=hasThermalUnverified
+            ? `人话结论：${passRefs.join("、")} 9 项电气初筛通过（结温未核验），进入「ECO 沙箱」前建议补充最高环境温度 Ta。`
+            : `人话结论：${passRefs.join("、")} 全部电气与热学核验通过，可进入「ECO 沙箱」在隔离副本中预演改板。`;
+        if (draft.category==="mosfet") {
+            headline=hasThermalUnverified
+                ? `${passRefs.join("、")} 通过 25°C 导通电阻初筛，高温降额或高温损耗仍待核验。`
+                : `${passRefs.join("、")} 通过所选环境温度下的额定值与导通损耗核验，板级散热仍需复核。`;
+        }
+        tone=hasThermalUnverified ? "manual_review" : "pass";
     } else if (passRefs.length) {
-        const parts=[`建议只替换 ${passRefs.join("、")}`];
+        const parts=[hasThermalUnverified ? `仅 ${passRefs.join("、")} 电气初筛通过（结温待核）` : `建议仅替换 ${passRefs.join("、")}`];
         if (rejectRefs.length) parts.push(`严禁替换 ${rejectRefs.join("、")}（保留原件）`);
         if (reviewRefs.length) parts.push(`${reviewRefs.join("、")} 需补资料后再定`);
         headline=`人话结论：${parts.join("；")}。`;
         tone="manual_review";
     } else if (rejectRefs.length && !reviewRefs.length) {
-        headline=`高危拦截：${rejectRefs.join("、")} 绝对不能换成 ${cand}，必须保留原器件！`;
+        headline=`高危拦截：${rejectRefs.join("、")} 不满足推荐工作边界，必须保留原器件！`;
         tone="reject";
     } else {
         const parts=[];
-        if (rejectRefs.length) parts.push(`严禁替换 ${rejectRefs.join("、")}（超限必出风险）`);
+        if (rejectRefs.length) parts.push(`严禁替换 ${rejectRefs.join("、")}（参数越限/不兼容）`);
         if (reviewRefs.length) parts.push(`${reviewRefs.join("、")} 缺关键证据暂不放行，请先人工核对`);
         headline=`人话结论：${parts.join("；")}，当前全部暂留原件。`;
         tone=rejectRefs.length?"reject":"manual_review";
@@ -1428,17 +1724,22 @@ function renderPlainSummary() {
         const rej=r.checks.find(c=>c.status==="REJECT");
         const rev=r.checks.find(c=>c.status==="MANUAL_REVIEW");
         if (r.status==="REJECT" && rej) {
-            if (rej.check_id==="vin_rec_max") return `<strong>${esc(r.refdes)}（红灯拦截）</strong>：板上输入电压超出候选芯片推荐工作上限（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），切勿把绝对最大值当长期耐压，强行换料会留烧板隐患。`;
-            if (rej.check_id==="thermal_tj") return `<strong>${esc(r.refdes)}（高温拦截）</strong>：高温下估算结温超标（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），机箱升温后上电必烧，必须拦截！`;
-            if (rej.check_id==="vds_max") return `<strong>${esc(r.refdes)}（耐压拦截）</strong>：总线电压超出候选管最高耐压（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），换上去会击穿，必须保留原件。`;
+            if (rej.check_id==="board_provenance") return `<strong>${esc(r.refdes)}（原件溯源拦截）</strong>：${esc(rej.reason)}`;
+            if (rej.check_id==="vin_rec_max") return `<strong>${esc(r.refdes)}（红灯拦截）</strong>：板上输入电压超出候选芯片推荐工作上限（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），切勿把绝对最大值当长期耐压，强行换料存在超规格失效风险。`;
+            if (rej.check_id==="thermal_tj") return `<strong>${esc(r.refdes)}（高温拦截）</strong>：按原厂热阻与当前环境温度估算，稳态结温将超过推荐工作上限（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），存在过热失效或热关断风险，必须拦截！`;
+            if (rej.check_id==="vds_max") return `<strong>${esc(r.refdes)}（耐压拦截）</strong>：总线电压超出候选管最高耐压（裕量 ${esc(rej.margin)} ${esc(rej.unit)}），换上去存在击穿风险，必须保留原件。`;
             return `<strong>${esc(r.refdes)}（红灯拦截）</strong>：${esc(rej.title)} 不达标（${esc(rej.reason)}），保留原器件。`;
         }
         if (r.status==="MANUAL_REVIEW" && rev) {
             const miss=rev.missing_evidence.length?`（缺 ${esc(rev.missing_evidence.join("、"))}）`:"";
-            return `<strong>${esc(r.refdes)}（黄灯待核）</strong>：${esc(rev.title)} 缺少可靠原厂/板级依据${miss}，工具拒绝瞎猜，补齐后可自动复算。`;
+            return `<strong>${esc(r.refdes)}（黄灯待核）</strong>：${esc(rev.title)} 缺少可靠原厂/板级依据${miss}，工具拒绝猜测，补齐后可自动复算。`;
+        }
+        if (draft.category==="mosfet") {
+            const scope=thermalUnverified(r) ? "25°C初筛通过，仍需核对高温降额与导通损耗。" : "额定值与导通损耗核验通过，仍需核对板级散热。";
+            return `<strong>${esc(r.refdes)}</strong> · ${scope}`;
         }
         if (r.thermal_evaluated===false && r.max_safe_ambient_c!=null) {
-            return `<strong>${esc(r.refdes)}（电气初筛绿灯）</strong>：当前 9 项电气边界全过；但未填环境温度上限，按原厂热阻反推最高允许环温仅 <strong>${esc(r.max_safe_ambient_c)} °C</strong>，建议拖动左侧 Ta 温度滑块确认散热。`;
+            return `<strong>${esc(r.refdes)}（PASS · 仅电气）</strong>：9 项电气边界全过；但未填环境温度上限，按原厂热阻反推最高允许环温仅 <strong>${esc(r.max_safe_ambient_c)} °C</strong>，建议拖动左侧 Ta 温度滑块确认散热。`;
         }
         return `<strong>${esc(r.refdes)}（绿灯放行）</strong>：电气与工况指标全部达标，可点击顶部「ECO 沙箱」先做副本预演。`;
     });
@@ -1455,18 +1756,18 @@ function renderResults() {
         const margin=limit?.margin;
         const text=margin==null ? "" : `${margin>0?"+":""}${margin} ${limit.unit}`;
         return `<button class="button" data-result="${index}" aria-label="${esc(r.refdes)} 核验详情">
-            ${mono(r.refdes)} ${badge(r.status)} ${mono(text)}</button>`;
+            ${mono(r.refdes)} ${resultBadge(r)} ${mono(text)}</button>`;
     }).join("");
     $("lab-results").innerHTML=live.results.map((r,index)=>{
         const checks=r.checks.map(c=>{
-            const open=c.status!=="PASS" || ["vin_rec_max","vds_max","thermal_tj","rds_on_power"].includes(c.check_id);
+            const open=c.status!=="PASS" || ["vin_rec_max","vds_max","thermal_tj","rds_on_power","board_provenance"].includes(c.check_id);
             return `<details class="check" ${open?"open":""}><summary>${esc(c.title)} ${badge(c.status)}</summary>
                 ${c.formula?`<code class="formula">${esc(c.formula)}</code>`:""}<p class="sub">${esc(c.reason)}</p>
                 ${c.missing_evidence.length?`<p class="sub">待补证 ${esc(c.missing_evidence.join("、"))}</p>`:""}
                 ${c.evidence.map(sourceEvidence).join("")}</details>`;
         }).join("");
         return `<article id="result-${index}" tabindex="-1" class="card result ${statuses.includes(r.status)?r.status.toLowerCase():""}"><div class="card-head">
-            <div class="split"><h3>${esc(r.refdes)}</h3>${badge(r.status)}</div>
+            <div class="split"><h3>${esc(r.refdes)}</h3>${resultBadge(r)}</div>
             ${r.warnings.map(w=>`<p class="thermal-warning" role="note">${esc(w)}</p>`).join("")}
             <p class="sub">${esc([r.supply_net,r.output_net].filter(Boolean).join(" → "))}</p><p>${esc(r.summary)}</p></div>${checks}</article>`;
     }).join("");
@@ -1492,13 +1793,13 @@ function manualFieldChanged() {
 }
 function renderApplied() {
     $("manual-applied").innerHTML=(draft.manual_overrides || []).map((item,i)=>
-        `<div class="row">${mono(item.target+"."+item.field)} ${esc(item.note)} <button class="button" type="button" data-undo="${i}">撤回</button></div>`).join("");
+        `<div class="row">${mono(item.target+"."+item.field)} ${esc(item.reviewer || "")} · ${esc(item.note)} <button class="button" type="button" data-undo="${i}">撤回</button></div>`).join("");
 }
 function renderManualForm() {
     const gaps=[...new Set(live.results.flatMap(r=>r.checks.filter(c=>c.status==="MANUAL_REVIEW").flatMap(c=>c.missing_evidence)))];
     const fields=manualFields[draft.category];
     $("manual-form").hidden=!gaps.length && !(draft.manual_overrides || []).length;
-    $("manual-gaps").textContent=gaps.length?"待核字段 "+gaps.join("、")+"。condition 字段请在位号工况中填写。":"本次补证已计入签核，可撤回后复算。";
+    $("manual-gaps").textContent=gaps.length?"待核字段 "+gaps.join("、")+"。condition 字段请在位号工况中填写。":"本次补证已计入签核并持久化至本地浏览器，可导出给 CLI --manual-evidence 复用。";
     $("manual-field").innerHTML=Object.entries(fields).map(([key,label])=>`<option value="${esc(key)}">${esc(key)} · ${esc(label)}</option>`).join("");
     for(const gap of gaps) {
         const [role,raw]=gap.split(/[.\s]/);
@@ -1513,14 +1814,49 @@ $("manual-field").onchange=()=>{$("manual-value").value="";manualFieldChanged();
 $("pin-example").onclick=()=>{$("manual-value").value="1=G,2=S,3=D";$("manual-note").focus();};
 $("manual-applied").onclick=e=>{
     if(e.target.dataset.undo===undefined) return;
-    draft.manual_overrides.splice(Number(e.target.dataset.undo),1); scheduleSignoff();
+    draft.manual_overrides.splice(Number(e.target.dataset.undo),1); saveStoredOverrides(); scheduleSignoff();
 };
-$("manual-form").onsubmit=e=>{
+$("export-manual").onclick=()=>{
+    const data=JSON.stringify({manual_overrides:draft.manual_overrides || []},null,2);
+    const url=URL.createObjectURL(new Blob([data],{type:"application/json"}));
+    const link=document.createElement("a"); link.href=url; link.download="manual-evidence.json"; link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notice("manual-status","已导出人工补证 JSON，可用于 CLI --manual-evidence。");
+};
+let manualImportVersion=0;
+async function validateAndStoreOverrides(items,request) {
+    const scope=manualStorageKey(), version=revision;
+    const checked=await api("/api/signoff",{...signPayload(),manual_overrides:items});
+    if (request!==manualImportVersion || scope!==manualStorageKey() || version!==revision) {
+        throw new Error("工况或补证已变化，本次导入已取消。");
+    }
+    draft.manual_overrides=checked.applied_manual_overrides;
+    saveStoredOverrides();
+    scheduleSignoff();
+}
+$("import-manual").onclick=()=>$("import-manual-file").click();
+$("import-manual-file").onchange=async()=>{
+    const file=$("import-manual-file").files[0]; if (!file) return;
+    const scope=manualStorageKey(), version=revision, request=++manualImportVersion;
+    try {
+        const parsed=JSON.parse(await file.text());
+        const items=Array.isArray(parsed)?parsed:parsed.manual_overrides;
+        if (!Array.isArray(items)) throw new Error("JSON 须为数组或含 manual_overrides 数组");
+        if (version!==revision || scope!==manualStorageKey() || request!==manualImportVersion) return;
+        await validateAndStoreOverrides(items,request);
+        if (request!==manualImportVersion || scope!==manualStorageKey()) return;
+        notice("manual-status",`已导入 ${items.length} 条补证记录并重新签核。`);
+    } catch(err) { notice("manual-status",err.message,true); }
+    finally { $("import-manual-file").value=""; }
+};
+$("manual-form").onsubmit=async e=>{
     e.preventDefault();
     const target=$("manual-target").value, field=$("manual-field").value, note=$("manual-note").value.trim();
+    const reviewer=$("manual-reviewer").value.trim(), pageRaw=$("manual-page").value.trim();
     const raw=$("manual-value").value.trim();
     try {
-        if(!note || !raw) throw new Error("请填写核对值及非空核对说明。");
+        if(!reviewer) throw new Error("请填写核对人 reviewer。");
+        if(note.length<6 || !raw) throw new Error("请填写核对值及至少 6 个字符的核对说明。");
         let value=Number(raw);
         if(field==="pinout") {
             value={};
@@ -1530,21 +1866,170 @@ $("manual-form").onsubmit=e=>{
                 value[match[1]]=match[2].trim();
             }
         } else if(!Number.isFinite(value)) throw new Error("请输入有限数值。");
-        const item={target,field,value,note};
+        const item={target,field,value,note,reviewer,verified_at:new Date().toISOString().replace(/\.\d+Z$/,"Z"),
+                    part_number:target==="original"?draft.orig_part:draft.cand_part};
+        if(pageRaw) {
+            const pNum=Number(pageRaw);
+            if(!Number.isInteger(pNum) || pNum<1) throw new Error("原厂页码需为大于等于 1 的整数。");
+            item.page=pNum;
+        }
         if(field==="rds_on_max_mohm") item.vgs_test_v=Number($("manual-gate").value);
-        draft.manual_overrides=[...(draft.manual_overrides || []).filter(x=>x.target!==target || x.field!==field),item];
-        $("manual-note").value=""; $("manual-value").value=""; scheduleSignoff();
+        const items=[...(draft.manual_overrides || []).filter(x=>x.target!==target || x.field!==field),item];
+        await validateAndStoreOverrides(items,++manualImportVersion);
+        $("manual-note").value=""; $("manual-value").value=""; $("manual-page").value="";
     } catch(err) {notice("manual-status",err.message,true);}
 };
 $("strict-thermal").onchange=()=>scheduleSignoff();
 function switchCategory(mode) {
-    if(draft.id!=="custom") {selectMode(mode);return;}
+    if(mode==="generic") { selectMode("generic"); return; }
+    if(!draft || draft.id!=="custom") {selectMode(mode);return;}
     const {project,board}=draft;
     selectMode(mode,"custom");
     draft.project=project; draft.board=board; $("lab-project").value=project; $("lab-board").value=board || "";
     scheduleSignoff();
 }
-$("mode-ldo").onclick=()=>switchCategory("ldo"); $("mode-mosfet").onclick=()=>switchCategory("mosfet");
+$("mode-ldo").onclick=()=>switchCategory("ldo"); $("mode-mosfet").onclick=()=>switchCategory("mosfet"); $("mode-generic").onclick=()=>switchCategory("generic");
+function renderGenericPanel() {
+    const presets=manifest.generic_presets || [];
+    $("pdf-search-select").innerHTML='<option value="">选择原厂 PDF</option>'+options(manifest.datasheets);
+    for (const id of ["generic-orig-pdf","generic-cand-pdf"]) {
+        const old=$(id).value;
+        $(id).innerHTML='<option value="">仅结构化声明</option>'+options(manifest.datasheets);
+        $(id).value=old;
+    }
+    if (!presets.length) return;
+    if (!$("generic-preset").options.length) {
+        $("generic-preset").innerHTML=presets.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
+    }
+    if (!genericDraft) loadGenericPreset(presets[0].id);
+}
+function loadGenericPreset(id) {
+    const p=(manifest.generic_presets || []).find(x=>x.id===id) || manifest.generic_presets?.[0];
+    if (!p) return;
+    genericDraft=JSON.parse(JSON.stringify(p));
+    for (const id of ["generic-orig-json","generic-cand-json","generic-orig-pdf","generic-cand-pdf"]) $(id).value="";
+    $("generic-preset").value=p.id;
+    $("generic-note").textContent=`${p.original_sheet.part_number} → ${p.candidate_sheet.part_number} · ${p.note || ""}`;
+    $("generic-refdes").value=genericDraft.condition.refdes || "U10";
+    renderGenericConstraints();
+    runGenericSignoff();
+}
+function renderGenericConstraints() {
+    if (!genericDraft) return;
+    $("generic-constraints").innerHTML=genericDraft.condition.constraints.map((c,i)=>`<div class="card padded stack">
+        <div class="grid3">
+            <label class="field">参数键<input data-gidx="${i}" data-gfield="param_key" value="${esc(c.param_key)}"></label>
+            <label class="field">中文标题<input data-gidx="${i}" data-gfield="title" value="${esc(c.title)}"></label>
+            <label class="field">约束方向<select data-gidx="${i}" data-gfield="operator">
+                <option value="max_le" ${c.operator==="max_le"?"selected":""}>板上 ≤ 手册上限 (max_le)</option>
+                <option value="min_ge" ${c.operator==="min_ge"?"selected":""}>板上 ≥ 手册下限 (min_ge)</option>
+                <option value="capability_ge" ${c.operator==="capability_ge"?"selected":""}>保证能力 ≥ 板上要求 (capability_ge)</option>
+                <option value="eq" ${c.operator==="eq"?"selected":""}>精确相等 (eq)</option>
+            </select></label>
+        </div>
+        <div class="grid3">
+            <label class="field">板上工况值<input data-gidx="${i}" data-gfield="board_value" type="number" step="any" value="${esc(c.board_value)}"></label>
+            <label class="field">物理单位 (SI 自动换算)<input data-gidx="${i}" data-gfield="unit" value="${esc(c.unit)}" placeholder="V / mV / A / mA / MHz / kHz"></label>
+            <label class="field">绝对上限参数键（可选）<input data-gidx="${i}" data-gfield="abs_max_param_key" value="${esc(c.abs_max_param_key || "")}"></label>
+            <div style="align-self:end"><button type="button" class="button" data-gremove="${i}">移除约束</button></div>
+        </div></div>`).join("");
+}
+let genericVersion=0, genericTimer;
+function invalidateGeneric() {
+    clearTimeout(genericTimer);
+    $("generic-state").textContent="旧结果已过期，等待重新核验";
+    $("generic-results").replaceChildren();
+    return ++genericVersion;
+}
+function scheduleGeneric() {
+    const version=invalidateGeneric();
+    genericTimer=setTimeout(()=>runGenericSignoff(version),160);
+}
+$("generic-refdes").oninput=scheduleGeneric;
+for (const id of ["generic-orig-pdf","generic-cand-pdf"]) $(id).onchange=scheduleGeneric;
+for (const id of ["generic-orig-json","generic-cand-json"]) $(id).onchange=invalidateGeneric;
+$("generic-import").onclick=async()=>{
+    const version=invalidateGeneric();
+    try {
+        const files=[$("generic-orig-json").files[0],$("generic-cand-json").files[0]];
+        if (!files.every(Boolean)) throw new Error("请分别选择原件和候选的 JSON 文件。");
+        const [original_sheet,candidate_sheet]=await Promise.all(files.map(async file=>JSON.parse(await file.text())));
+        if (version!==genericVersion) return;
+        if (!original_sheet?.part_number || !candidate_sheet?.part_number) throw new Error("两份规格都需包含 part_number。");
+        genericDraft={original_sheet,candidate_sheet,condition:{refdes:$("generic-refdes").value,constraints:[]}};
+        $("generic-preset").selectedIndex=-1;
+        $("generic-orig-json").value=""; $("generic-cand-json").value="";
+        $("generic-note").textContent=[original_sheet.part_number,candidate_sheet.part_number].join(" → ")+" · 用户 JSON，请添加板上约束。";
+        renderGenericConstraints();
+        runGenericSignoff();
+    } catch(e) {
+        if (version===genericVersion) $("generic-state").textContent=e.message;
+    }
+};
+async function runGenericSignoff(version=invalidateGeneric()) {
+    if (!genericDraft || version!==genericVersion) return;
+    if ($("generic-orig-json").files.length || $("generic-cand-json").files.length) {
+        $("generic-state").textContent="新文件尚未导入，请选择两份规格并点击导入";
+        return;
+    }
+    genericDraft.condition.refdes=$("generic-refdes").value.trim();
+    $("generic-state").textContent="计算中…";
+    try {
+        const sources=genericDraft.id ? {preset:genericDraft.id} :
+            {original_sheet:genericDraft.original_sheet,candidate_sheet:genericDraft.candidate_sheet};
+        const res=await api("/api/generic-signoff",{...sources,condition:genericDraft.condition,
+            orig_pdf:$("generic-orig-pdf").value || undefined,cand_pdf:$("generic-cand-pdf").value || undefined});
+        if (version!==genericVersion) return;
+        $("generic-state").textContent=(res.evidence_origin==="synthetic_demo" ? "模拟演示数据，非真实原厂手册" :
+            res.evidence_origin==="pdf_grounded" ? "已按两份 PDF 回查引文" :
+            res.evidence_origin==="demo_preset" ? "预设脚序转录" : "用户 JSON，证据未全部回查");
+        $("generic-results").innerHTML=res.results.map(r=>{
+            const checks=r.checks.map(c=>`<details class="check" open><summary>${esc(c.title)} ${badge(c.status)}</summary>
+                ${c.formula?`<code class="formula">${esc(c.formula)}</code>`:""}<p class="sub">${esc(c.reason)}</p>
+                ${c.missing_evidence.length?`<p class="sub">待补证 ${esc(c.missing_evidence.join("、"))}</p>`:""}
+                ${c.evidence.map(sourceEvidence).join("")}</details>`).join("");
+            return `<article class="card result ${statuses.includes(r.status)?r.status.toLowerCase():""}"><div class="card-head">
+                <div class="split"><h3>${esc(r.refdes)} · ${esc(r.original_part)} → ${esc(r.candidate_part)}</h3>${badge(r.status)}</div>
+                <p>${esc(r.summary)}</p></div>${checks}</article>`;
+        }).join("");
+    } catch(e) {
+        if (version!==genericVersion) return;
+        $("generic-state").textContent="核验失败";
+        $("generic-results").innerHTML=`<p class="error">${esc(e.message)}</p>`;
+    }
+}
+$("generic-preset").onchange=e=>loadGenericPreset(e.target.value);
+$("generic-add-con").onclick=()=>{
+    if (!genericDraft) return;
+    genericDraft.condition.constraints.push({param_key:"vin_rec_max",title:"新增电气约束",operator:"max_le",board_value:5.0,unit:"V"});
+    renderGenericConstraints(); scheduleGeneric();
+};
+$("generic-constraints").addEventListener("input",e=>{
+    const idx=e.target.dataset.gidx, f=e.target.dataset.gfield;
+    if (idx===undefined || !f || !genericDraft) return;
+    const item=genericDraft.condition.constraints[Number(idx)];
+    item[f]=f==="board_value" ? (e.target.value===""?null:Number(e.target.value)) : e.target.value;
+    scheduleGeneric();
+});
+$("generic-constraints").onclick=e=>{
+    if (e.target.dataset.gremove===undefined || !genericDraft) return;
+    genericDraft.condition.constraints.splice(Number(e.target.dataset.gremove),1);
+    renderGenericConstraints(); scheduleGeneric();
+};
+$("generic-run").onclick=()=>runGenericSignoff();
+$("run-pdf-search").onclick=async()=>{
+    const pdf=$("pdf-search-select").value, terms=$("pdf-search-terms").value.trim();
+    if (!pdf) { $("pdf-search-results").innerHTML='<p class="error">请先选择一个原厂 PDF。</p>'; return; }
+    $("pdf-search-results").textContent="正在检索原厂 PDF 证据…";
+    try {
+        const res=await api("/api/pdf-search",{pdf,query_terms:terms || undefined,max_pages:4});
+        if (!res.ok) throw new Error(res.error || "检索失败");
+        if (!res.returned_pages.length) { $("pdf-search-results").textContent="未命中关键词"; return; }
+        $("pdf-search-results").innerHTML=`<p class="sub">共 ${res.page_count} 页，命中页码：${esc(res.returned_pages.join(", "))}</p>`
+            + res.pages.map(pg=>`<details class="check" open><summary>第 ${pg.page} 页 · 关键词：${esc((pg.matched_keywords || []).slice(0,6).join("、"))}</summary>
+                <pre style="white-space:pre-wrap;font-size:12px;margin:8px 0 0;max-height:220px;overflow:auto">${esc(pg.text.slice(0,900))}</pre></details>`).join("");
+    } catch(e) { $("pdf-search-results").innerHTML=`<p class="error">${esc(e.message)}</p>`; }
+};
 $("preset").onchange=e=>selectMode(draft.category,e.target.value);
 $("restore-preset").onclick=()=>selectMode(draft.category,$("preset").value);
 $("verdicts").onclick=e=>{
@@ -1674,7 +2159,7 @@ $("export-bom").onclick=async()=>{
     const button=$("export-bom"); button.disabled=true;
     try {
         const response=await fetch("/api/export-bom-csv",{method:"POST",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({...signPayload(),candidate_lcsc:$("candidate-lcsc").value.trim() || undefined,
+            body:JSON.stringify({...signPayload(),...pricingPayload(),candidate_lcsc:$("candidate-lcsc").value.trim() || undefined,
                                  eco_receipt:transaction?.eco_receipt})});
         if(!response.ok) throw new Error((await response.json()).error);
         const url=URL.createObjectURL(await response.blob()), link=document.createElement("a");

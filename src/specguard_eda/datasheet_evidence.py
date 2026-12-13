@@ -90,6 +90,38 @@ def rated_load_current(text: str) -> tuple[float, SpecValueType, str] | None:
     return None
 
 
+_CURRENT_EXCLUSIONS = re.compile(
+    r"\b(?:peaks?|puls(?:e[ds]?|ing)|typ(?:ical(?:ly)?)?|absolute\s+max(?:imum)?|abs\.?\s*max(?:imum)?|"
+    r"current[\s-]*limit\w*|short[\s-]*circuit\w*|fold[\s-]*back|shut[\s-]*down|quiescent|"
+    r"transient|inrush|intermittent|non[\s-]*continuous|not|cannot)\b", re.I,
+)
+
+
+def _fallback_rated_load_current(text: str) -> tuple[float, SpecValueType, str] | None:
+    """Keep qualifiers on both sides of the rating, including wrapped lines."""
+    sentence = _clean(text)
+    if _CURRENT_EXCLUSIONS.search(sentence):
+        return None
+    amount = rf"({_NUM})\s*-?\s*(mA|A)\b"
+    capability = r"(?:continuous(?:ly)?|rated|guaranteed(?:\s+continuous)?)"
+    patterns = (
+        rf"\b{capability}\s+(?:output|load)\s+current\s*(?:of|is|:|=|up to)?\s*{amount}",
+        rf"\b{amount}\s+(?:of\s+)?{capability}\s+(?:output|load)\s+current\b",
+        rf"\b(?:delivers?|provides?|supplies|supports?)\s+(?:up to\s+)?{amount}\s+(?:of\s+)?(?:output|load)\s+current\b",
+        rf"\b{amount}\s*,?\s*(?:RF\s+)?(?:U?LDO|Low-?Dropout)\s+(?:Linear\s+)?Regulator\b",
+    )
+    if len(re.findall(amount, sentence, re.I)) != 1:
+        return None
+    for pattern in patterns:
+        match = re.search(pattern, sentence, re.I)
+        if match:
+            current = quantity_in(float(match[1]), "mA" if match[2].lower() == "ma" else "A", "mA")
+            if current is not None and current > 0:
+                return current, NOM, sentence
+    rated = rated_load_current(sentence)
+    return (*rated[:2], sentence) if rated else None
+
+
 def dropout_current_ma(condition: str) -> float | None:
     """Read the load of the actual VDO test, preserving an unknown condition."""
     text = condition.translate(_DASH)
@@ -128,15 +160,20 @@ def dropout_voltage_applies(condition: str, voltage: float) -> bool | None:
     return True
 
 
+_TEMP_CONDITION = re.compile(
+    rf"(?:{_NUM}\s*(?:°\s*C|℃)\s*(?:≤|<=)\s*T_?[JA]\s*(?:≤|<=)\s*{_NUM}\s*(?:°\s*C|℃)"
+    rf"|\bT_?[JA]\s*=\s*{_NUM}\s*(?:°\s*C|℃)(?:\s*(?:to|~)\s*{_NUM}\s*(?:°\s*C|℃))?)", re.I,
+)
+
+
 def dropout_temperature(condition: str) -> tuple[float, float] | None:
-    text = condition.translate(_DASH).replace("<=", "≤")
-    m = re.search(rf"({_NUM})\s*°C\s*≤\s*T_?J\s*≤\s*({_NUM})\s*°C", text, re.I)
-    if not m:
-        m = re.search(rf"T_?J\s*=\s*({_NUM})\s*°C\s+to\s*({_NUM})\s*°C", text, re.I)
-    if m:
-        return float(m[1]), float(m[2])
-    point = re.search(rf"T_?J\s*=\s*({_NUM})\s*°C", text, re.I)
-    return (float(point[1]), float(point[1])) if point else None
+    spans = []
+    for m in _TEMP_CONDITION.finditer(condition.translate(_DASH)):
+        nums = [float(v) for v in re.findall(_NUM, m[0])]
+        spans.append((nums[0], nums[-1]))
+    if spans:
+        return max(lo for lo, _ in spans), min(hi for _, hi in spans)
+    return None
 
 
 def _clean(s: str) -> str:
@@ -165,13 +202,21 @@ def _finish(sheet: DeviceSpecSheet, gaps=()) -> DeviceSpecSheet:
     return sheet
 
 
+_ORDER_HEADER = re.compile(
+    r"(?:[•●■\d.]+\s*)?(?:Ordering (?:Information|Guide)|Package Option Addendum|"
+    r"Device Options|Orderable Devices|Selection (?:Table|Guide)|Part Number Selection)(?:\s*\(continued\))?", re.I,
+)
+_SECTION_END = re.compile(
+    r"^(?:[\d.]+\s+)?(?:Absolute|Operating|Recommended|Electrical|Thermal|Pin |DC Characteristics|"
+    r"Application|Description|Features|Typical|Marking|Package Dimensions|Specifications)", re.I,
+)
+
+
 def _order_information(sheet, pages):
     """Bind an exact orderable to its package. Decode voltage only from a printed rule or value."""
     part = re.escape(sheet.part_number)
     token = re.compile(rf"(?<![\w.-]){part}(?![\w.-])", re.I)
     orderable = False
-    single_part = False
-    nomenclature = False
     family = False
     drawing = ""
     style = ""
@@ -194,7 +239,6 @@ def _order_information(sheet, pages):
             template = re.search(r"\b([A-Z][A-Z0-9]+)[ \t]*xx(?:\(x\))?(P?)yyyz", text)
             rule = re.search(r"xx(?:\(x\))? is the nominal output voltage\..*?three digits are used[^;\n]*?example.*?\)\.", _clean(text), re.I)
             if template and rule:
-                nomenclature = True
                 variant = re.fullmatch(re.escape(template[1]) + r"(\d{2,3})" + template[2]
                                        + r"[A-Z]{3}[RT](?:[A-Z0-9]+)?(?:\.[A-Z0-9]+)?", sheet.part_number)
                 if variant:
@@ -205,19 +249,19 @@ def _order_information(sheet, pages):
                     ev = _citation(sheet, n, heading, title, rule[0])
                     sheet.params["vout_nom"] = _parameter("vout_nom", int(digits) / 10 ** (len(digits) - 1),
                                                          "V", NOM, ev, f"{sheet.part_number} / {template[0]} / xx(x) = {digits}")
-        # A conventional single-part title or an explicit ordering table can bind other vendors' parts.
+        order_heading = ""
         for i, line in enumerate(lines):
-            if not token.search(line):
+            if _ORDER_HEADER.fullmatch(line):
+                order_heading = line
                 continue
-            title_part = n == 1 and i < 8 and token.match(line)
-            order_heading = next((s for s in lines[:i] if re.fullmatch(
-                r"(?:[\d.]+\s+)?(?:Ordering (?:Information|Guide)|Device Options|Orderable Devices)", s, re.I)), "")
-            if not title_part and not (order_heading and token.match(line)):
-                continue
-            single_part = True
-            if not order_heading or not token.match(line):
+            if _SECTION_END.match(line):
+                order_heading = ""
+            if (not order_heading or not token.search(line)
+                    or re.search(r"\b(?:example|obsolete|discontinued|not available|not orderable)\b", line, re.I)):
                 continue
             orderable = True
+            if not token.match(line):
+                continue
             caption = next((s for s in reversed(lines[:i]) if re.search(r"(?:output voltage|VOUT)\b", s, re.I)), "")
             volts = re.findall(rf"(?<![\w.])({_NUM})\s*V\b", line[token.match(line).end():], re.I)
             ev = _citation(sheet, n, order_heading, caption or order_heading, line)
@@ -228,7 +272,7 @@ def _order_information(sheet, pages):
                 style, pins = pkg.groups()
                 sheet.package = pkg[0].upper()
                 sheet.params["package_pin_count"] = _parameter("package_pin_count", int(pins), "pins", NOM, ev)
-    return orderable or (single_part and not nomenclature), family, style, drawing, codes
+    return orderable, family, style, drawing, codes
 
 
 def _in_rect(words, rect):
@@ -312,14 +356,17 @@ def _line_words(words):
     return [sorted(line, key=lambda w: w[0]) for line in lines]
 
 
-def _plain_rows(words):
+def _plain_rows(words, *, generic=False):
     """Simple borderless, column-aligned tables with explicit headers. No carry across headings."""
     section = ""
     columns = []
     for line in _line_words(words):
         text = _words_text(line)
-        if _SPEC_HEADING.fullmatch(text):
+        if _SPEC_HEADING.fullmatch(text) or (generic and _GENERIC_HEADING.search(text)):
             section, columns = text, []
+            continue
+        if generic and section and not columns and (_TEMP_CONDITION.search(text) or (_CURRENT_EXCLUSIONS.search(text) and not re.search(r"\bunits?\b", text, re.I))):
+            section += " " + text
             continue
         if re.match(r"^(?:\d+(?:\.\d+)+\s+\w|Typical Characteristics|Thermal Information|ESD Ratings)\b", text, re.I):
             section, columns = "", []
@@ -486,7 +533,7 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
         if vin:
             take("MIN", "vin_rec_min", "V")
             take("MAX", "vin_rec_max", "V")
-        elif re.search(r"\bIOUT\b|\bOUTPUT CURRENT\b", label):
+        elif re.search(r"\bIOUT\b|\bOUTPUT CURRENT\b", label) and not _CURRENT_EXCLUSIONS.search(row.quote):
             take("MAX", "iout_max", "mA")
         elif re.search(r"\bTJ\b|\bJUNCTION TEMPERATURE\b", label):
             take("MIN", "tj_min", "°C")
@@ -497,10 +544,11 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
             else:
                 take("MIN", "cout_nominal_min_uf", "uF", "recommended output capacitor value (nameplate)")
     else:
-        if re.search(r"\b(?:VDO|DROPOUT VOLTAGE|DROP-OUT VOLTAGE)\b", label):
+        if re.search(r"\b(?:VDO|VDROP|DROPOUT VOLTAGE|DROP-OUT VOLTAGE)\b", label):
             if not voltage:
                 return
-            if temperature and not re.search(r"\bT_?J\b", cond, re.I):
+            if temperature and (not _TEMP_CONDITION.search(cond.translate(_DASH))
+                                or dropout_temperature(temperature) != dropout_temperature(cond)):
                 cond = (cond + ", " + temperature).strip(", ")
             if dropout_notes and dropout_current_ma(cond) is None:
                 marker = re.search(r"dropout voltage\s*\((\d+)\)", row.label, re.I)
@@ -515,7 +563,7 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
                 if param:
                     dropouts.append(param)
                     break
-        elif re.search(r"\bMAXIMUM OUTPUT CURRENT\b", label):
+        elif re.search(r"\bMAXIMUM OUTPUT CURRENT\b", label) and sheet.manufacturer == "Microne":
             take("TYP", "iout_max", "mA")
         elif re.search(r"\b(?:VHI|VIH|VCEH|VEN\(HI\)|HIGH INPUT THRESHOLD|EN(?:ABLE)? (?:PIN )?HIGH)\b", label) or "VEN(HI)" in label:
             take("MIN", "ven_ih_min", "V")
@@ -577,15 +625,16 @@ def _thermal_metric(sheet, table, words, n, section, drawing):
     for header in grid:
         if not any("THERMAL METRIC" in s for s in header) or "UNIT" not in header:
             continue
-        col = next((i for i, s in enumerate(header) if s.split()[:1] == [drawing]), None)
-        if col is None:
+        matched = [i for i, s in enumerate(header) if s.split()[:1] == [drawing]]
+        if len(matched) != 1:
             return
+        col = matched[0]
         for row in grid:
             if "Junction-to-ambient thermal resistance" not in row or row[header.index("UNIT")] != "°C/W":
                 continue
-            if "PCB" in header and row[header.index("PCB")] != "JEDEC":
+            if _OTHER_THERMAL.search(" ".join(row)) or "PCB" in header and row[header.index("PCB")] != "JEDEC":
                 continue
-            if re.fullmatch(_NUM, row[col]):
+            if re.fullmatch(_NUM, row[col]) and float(row[col]) > 0:
                 basis = "JEDEC" if "PCB" in header else ""
                 condition = " ".join(filter(None, (drawing, basis)))
                 # Quote the printed metric row in column order. The merged PCB and unit
@@ -665,6 +714,348 @@ def _read_tables(doc, pages, sheet, style, drawing, codes):
     _choose_dropout(sheet, dropouts)
 
 
+def _fallback_rows(table, words, *, accept_rating_col=False):
+    """Read ruled tables including vendor headers like Rating/Ratings/Limit/Value."""
+    col_map = dict(_COL_NAMES)
+    if accept_rating_col:
+        col_map.update({"rating": "MAX", "ratings": "MAX", "limit": "MAX", "limits": "MAX", "value": "MAX"})
+    headers = cols = None
+    header_idx = 0
+    for idx, hrow in enumerate(table.rows[:3]):
+        cand_headers = {cell: _words_text(_in_rect(words, cell)) for cell in hrow.cells if cell}
+        cand_cols = {}
+        for cell, name in cand_headers.items():
+            key = col_map.get(name.lower().strip().rstrip("."))
+            if key in cand_cols:
+                # Repeated MAX/MIN/UNIT requires an explicit variant-to-column map.
+                return
+            if key:
+                cand_cols[key] = cell
+        if "UNIT" in cand_cols and ({"MIN", "MAX", "TYP"} & cand_cols.keys()):
+            headers, cols, header_idx = cand_headers, cand_cols, idx
+            break
+    if not cols:
+        return
+    value_start = min(c[0] for c in cols.values())
+    condition_start = next((c[0] for c, h in headers.items() if "condition" in h.lower()), value_start)
+    bounds = {key: [cell[0], cell[2]] for key, cell in cols.items()}
+    ordered = sorted(cols, key=lambda key: cols[key][0])
+    for left, right in zip(ordered, ordered[1:]):
+        ink = _in_rect(words, cols[left])
+        edge = max(bounds[right][0], max((w[2] for w in ink), default=bounds[right][0]))
+        bounds[left][1] = bounds[right][0] = edge
+    cells = sorted(table.cells)
+    contents = {}
+
+    def cell_text(cell):
+        if cell not in contents:
+            contents[cell] = _words_text(_in_rect(words, cell))
+        return contents[cell]
+
+    starts = [r.bbox[1] for r in table.rows[header_idx + 1:]] + [table.bbox[3]]
+    for top, bottom in zip(starts, starts[1:]):
+        mid = (top + bottom) / 2
+        active = [c for c in cells if c[1] <= mid < c[3]]
+        label = " ".join(cell_text(c) for c in active if c[0] < condition_start - 1).strip()
+        conditions = [cell_text(c) for c in active if condition_start - 1 <= c[0] < value_start - 1]
+        values = {k: _words_text(_in_rect(words, (left, top, right, bottom)))
+                  for k, (left, right) in bounds.items() if k != "UNIT"}
+        ux = (cols["UNIT"][0] + cols["UNIT"][2]) / 2
+        unit = next((_words_text(_in_rect(words, (bounds["UNIT"][0], c[1], c[2], c[3])))
+                     for c in active if c[0] <= ux < c[2]), "")
+        printed = _in_rect(words, (table.bbox[0], top, table.bbox[2], bottom))
+        quote = "\n".join(_words_text(line) for line in _line_words(printed))
+        yield _Row(label, conditions, values, unit, quote)
+
+
+def _norm_pkg_token(pkg: str) -> str:
+    compact = re.sub(r"[\s_-]+", "", pkg.upper())
+    return {"SOT233": "SOT23", "SOT23": "SOT23", "SOT235": "SOT235", "SOT25": "SOT235"}.get(compact, compact)
+
+
+def _fallback_pin_table(doc, pages, sheet):
+    """Extract numbered pinout from Pin Assignment/Descriptions tables when package is uniquely known."""
+    if not sheet.package or sheet.pinout:
+        return
+    target_pkg = _norm_pkg_token(sheet.package)
+    for page_number, page_text in enumerate(pages[:6], 1):
+        if not re.search(r"pin\s+(?:assignment|descriptions?|configuration|functions?)", page_text, re.I):
+            continue
+        page = doc[page_number - 1]
+        words = page.get_text("words")
+        for table in page.find_tables().tables:
+            grid = _cell_grid(table, words)
+            if len(grid) < 3:
+                continue
+            pkg_col = name_col = header_end = None
+            for r_idx, row in enumerate(grid[:3]):
+                for c_idx, cell in enumerate(row):
+                    up = cell.strip().upper()
+                    if up in ("PIN NAME", "NAME", "SYMBOL") and name_col is None:
+                        name_col = c_idx
+                    if pkg_col is None and up and _norm_pkg_token(up) == target_pkg:
+                        pkg_col = c_idx
+                        header_end = r_idx + 1
+            if pkg_col is None or name_col is None or header_end is None:
+                continue
+            pins = {}
+            quotes = [" ".join(r).strip() for r in grid[:header_end] if any(r)]
+            for row in grid[header_end:]:
+                num = row[pkg_col].strip() if pkg_col < len(row) else ""
+                name = row[name_col].strip().upper() if name_col < len(row) else ""
+                if not re.fullmatch(r"[1-9]\d*", num) or not name or name in ("-", "—", "–"):
+                    continue
+                if num in pins:
+                    pins = {}
+                    break
+                pins[num] = "NC" if name == "N/C" else name
+                quotes.append(" ".join(c for c in row if c).strip())
+            if pins and "package_pin_count" in sheet.params:
+                ev_res = _pin_evidence(sheet, pins, quotes, page_number, "Pin Descriptions", sheet.package)
+                if ev_res:
+                    sheet.pinout, sheet.params["pinout"] = ev_res
+                    return
+
+
+_GENERIC_HEADING = re.compile(
+    r"\b(absolute maximum ratings|(?:recommended )?operating (?:conditions|ratings)|"
+    r"(?:electrical|dc) (?:characteristics|specifications)|thermal information)\b", re.I,
+)
+_JA = re.compile(r"(?:\bR\s*θ?\s*JA\b|θ\s*JA\b|\bjunction[\s-]+to[\s-]+ambient\b)", re.I)
+_OTHER_THERMAL = re.compile(
+    r"(?:\b(?:case|board)\b|junction[\s-]+to[\s-]+(?:case|board)|[θΨ]\s*J[CBT]\b|\bR\s*J[CBT]\b)", re.I,
+)
+_THERMAL_PACKAGE = re.compile(
+    r"\b(?:SOT\s*-?\s*(?:23(?:\s*-\s*\d+)?|25|223|89)|TO\s*-?\s*\d+|USP-6B|(?:WSON|DFN|QFN|SOIC)(?:-\d+)?)\b", re.I,
+)
+
+
+def _single_ja(line, package):
+    """No neighbouring-line joins. Count all numeric tokens after removing the exact package."""
+    if not package or not _JA.search(line) or _OTHER_THERMAL.search(line):
+        return None
+    packages = _THERMAL_PACKAGE.findall(line)
+    if len(packages) != 1 or _norm_pkg_token(packages[0]) != _norm_pkg_token(package):
+        return None
+    rest = _THERMAL_PACKAGE.sub(" ", line.translate(_DASH))
+    m = re.search(r"(?<![\w.+-])(\d+(?:\.\d+)?)\s*°\s*C\s*/\s*W\b", rest, re.I)
+    if m and len(re.findall(_NUM, rest)) == 1 and float(m[1]) > 0:
+        return float(m[1])
+    return None
+
+
+def _generic_current(sheet, pages, grade_ok):
+    found = []
+    section = "Device title"
+    for n, text in enumerate(pages[:2], 1):
+        paragraph = []
+
+        def collect():
+            quote = _clean(" ".join(paragraph))
+            paragraph.clear()
+            if (not quote or _CURRENT_EXCLUSIONS.search(section) or _GENERIC_HEADING.search(section)
+                    or _ORDER_HEADER.fullmatch(section)):
+                return
+            for sentence in re.split(r"(?<!typ\.)(?<!Typ\.)(?<!TYP\.)(?<=\.)\s+(?=[A-Z])", quote):
+                rating = _fallback_rated_load_current(sentence)
+                if rating and grade_ok(sentence) and not re.search(r"\d+(?:\.\d+)?\s*V\s+type", sentence, re.I):
+                    value, kind, original = rating
+                    ev = _citation(sheet, n, section, "Rated output current", original)
+                    found.append(_parameter("iout_max", value, "mA", kind, ev, "datasheet rated load current"))
+
+        for line in text.splitlines():
+            line = _clean(line)
+            if (_SECTION_END.match(line) or _ORDER_HEADER.fullmatch(line)
+                    or re.fullmatch(r"(?:[\d.]+\s+)?(?:General Description|Applications?|Abs\.? Max(?:imum)?(?: Ratings)?)", line, re.I)):
+                collect()
+                section = line
+            elif line:
+                paragraph.append(line)
+        collect()
+    if found and len({p.value for p in found}) == 1:
+        sheet.params["iout_max"] = found[0]
+
+
+def _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant):
+    """One path for ruled and unruled rows. Both inherit the same variant and temperature gates."""
+    dropouts, ambiguous, thermal = [], set(), []
+    for n, page in enumerate(doc, 1):
+        words = page.get_text("words")
+        parsed = []
+        rows = []
+        for table in page.find_tables().tables:
+            before = page.get_text("text", clip=(0, 0, page.rect.width, table.bbox[1]), sort=True)
+            headings = list(_GENERIC_HEADING.finditer(before))
+            if not headings:
+                continue
+            parsed.append(table.bbox)
+            intro = before[before.rfind("\n", 0, headings[-1].start()) + 1:]
+            for header in table.rows[:3]:
+                title = _words_text(_in_rect(words, header.bbox))
+                if _TEMP_CONDITION.search(title.translate(_DASH)) or re.search(rf"\b{re.escape(family)}", title, re.I):
+                    intro += " " + title
+                if re.search(r"\bunits?\b", title, re.I):
+                    break
+            absolute = headings[-1][0].lower().startswith("absolute")
+            for row in _fallback_rows(table, words, accept_rating_col=absolute):
+                rows.append((_clean(intro), row))
+        outside = [w for w in words if not any(x0 <= (w[0] + w[2]) / 2 < x1 and y0 <= (w[1] + w[3]) / 2 < y1
+                                               for x0, y0, x1, y1 in parsed)]
+        rows.extend(_plain_rows(outside, generic=True))
+        for heading, row in rows:
+            match = _GENERIC_HEADING.search(heading)
+            if not match or "thermal" in match[0].lower():
+                continue
+            context = " ".join([heading, row.label, *row.conditions])
+            if not grade_ok(context):
+                continue
+            variants = re.findall(rf"\b({re.escape(family)}[A-Z0-9]+)\b", context, re.I)
+            if any(v.upper() != variant for v in variants):
+                continue
+            section = heading if _SPEC_HEADING.fullmatch(heading) else match[0]
+            label = row.label.upper().replace("_", "")
+            if re.search(r"\bIOUT\b|OUTPUT CURRENT", label.replace("_", "")):
+                if "operating" not in section.lower() or _CURRENT_EXCLUSIONS.search(context + " " + row.quote):
+                    continue
+            if match[0].lower() == _ABS:
+                raw = row.values.get("MAX", "").translate(_DASH)
+                span = re.fullmatch(rf"{_NUM}\s*(?:to|~|～)\s*({_NUM})", raw, re.I)
+                if span:
+                    row.values["MAX"] = span[1]
+            temperature = ", ".join(m[0] for m in _TEMP_CONDITION.finditer(heading.translate(_DASH)))
+            _read_row(sheet, n, section, row, "", set(), temperature, "", dropouts, ambiguous, clause=heading)
+        for line in pages[n - 1].splitlines():
+            theta = _single_ja(line, sheet.package)
+            if theta is not None:
+                ev = _citation(sheet, n, "Thermal Information", "Junction-to-ambient thermal resistance", _clean(line))
+                thermal.append(_parameter("rtheta_ja", theta, "°C/W", NOM, ev, sheet.package))
+        if not sheet.pinout and sheet.package:
+            pins = _plain_pin_table(sheet, words, n)
+            if pins:
+                sheet.pinout, sheet.params["pinout"] = pins
+    if len(thermal) == 1:
+        sheet.params["rtheta_ja"] = thermal[0]
+    _choose_dropout(sheet, dropouts)
+    return ambiguous
+
+
+def _extract_generic_ldo_fallback(doc, pages, sheet, *, listed=False):
+    """Family, documented voltage option and orderable identity are independent."""
+    front = "\n".join(pages[:3])
+    part_up = sheet.part_number
+    family_match = re.match(r"[A-Z]+\d+", part_up)
+    if not family_match or not re.search(rf"\b{family_match[0]}(?!\d)", front, re.I):
+        return listed
+    family = family_match[0]
+    variant = part_up.split("-")[0]
+    suffix = re.fullmatch(rf"{family}[A-Z0-9]*-(\d+(?:\.\d+)?)[A-Z0-9]*", part_up)
+    xc = re.fullmatch(r"XC6206P(\d{2})([12])(MR|PR)(-G)?", part_up)
+    fixed_voltage = None
+    if "vout_nom" in sheet.params:
+        fixed_voltage = sheet.params["vout_nom"].value
+    elif suffix:
+        fixed_voltage = float(suffix[1]) / (10 if len(suffix[1]) == 2 and "." not in suffix[1] else 1)
+    elif xc:
+        fixed_voltage = int(xc[1]) / 10
+    if fixed_voltage is None and not listed:
+        return False
+    grade_pattern = re.compile(rf"\b{re.escape(family)}[A-Z0-9]*[- ](\d+(?:\.\d+)?|ADJ)\b", re.I)
+
+    def grade_ok(text):
+        grades = grade_pattern.findall(text)
+        return all(v.upper() != "ADJ" and fixed_voltage is not None
+                   and math.isclose(float(v), fixed_voltage) for v in grades)
+
+    decoded = False
+    for n, text in enumerate(pages, 1):
+        if xc and re.search(r"Ordering Information|Product Classification", text, re.I):
+            voltage = re.search(r"Output Voltage\s+(\d{2})\s*[~–-]\s*(\d{2})[^\n]*VOUT:\s*3\.0V[^\n]*", text, re.I)
+            accuracy = re.search(rf"(?m)^\s*(?:[③3]?\s*Accuracy\s+)?{xc[2]}\s+[+±]\s*{xc[2]}%[^\n]*", text, re.I)
+            package_code = re.search(rf"\b{xc[3]}{xc[4] or ''}\s+(SOT-23|SOT-89)\b", text, re.I)
+            template = re.search(r"XC6206P\s*①②③④⑤-⑥", text)
+            if (template and voltage and int(voltage[1]) <= int(xc[1]) <= int(voltage[2]) and accuracy and package_code
+                    and fixed_voltage >= (2.0 if xc[2] == "1" else 1.5)):
+                decoded = True
+                sheet.package = package_code[1].upper()
+                ev = _citation(sheet, n, "Ordering Information", template[0], package_code[0])
+                sheet.params["package_pin_count"] = _parameter("package_pin_count", 3, "pins", NOM, ev)
+                ev = _citation(sheet, n, "Ordering Information", _clean(accuracy[0]), voltage[0])
+                sheet.params["vout_nom"] = _parameter("vout_nom", fixed_voltage, "V", NOM, ev)
+        for line in text.splitlines():
+            if fixed_voltage is None or "vout_nom" in sheet.params:
+                continue
+            if not re.search(r"\b(?:fixed (?:output )?voltages?|output voltage(?:s| options)?|VOUT|fixed output)\b", line, re.I):
+                continue
+            if not re.search(rf"(?<![\d.]){re.escape(f'{fixed_voltage:g}')}(?:\.0+)?\s*V\b", line, re.I):
+                continue
+            if grade_ok(line) and not re.search(r"\b(?:ADJ|test|typical|input|dropout)\b", line, re.I):
+                ev = _citation(sheet, n, "Output voltage options", "Fixed output grade", _clean(line))
+                sheet.params["vout_nom"] = _parameter("vout_nom", fixed_voltage, "V", NOM, ev)
+
+    package_patterns = (
+        (r"\bSOT\s*-?\s*23\s*-?\s*5\b|\bSOT25\b", "SOT-23-5", 5),
+        (r"\bSOT\s*-?\s*23\s*-?\s*3\b", "SOT-23-3", 3),
+        (r"\bSOT\s*-?\s*23\b(?!\s*-\s*\d)", "SOT-23", 3),
+        (r"\bSOT\s*-?\s*223\b", "SOT-223", 3),
+        (r"\bTO\s*-?\s*252\b", "TO-252", 3),
+        (r"\bTO\s*-?\s*220\b", "TO-220", 3),
+        (r"\bTO\s*-?\s*263\b", "TO-263", 3),
+        (r"\bSOT\s*-?\s*89\b", "SOT-89", 3),
+        (r"\bUSP\s*-?\s*6B\b", "USP-6B", 6),
+        (r"\bWSON\b", "WSON", None),
+        (r"\bDFN(?:\s*-?\s*\d+(?:\s*[x×]\s*\d+(?:\s*[x×]\s*[\d.]+)?\s*mm)?)?\b", "DFN", None),
+    )
+    # 1) Try explicit Ordering Information code -> package mapping (e.g. K : SOT-23-5, MR SOT-23).
+    if not sheet.package:
+        after_family = part_up[len(family_match[0]):]
+        prefix_code = re.match(r"([A-Z]{1,3})(?=-)", after_family)
+        suffix_code = re.search(r"([A-Z]{2,3})(?:-[A-Z0-9]+)?$", part_up)
+        candidate_codes = {m[1] for m in (prefix_code, suffix_code) if m}
+        if candidate_codes:
+            matched_pkgs = []
+            for p_idx, page_text in enumerate(pages, 1):
+                if not re.search(r"ordering\s+information|product\s+classification", page_text, re.I):
+                    continue
+                for line in page_text.splitlines():
+                    for code_tok in candidate_codes:
+                        for pattern, pkg_name, pins in package_patterns:
+                            m_map = re.search(rf"(?<![A-Z0-9]){re.escape(code_tok)}(?:\s*-\s*[A-Z0-9]+)?\s*(?::|\s{{2,}})\s*({pattern})", line, re.I)
+                            if m_map:
+                                matched_pkgs.append((pkg_name, pins, p_idx, _clean(line)))
+            unique_mapped = {(p, pins) for p, pins, _, _ in matched_pkgs}
+            if len(unique_mapped) == 1:
+                pkg_name, pins, p_idx, quote = matched_pkgs[0]
+                sheet.package = pkg_name
+                ev = _citation(sheet, p_idx, "Ordering Information", f"Package ({pkg_name})", quote)
+                if pins:
+                    sheet.params.setdefault("package_pin_count", _parameter("package_pin_count", pins, "pins", NOM, ev))
+
+    # 2) Fall back to front-page package ONLY if literally one distinct package exists in the entire front section.
+    if not sheet.package:
+        found = {}
+        for pattern, package, pins in package_patterns:
+            match = re.search(pattern, front, re.I)
+            if match:
+                norm_key = _norm_pkg_token(package)
+                if norm_key not in found:
+                    line = next((line.strip() for line in front.splitlines() if match[0] in line), match[0])
+                    found[norm_key] = (package, pins, line)
+        if len(found) == 1:
+            package, pins, quote = next(iter(found.values()))
+            sheet.package = package
+            page_number = next(i for i, text in enumerate(pages[:3], 1) if quote in text)
+            ev = _citation(sheet, page_number, "Package Information", "Package", quote)
+            if pins:
+                sheet.params.setdefault("package_pin_count", _parameter("package_pin_count", pins, "pins", NOM, ev))
+
+    _fallback_pin_table(doc, pages, sheet)
+
+    ambiguous = _generic_ldo_rows(doc, pages, sheet, family, grade_ok, variant)
+    if "iout_max" not in sheet.params and "iout_max" not in ambiguous:
+        _generic_current(sheet, pages, grade_ok)
+    return listed or decoded
+
+
 def _choose_dropout(sheet, dropouts):
     if dropouts:
         low, high = sheet.params.get("tj_min"), sheet.params.get("tj_max")
@@ -687,6 +1078,12 @@ def _document_identity(front, meta):
     elif re.search(r"\bmicrone\.com\.cn\b", front, re.I):
         maker = "Microne"
         revision = re.search(r"\bV\d+(?:\.\d+)*\b(?=[ \t]+www\.microne\.com\.cn)", front, re.I)
+    elif re.search(r"\bTorex\b|\bETR\d{4}[_-]\d+\b", front, re.I):
+        maker = "Torex Semiconductor"
+        revision = re.search(r"\bETR\d{4}[_-]\d+\b", front)
+    elif re.search(r"\bslkormicro\.com\b|\bSLKOR\b", front, re.I):
+        maker = "SLKOR"
+        revision = re.search(r"\bRev(?:ision)?\.?\s*[A-Z0-9]+(?:\.\d+)*\b", front, re.I)
     else:
         if re.search(r"Texas Instruments", front + str(meta.get("author", "")), re.I):
             maker = "Texas Instruments"
@@ -718,6 +1115,7 @@ def _catalog_order(doc, pages, sheet):
     # The Selection Guide diagram labels the optional final "-N" as Product Category.
     # The adjacent voltage/package table lists the exact base MPN including the environment mark.
     part = sheet.part_number.removesuffix("-N") if micro else sheet.part_number
+    saw_table = False
     for n, page_text in enumerate(pages, 1):
         if not any(s.strip() == heading for s in page_text.splitlines()):
             continue
@@ -728,6 +1126,7 @@ def _catalog_order(doc, pages, sheet):
             header = [s.lower() for s in grid[0]]
             if not {part_col, volt_col, "package"} <= set(header):
                 continue
+            saw_table = True
             for row in grid[1:]:
                 if row[header.index(part_col)].upper() != part:
                     continue
@@ -748,14 +1147,14 @@ def _catalog_order(doc, pages, sheet):
                             package_ev = _citation(sheet, n, heading, f"Package / {part}", _clean(option[0]))
                             break
                 if not volts or not _ordered_package(sheet, package, package_ev):
-                    return None
+                    return None, saw_table
                 sheet.params["vout_nom"] = _parameter("vout_nom", float(volts[1]), "V", NOM, ev)
                 if micro:
                     grade = re.match(r"[A-Z]+\d+[A-Z]\d+", part)
-                    return grade[0] if grade else None
+                    return (grade[0] if grade else None), saw_table
                 family = re.match(r"[A-Z]+\d+", part)
-                return f"{family[0]}-{volts[1]}" if family else None
-    return None
+                return (f"{family[0]}-{volts[1]}" if family else None), saw_table
+    return None, saw_table
 
 
 def _richtek_voltage(code, block):
@@ -779,6 +1178,7 @@ def _richtek_voltage(code, block):
 
 
 def _richtek_order(doc, pages, sheet):
+    saw_table = False
     for n, text in enumerate(pages, 1):
         if "Ordering Information" not in text:
             continue
@@ -786,6 +1186,7 @@ def _richtek_order(doc, pages, sheet):
         prefix = next((b for b in blocks if re.fullmatch(r"[A-Z]+\d+-", b)), None)
         if not prefix:
             continue
+        saw_table = True
         part = re.fullmatch(re.escape(prefix) + r"(\d[A-Z\d])([A-Z])([A-Z]\w*)", sheet.part_number)
         if not part:
             continue
@@ -802,8 +1203,8 @@ def _richtek_order(doc, pages, sheet):
             value, quote = output
             ev = _citation(sheet, n, "Ordering Information", f"Output Voltage / {part[1]}", quote)
             sheet.params["vout_nom"] = _parameter("vout_nom", float(value), "V", NOM, ev)
-            return prefix[:-1]
-    return None
+            return prefix[:-1], saw_table
+    return None, saw_table
 
 
 def _microne_pins(sheet, table, words, n, before):
@@ -908,8 +1309,8 @@ def _single_ratings(sheet, table, words, n, section):
             quote = " ".join(dict.fromkeys(v for v in row if v))
             ev = _citation(sheet, n, section, label, quote)
             sheet.params["vin_abs_max"] = _parameter("vin_abs_max", float(row[ic]), unit, MAX, ev)
-        if ("Junction to Ambient" in label and unit == "°C/W" and row[ic] == sheet.package
-                and ic + 1 < iu and re.fullmatch(_NUM, row[ic + 1])):
+        if ("Junction to Ambient" in label and not _OTHER_THERMAL.search(label) and unit == "°C/W" and row[ic] == sheet.package
+                and ic + 2 == iu and re.fullmatch(_NUM, row[ic + 1])):
             ev = _citation(sheet, n, section, f"{label}, {unit}", " ".join(row[ic:ic + 2]))
             sheet.params["rtheta_ja"] = _parameter("rtheta_ja", float(row[ic + 1]), unit, NOM, ev,
                                                   f"{sheet.package}, {label}")
@@ -939,7 +1340,8 @@ def _listed_ratings(sheet, n, text):
             if label == "Supply Input Voltage" and unit == "V" and not high:
                 sheet.params["vin_abs_max"] = _parameter("vin_abs_max", float(low), unit, MAX, ev)
             packages, _, metric = label.partition(",")
-            if thermal and sheet.package in packages.split("/") and metric.strip() == "θJA" and unit == "°C/W" and not high:
+            if (thermal and not _OTHER_THERMAL.search(thermal) and sheet.package in packages.split("/")
+                    and metric.strip() == "θJA" and unit == "°C/W" and not high):
                 ev.table_or_clause = thermal
                 sheet.params["rtheta_ja"] = _parameter("rtheta_ja", float(low), unit, NOM, ev, label)
         elif _REC in section.lower() and high:
@@ -1066,18 +1468,24 @@ def extract_datasheet(pdf_path: str | Path, part_number: str, *,
                 front = "\n".join(pages[:2])
                 sheet.manufacturer, sheet.doc_revision = _document_identity(front, doc.metadata or {})
                 if sheet.manufacturer in ("Diodes Incorporated", "Richtek", "Microne"):
-                    grade = (_richtek_order(doc, pages, sheet) if sheet.manufacturer == "Richtek"
-                             else _catalog_order(doc, pages, sheet))
+                    grade, saw_table = (_richtek_order(doc, pages, sheet) if sheet.manufacturer == "Richtek"
+                                        else _catalog_order(doc, pages, sheet))
                     if grade:
                         _read_catalog(doc, pages, sheet, grade)
                     else:
                         gaps.append("part_number")
+                        if not saw_table:
+                            listed, _, _, _, _ = _order_information(sheet, pages)
+                            if _extract_generic_ldo_fallback(doc, pages, sheet, listed=listed):
+                                gaps.remove("part_number")
                 else:
                     verified, family, style, drawing, codes = _order_information(sheet, pages)
                     if not verified:
                         gaps.append("part_number")
-                    if verified or family:
+                    if family or (drawing and any("Device Nomenclature" in page for page in pages)):
                         _read_tables(doc, pages, sheet, style, drawing, codes)
+                    elif _extract_generic_ldo_fallback(doc, pages, sheet, listed=verified):
+                        gaps = [gap for gap in gaps if gap != "part_number"]
         except (fitz.FileDataError, OSError):
             gaps.extend(("datasheet_file", "part_number"))
     _finish(sheet, gaps)
@@ -1123,11 +1531,11 @@ def load_evidence_json(path: str | Path, base: DeviceSpecSheet | None = None) ->
             marker = f"[JSON: {Path(path).name}]"
             if marker not in (ev.table_or_clause or ""):
                 ev.table_or_clause = f"{ev.table_or_clause or ''} {marker}".strip()
-    # A missing file/ordering entry can be supplied by a curated, cited orderable entry.
+    # An overlay cannot establish orderability by adding a package or relabelling a family.
     gaps = set(base.missing_fields if base else ()) - set(incoming)
     gaps.difference_update(k for k in data if data[k] and k != "part_number")
-    if "package_pin_count" in incoming:
-        gaps.discard("part_number")
+    if base and "part_number" in base.missing_fields:
+        gaps.add("part_number")
     gaps.update(data.get("missing_fields", ()))
     return _finish(sheet, sorted(gaps))
 

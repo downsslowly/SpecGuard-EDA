@@ -90,7 +90,9 @@ def test_mosfet_uses_printed_steady_state_column_at_covering_ambient(ambient):
     assert checks["id_max"].margin == -0.4 and "-0.40 A" in checks["id_max"].formula
     assert checks["rds_on_power"].margin == -0.00875 and "0.46 - 0.46875" in checks["rds_on_power"].formula
     assert "2.1" in checks["id_max"].evidence[0].quote and "70 °C" in checks["id_max"].evidence[0].quote
-    assert result.condition.ambient_temp_max_c == ambient and not result.warnings
+    assert result.condition.ambient_temp_max_c == ambient
+    assert any("正温度系数" in w for w in result.warnings)
+    assert result.signoff_scope == "ambient_derated_25c_rdson_unverified"
 
 
 def test_missing_hot_rating_is_reported_independently_for_id_and_pd():
@@ -228,8 +230,19 @@ def test_partial_pin_map_is_missing_evidence_even_if_both_partial_maps_match():
         assert "candidate.pinout" in result.checks[0].missing_evidence
 
 
+def _cite_mechanical_fields(sheet):
+    sheet.doc_revision = sheet.doc_revision or "Test A"
+    for key, quote in (("package_pin_count", sheet.package), ("pinout", str(sheet.pinout))):
+        sheet.params[key] = SpecParameter(
+            name=key, value=len(sheet.pinout), unit="pins", value_type=SpecValueType.NOMINAL,
+            evidence=EvidenceRef(part_number=sheet.part_number, datasheet_file="fixture", page=1,
+                                 section="Pin configuration", doc_revision=sheet.doc_revision, quote=quote),
+        )
+
+
 def test_empty_generic_constraints_cannot_authorize_a_replacement():
     sheet = DeviceSpecSheet(part_number="TEST", package="TEST-PKG", category="GENERIC", pinout={"1": "IN"})
+    _cite_mechanical_fields(sheet)
     result = evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1"))
     assert result.checks[0].status == SignOffStatus.PASS
     assert result.status == result.checks[1].status == SignOffStatus.MANUAL_REVIEW
@@ -250,11 +263,13 @@ def test_empty_generic_constraints_cannot_authorize_a_replacement():
     (500, "unknown", "max_le", 0.6, "unknown", None, None),
 ])
 def test_generic_constraints_compare_physical_units(spec_value, spec_unit, operator, board_value, board_unit, unit, margin):
-    sheet = DeviceSpecSheet(part_number="IC", package="DIP", pinout={"1": "OUT"})
+    sheet = DeviceSpecSheet(part_number="IC", doc_revision="Test A", package="DIP", pinout={"1": "OUT"})
     sheet.params["rating"] = SpecParameter(
         name="rating", value=spec_value, unit=spec_unit, value_type=SpecValueType.NOMINAL,
-        evidence=EvidenceRef(part_number="IC", datasheet_file="fixture", page=1, section="Operating Conditions"))
+        evidence=EvidenceRef(part_number="IC", datasheet_file="fixture", page=1, section="Operating Conditions",
+                             doc_revision="Test A", quote=f"Rating {spec_value} {spec_unit}"))
     con = GenericConstraint(param_key="rating", title="board limit", operator=operator, board_value=board_value, unit=board_unit)
+    _cite_mechanical_fields(sheet)
     result = evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1", constraints=[con]))
     check = result.checks[-1]
     assert check.margin == margin
@@ -275,10 +290,12 @@ def test_generic_constraints_compare_physical_units(spec_value, spec_unit, opera
 
 @pytest.mark.parametrize("field", ["package_pin_count", "pin_count", "package"])
 def test_mechanical_constraint_alone_cannot_sign_off_an_ic(field):
-    sheet = DeviceSpecSheet(part_number="IC", package="SOT-23-5", pinout={str(n): f"P{n}" for n in range(1, 6)})
+    sheet = DeviceSpecSheet(part_number="IC", doc_revision="Test A", package="SOT-23-5", pinout={str(n): f"P{n}" for n in range(1, 6)})
     sheet.params[field] = SpecParameter(name=field, value=5, unit="pins", value_type=SpecValueType.NOMINAL,
-        evidence=EvidenceRef(part_number="IC", datasheet_file="fixture", page=1, section="Package"))
+        evidence=EvidenceRef(part_number="IC", datasheet_file="fixture", page=1, section="Package",
+                             doc_revision="Test A", quote="5 pins"))
     con = GenericConstraint(param_key=field, operator="eq", board_value=5, unit="pins", title=field)
+    _cite_mechanical_fields(sheet)
     result = evaluate_generic_substitution(sheet, sheet, GenericOperatingCondition(refdes="U1", constraints=[con]))
     assert result.status == SignOffStatus.MANUAL_REVIEW
     assert [(c.check_id, c.missing_evidence[0]) for c in result.checks if c.missing_evidence] == [
@@ -431,6 +448,8 @@ def test_universal_pdf_grounding_verifies_diodes_ap2112_and_blocks_hallucination
         package="SOT-23-5",
         pinout={"1": "IN", "2": "GND", "3": "EN", "4": "NC", "5": "OUT"},
     )
+    _cite_mechanical_fields(orig_ldo)
+    _cite_mechanical_fields(verified)
     u7_ap = evaluate_generic_substitution(
         orig_ldo,
         verified,
@@ -450,7 +469,7 @@ def test_universal_pdf_grounding_verifies_diodes_ap2112_and_blocks_hallucination
 
     # Richtek RT9193-33GB：Pin 4 为 BP（参考噪声旁路）而非 NC，且推荐上限 5.5V -> 双重 REJECT
     rt_sheet = DeviceSpecSheet(
-        part_number="RT9193-33GB",
+        part_number="RT9193-33GB", doc_revision="DS9193-18",
         package="SOT-23-5",
         pinout={"1": "VIN", "2": "GND", "3": "EN", "4": "BP", "5": "VOUT"},
         params={
@@ -467,6 +486,7 @@ def test_universal_pdf_grounding_verifies_diodes_ap2112_and_blocks_hallucination
     )
     rt_verified, rt_rej = verify_grounded_spec_sheet(DS / "rt9193.pdf", rt_sheet)
     assert rt_rej == []
+    _cite_mechanical_fields(rt_verified)
     u7_rt = evaluate_generic_substitution(
         orig_ldo,
         rt_verified,

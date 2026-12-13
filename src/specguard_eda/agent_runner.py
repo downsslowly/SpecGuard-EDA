@@ -20,7 +20,7 @@ from openai import OpenAI
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.compare_engine import DEFAULT_LDO_CANDIDATES, DEFAULT_MOSFET_CANDIDATES, compare_candidates
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
-from specguard_eda.eco_transaction import execute_transactional_eco
+from specguard_eda.eco_transaction import apply_board_provenance_gate, execute_transactional_eco
 from specguard_eda.eprj3_parser import load_board_snapshot, locate_refdes_context
 from specguard_eda.models import (
     BoardSnapshot,
@@ -640,7 +640,9 @@ class SpecGuardToolSession:
         cond = GenericOperatingCondition(**args["condition"])
         ctx = None
         snap = _agent_board(args)
-        if snap and cond.refdes in snap.components:
+        if snap:
+            if cond.refdes not in snap.components:
+                raise ValueError(f"工程中没有位号 {cond.refdes}")
             ctx = locate_refdes_context(snap, cond.refdes)
         res = evaluate_generic_substitution(self.sheets[orig_key], self.sheets[cand_key], cond, ctx)
         return self._record_signoff_results([res], snap, args.get("board_uuid"))
@@ -665,6 +667,8 @@ class SpecGuardToolSession:
 
     def _record_signoff_results(self, results: list[RefdesSignOffResult], snap: BoardSnapshot | None,
                                 board_uuid: str | None) -> dict[str, Any]:
+        if snap is not None:
+            apply_board_provenance_gate(snap, results)
         project = Path(snap.project_dir).resolve() if snap else None
         pcb_uuid = snap.pcb_uuid if snap and board_uuid else None
         self._last_signoff_keys = []
@@ -731,7 +735,7 @@ class SpecGuardToolSession:
             candidate_lcsc_or_name=args["candidate_lcsc_or_name"],
             sandbox_root=args["sandbox_root"],
             board_name=snap.pcb_uuid,
-            dry_run=dry_run,
+            dry_run=dry_run, require_bound_snapshot=True,
         )
         dump = report.model_dump(mode="json")
         self.last_eco_report = dump

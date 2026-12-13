@@ -477,7 +477,8 @@ def test_html_includes_plain_summary_card_and_four_step_guide(client):
 
 
 PIN_NOTE = "已按工程核对记录 SG-Q1-07 确认封装顶视编号及栅、源、漏连接。"
-PIN_ATTESTATION = {"target": "original", "field": "pinout", "value": {"1": "G", "2": "S", "3": "D"}, "note": PIN_NOTE}
+PIN_ATTESTATION = {"target": "original", "field": "pinout", "value": {"1": "G", "2": "S", "3": "D"},
+                   "reviewer": "EE-QA", "note": PIN_NOTE}
 
 
 def test_cli_grants_only_named_external_projects_and_revalidates_trees(repo, tmp_path):
@@ -631,7 +632,8 @@ def test_upload_rejects_linked_file_and_directory(tmp_path):
 def test_new_candidate_accepts_engineer_library_number(client, part, pdf, preset):
     args = {"preset": preset, "cand_pdf": pdf, "cand_part": part, "candidate_lcsc": "C123456"}
     if preset == "case1":
-        args["manual_overrides"] = [{"target": "candidate", "field": field, "value": value, "note": "测试用工程核对记录"}
+        args["manual_overrides"] = [{"target": "candidate", "field": field, "value": value,
+                                     "reviewer": "EE-QA", "note": "测试用工程核对记录"}
                                     for field, value in (("tj_min", -40), ("tj_max", 125), ("cout_min_uf", 1))]
     else:
         args["manual_overrides"] = [PIN_ATTESTATION, {**PIN_ATTESTATION, "target": "candidate"}]

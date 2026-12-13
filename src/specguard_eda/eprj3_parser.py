@@ -284,7 +284,6 @@ def _extract_schematic_page(
                 continue
             if "特殊器件" in dtags and str(merged.get("Add into BOM") or "").lower() == "no":
                 continue
-
             dev_name = (
                 _parse_json_name(merged.get("DeviceName"))
                 or str(dmeta.get("title") or "")
@@ -334,6 +333,8 @@ def _extract_schematic_page(
                     no_connect_pins[sp["number"]] = sp["name"]
 
             merged_props = {k: v for k, v in merged.items() if v is not None}
+            bom_flag = str(merged.get("Add into BOM", "yes")).strip().casefold()
+            add_into_bom = bom_flag not in ("no", "false", "0")
             if no_connect_pins:
                 merged_props["_explicit_no_connect_pins"] = no_connect_pins
 
@@ -351,6 +352,7 @@ def _extract_schematic_page(
                 y=cy,
                 rotation=rot,
                 properties=merged_props,
+                add_into_bom=add_into_bom,
                 pin_nets=pin_nets,
                 pin_names=pin_names,
             )
@@ -758,16 +760,45 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
     )
 
 
+_PASSIVE_REFDES_RE = re.compile(
+    r"^(?:LED|FB|TP|SW|KEY|CN|CON|MH|FID|NT|R|C|J|L|D|H|P)\d+", re.I
+)
+
+
 def _parse_voltage_from_net(net_name: Optional[str]) -> Optional[float]:
     if not net_name:
         return None
+    upper = net_name.upper().strip()
+    if (any(re.fullmatch(r"(?:A|D|P)?GND\d*|VSS[A-Z0-9]*", tok) for tok in re.split(r"[^A-Z0-9]+", upper))
+            or re.search(r"[-−]\s*(?:\d|V\d)", upper)):
+        return None
     values = []
-    for token in net_name.upper().split("_"):
-        match = re.fullmatch(r"([0-9]{1,3})V([0-9]{0,3})|V([0-9]{1,3})P([0-9]{1,3})", token)
+    for raw_token in re.split(r"[_\s/]+", upper):
+        if not raw_token or raw_token.startswith("-"):
+            continue
+        token = re.sub(r"^(?:VCC|VDD|VBUS|VIN|VOUT|PWR|RAIL)", "", raw_token)
+        if re.fullmatch(r"P[0-9]+V[0-9]*", token):
+            token = token[1:]
+        match = (re.fullmatch(r"\+?([0-9]{1,3})\.([0-9]{1,3})V", token)
+                 or re.fullmatch(r"\+?([0-9]{1,3})V([0-9]{0,3})", token)
+                 or re.fullmatch(r"V([0-9]{1,3})P([0-9]{1,3})", token))
         if match:
-            whole, fraction, p_whole, p_fraction = match.groups()
-            values.append(float(f"{whole or p_whole}.{fraction or p_fraction or '0'}"))
-    return values[0] if len(values) == 1 else None
+            whole, fraction = match.groups()
+            values.append(float(f"{whole}.{fraction or '0'}"))
+    distinct = set(values)
+    return next(iter(distinct)) if len(distinct) == 1 else None
+
+
+def _is_passive(component):
+    if not _PASSIVE_REFDES_RE.match(component.refdes.strip()):
+        return False
+    pins = {str(name).strip().upper() for name in component.pin_names.values()}
+    label = f"{component.device_name} {component.value or ''} {component.manufacturer_part or ''}"
+    if re.search(r"\b(?:driver|regulator|MOSFET|LDO|controller|protection IC)\b|驱动芯片|保护芯片", label, re.I):
+        return False
+    supply = pins & {"VIN", "IN", "VCC", "VDD", "VDDIO", "VBAT", "PVIN", "V+"}
+    control = any(re.fullmatch(r"(?:V?OUT|EN|ENABLE|SW|FB|GATE|DRV|PWM|DIM|CTRL|SHDN|LED)\d*", p) for p in pins)
+    return not (supply and control or {"G", "D", "S"} <= pins)
 
 
 def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
@@ -782,10 +813,11 @@ def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
             members.setdefault(net, set()).add(ref)
 
     groups = []
-    priority = {"SPLIT_RAIL_HIGH_RISK": 0, "MULTI_INSTANCE_CHECK_RAIL": 1, "SINGLE_INSTANCE_LOW_RISK": 2}
+    priority = {"SPLIT_RAIL_HIGH_RISK": 0, "MULTI_INSTANCE_CHECK_RAIL": 1,
+                "SAME_VOLTAGE_MULTI_RAIL": 2, "SINGLE_INSTANCE_LOW_RISK": 3, "PASSIVE_REVIEW": 4}
     for part, refs in snapshot.bom_groups.items():
         placements = []
-        named_rails = set()
+        voltages = set()
         for ref in refs:
             ctx = locate_refdes_context(snapshot, ref, net_members=members, include_neighbors=False)
             rail = ctx.supply_net
@@ -794,15 +826,25 @@ def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
                 rail = ctx.drain_net
                 voltage = _parse_voltage_from_net(rail)
             if voltage is not None:
-                named_rails.add(rail)
+                voltages.add(round(voltage, 9))
             action = (f"核对 {rail} 的实际电压范围后签核 {ref}。" if voltage is not None
                       else f"确认 {ref} 的供电轨及最高工作电压。")
             placements.append({"refdes": ref, "supply_net": ctx.supply_net, "output_net": ctx.output_net,
                                "drain_net": ctx.drain_net, "voltage_net": rail, "inferred_voltage_v": voltage,
                                "action": action})
-        if len(named_rails) >= 2:
+        passive = all(_is_passive(snapshot.components[ref]) for ref in refs)
+        if passive:
+            risk = "PASSIVE_REVIEW"
+            action = "无源/接插件 · 仅核额定耐压/容值。"
+        elif len(refs) > 1 and any(p["inferred_voltage_v"] is None for p in placements):
+            risk = "MULTI_INSTANCE_CHECK_RAIL"
+            action = "电压标识不完整，逐位号核对实际轨压、极性与负载。"
+        elif len(voltages) >= 2:
             risk = "SPLIT_RAIL_HIGH_RISK"
             action = "供电轨不同，逐位号核对实际电压范围并分别签核。"
+        elif len(refs) > 1 and len(voltages) == 1:
+            risk = "SAME_VOLTAGE_MULTI_RAIL"
+            action = "各位号推断为同一电压，核对负载与手册额定值。"
         elif len(refs) > 1:
             risk = "MULTI_INSTANCE_CHECK_RAIL"
             action = "核对各位号的实际轨压、负载与工况。"
@@ -813,8 +855,10 @@ def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
     # Within each risk class, show active devices with identified outputs before passives.
     groups.sort(key=lambda group: (priority[group["risk"]], not any(p["output_net"] for p in group["placements"]),
                                    group["part"].casefold()))
+    passive_count = sum(group["risk"] == "PASSIVE_REVIEW" for group in groups)
     return {"project_name": snapshot.project_name, "board_name": snapshot.board_name,
             "total_components": len(snapshot.components), "total_bom_groups": len(groups),
+            "active_groups": len(groups) - passive_count, "passive_groups": passive_count,
             "high_risk_groups": sum(group["risk"] == "SPLIT_RAIL_HIGH_RISK" for group in groups),
             "groups": groups}
 

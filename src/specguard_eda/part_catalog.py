@@ -16,15 +16,32 @@ DEFAULT_MOSFET_CANDIDATES = (
     ("ao3400a.pdf", "AO3400A", "C20917"),
 )
 LIBRARY_IDS = {part.upper(): code for _, part, code in (*DEFAULT_LDO_CANDIDATES, *DEFAULT_MOSFET_CANDIDATES) if code}
+# Project owner's catalog check. External conflicts only, never board-verified SKU grants.
+EXTERNAL_PROVENANCE = {
+    "C6186": {"manufacturer": "Advanced Monolithic Systems", "mpn": "AMS1117-3.3",
+              "package": "SOT-223", "source": "LCSC official catalog (C6186)", "verified_at": "2026-12-13"},
+}
+_KNOWN_EXTERNAL_LCSC_OWNERS = {code: p["mpn"] for code, p in EXTERNAL_PROVENANCE.items()}
+LCSC_PARTS = {**_KNOWN_EXTERNAL_LCSC_OWNERS, **{code: part for part, code in LIBRARY_IDS.items()}}
+
+
+def is_verified_catalog_lcsc(part: str, code: str | None) -> bool:
+    """Return True only when (part, code) matches a known catalog mapping."""
+    if not code:
+        return False
+    return LIBRARY_IDS.get(part.strip().upper()) == code.strip()
 
 
 def resolve_candidate_lcsc(part: str, supplied: str | None = None) -> str | None:
-    known = LIBRARY_IDS.get(part.upper())
-    if supplied is None or isinstance(supplied, str) and supplied.strip().upper() == part.upper():
+    known = LIBRARY_IDS.get(part.strip().upper())
+    if supplied is None or isinstance(supplied, str) and supplied.strip().upper() == part.strip().upper():
         return known
     if not isinstance(supplied, str) or not re.fullmatch(r"C[1-9][0-9]{3,}", supplied.strip()):
         raise ValueError("目标立创编号格式应为 C 加至少四位数字，首位非零")
     code = supplied.strip()
     if known and code != known:
         raise ValueError(f"{part} 的已知立创编号为 {known}，与输入编号冲突")
+    owner = LCSC_PARTS.get(code)
+    if owner and owner.upper() != part.strip().upper():
+        raise ValueError(f"{code} 已知属于 {owner}，不能用于 {part}")
     return code

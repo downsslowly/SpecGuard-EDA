@@ -1,10 +1,12 @@
 """SpecGuard-EDA 核心数据契约（跨工程解析、跨手册签核、CLI 事务 ECO 与多模型 Agent 共享）。"""
 from __future__ import annotations
 
+import re
+from datetime import datetime
 from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class SignOffStatus(str, Enum):
@@ -37,6 +39,25 @@ class EvidenceRef(BaseModel):
     quote: str = ""
 
 
+class EngineerAttestation(EvidenceRef):
+    """Request-scoped evidence created after PDF grounding, with no claimed PDF page."""
+
+    section: Literal["Engineer Attestation (人工核对补证)"] = "Engineer Attestation (人工核对补证)"
+    table_or_clause: Literal["[MANUAL_OVERRIDE]"] = "[MANUAL_OVERRIDE]"
+    page: int = Field(default=0, ge=0)
+    datasheet_file: Literal[""] = ""
+    reviewer: str = Field(min_length=1)
+    verified_at: str = Field(min_length=1)
+
+    @field_validator("verified_at")
+    @classmethod
+    def check_timestamp(cls, value: str) -> str:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)", value):
+            raise ValueError("verified_at 必须是含 T 和时区的 ISO-8601 时间戳")
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return value
+
+
 class SpecParameter(BaseModel):
     """单条带单位、数值性质与适用条件的电气规格参数。"""
 
@@ -47,16 +68,7 @@ class SpecParameter(BaseModel):
     unit: str
     value_type: SpecValueType
     condition: Optional[str] = None
-    evidence: EvidenceRef
-
-
-class EngineerAttestation(EvidenceRef):
-    """Request-scoped evidence created after PDF grounding, with no claimed PDF page."""
-
-    section: Literal["Engineer Attestation (人工核对补证)"] = "Engineer Attestation (人工核对补证)"
-    table_or_clause: Literal["[MANUAL_OVERRIDE]"] = "[MANUAL_OVERRIDE]"
-    page: Literal[0] = 0
-    datasheet_file: Literal[""] = ""
+    evidence: EngineerAttestation | EvidenceRef
 
 
 class RdsOnTemperatureLimit(BaseModel):
@@ -75,6 +87,10 @@ class RdsOnTier(EvidenceRef):
     rating_basis: SpecValueType
     temperature_condition: Optional[str] = None
     temperature_limits: list[RdsOnTemperatureLimit] = Field(default_factory=list)
+
+
+class AttestedRdsOnTier(RdsOnTier, EngineerAttestation):
+    """An engineer-verified resistance at one explicitly declared gate voltage."""
 
 
 class MosfetAmbientRating(EvidenceRef):
@@ -96,7 +112,7 @@ class DeviceSpecSheet(BaseModel):
     category: str = "LDO_FIXED"
     pinout: dict[str, str] = Field(default_factory=dict)
     params: dict[str, SpecParameter] = Field(default_factory=dict)
-    rds_on_tiers: list[RdsOnTier] = Field(default_factory=list)
+    rds_on_tiers: list[AttestedRdsOnTier | RdsOnTier] = Field(default_factory=list)
     ambient_ratings: list[MosfetAmbientRating] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
     datasheet_file: Optional[str] = None
@@ -140,7 +156,7 @@ class GenericConstraint(BaseModel):
 
     param_key: str
     title: str
-    operator: str  # "max_le" (board <= spec_max), "min_ge" (board >= spec_min), "eq" (spec == board)
+    operator: Literal["max_le", "min_ge", "capability_ge", "eq"]  # capability_ge means guaranteed min >= board
     board_value: Optional[float] = None
     unit: str
     abs_max_param_key: Optional[str] = None
@@ -165,9 +181,9 @@ class CheckItemResult(BaseModel):
     unit: Optional[str] = None
     formula: str = ""
     reason: str
-    evidence: list[EvidenceRef] = Field(default_factory=list)
+    evidence: list[AttestedRdsOnTier | EngineerAttestation | EvidenceRef] = Field(default_factory=list)
     missing_evidence: list[str] = Field(default_factory=list)
-    selected_rds_on_tier: Optional[RdsOnTier] = None
+    selected_rds_on_tier: Optional[AttestedRdsOnTier | RdsOnTier] = None
     pd_est_w: Optional[float] = None
 
 
@@ -192,6 +208,9 @@ class RefdesSignOffResult(BaseModel):
     signoff_scope: Optional[str] = None
     max_safe_ambient_c: Optional[float] = None
     warnings: list[str] = Field(default_factory=list)
+    evidence_origin: Optional[Literal["demo_preset", "synthetic_demo", "user_json", "pdf_grounded"]] = None
+    project_fingerprint: Optional[str] = None
+    board_uuid: Optional[str] = None
 
 
 class ComponentInstance(BaseModel):
@@ -210,6 +229,7 @@ class ComponentInstance(BaseModel):
     y: Optional[float] = None
     rotation: Optional[float] = None
     properties: dict[str, Any] = Field(default_factory=dict)
+    add_into_bom: bool = True
     pin_nets: dict[str, str] = Field(default_factory=dict)
     pin_names: dict[str, str] = Field(default_factory=dict)
 
