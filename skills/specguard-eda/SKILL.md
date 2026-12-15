@@ -51,7 +51,7 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
   }
 }
 ```
-`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`（含原设计基线风险与联合可行域求解）、`solve_power_branch_eco`（电源支路拓扑提取、同封装输出 MLCC/EN 分压联动求解与多物料原子事务 ECO 规划）、`optimize_board_kitting`（缺料条件下的整板可交付齐套率与多版本 BOM/多板共享库存协同优化，严格服从电气 PASS 硬约束）、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与沙箱 ECO）。所有签核、确认、ECO 与导出交付包绑定唯一 `signoff_batch_id`；默认关闭写盘 ECO（`allow_write_eco=False`），`dry_run=true` 仅复制隔离工作副本并生成预检计划而不修改原工程或调用编辑器写盘，仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认（展示批次号、料号与未核热学风险提示）的多轮审查会话。
+`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`（支持最小信息增益追问剪枝与决策杠杆分级排序）、`apply_manual_attestations`、`analyze_operating_envelope`（含原设计基线风险与联合可行域求解）、`solve_power_branch_eco`（电源支路拓扑提取、同封装输出 MLCC/EN 分压联动求解与多物料原子事务 ECO 规划）、`optimize_board_kitting`（缺料条件下的整板可交付齐套率与多版本 BOM/多板共享库存协同优化，严格服从电气 PASS 硬约束）、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与沙箱 ECO）。所有签核、确认、ECO 与导出交付包绑定唯一 `signoff_batch_id`；默认关闭写盘 ECO（`allow_write_eco=False`），`dry_run=true` 仅复制隔离工作副本并生成预检计划而不修改原工程或调用编辑器写盘，仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认（展示批次号、料号与未核热学风险提示）的多轮审查会话。
 
 ### 方式 A：零额外依赖本地交互式 Web 工作台（推荐）
 ```powershell

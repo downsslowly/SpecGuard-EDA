@@ -62,6 +62,7 @@ from specguard_eda.pdf_grounding import (
     search_pdf_evidence,
     verify_grounded_spec_sheet,
 )
+from specguard_eda.question_pruner import prune_and_rank_follow_up_questions
 from specguard_eda.reporting import (
     build_manual_rework_guidance,
     render_audit_html,
@@ -222,6 +223,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                         "description": "器件品类（默认 auto 按拓扑与位号自动识别）",
                     },
                     "board_name": {"type": "string", "description": "可选，指定 Board 名称或 UUID"},
+                    "original_part": {"type": "string", "description": "可选，会话中已抽取的原器件料号（与 candidate_part 同时传入时启用最小信息增益追问剪枝）"},
+                    "candidate_part": {"type": "string", "description": "可选，会话中已抽取的候选器件料号（启用后自动剪除已被硬越限/本征冲突支配的零增益提问并按决策杠杆排序）"},
+                    "known_conditions": {"type": "object", "description": "可选，按位号索引的工程师已确认部分工况（如 {'U7': {'vin_max_v': 5.80}}）"},
+                    "require_thermal_check": {"type": "boolean", "description": "可选，LDO 剪枝预检时是否强制要求结温核验"},
                 },
                 "required": ["project_dir", "refdes_list"],
             },
@@ -870,6 +875,42 @@ class SpecGuardToolSession:
                 "questions": q_items,
             })
 
+        orig_part_arg = args.get("original_part")
+        cand_part_arg = args.get("candidate_part")
+        orig_sheet = (self.sheets.get(orig_part_arg) or self.sheets.get("original")) if orig_part_arg else None
+        cand_sheet = (self.sheets.get(cand_part_arg) or self.sheets.get("candidate")) if cand_part_arg else None
+
+        contexts_by_ref = {
+            ref: locate_refdes_context(snap, ref)
+            for ref in refdes_list
+            if ref in snap.components
+        }
+        pruning_report = prune_and_rank_follow_up_questions(
+            drafts,
+            original_sheet=orig_sheet,
+            candidate_sheet=cand_sheet,
+            known_conditions=args.get("known_conditions") if isinstance(args.get("known_conditions"), dict) else None,
+            contexts_by_refdes=contexts_by_ref,
+            field_prompts={**_LDO_FIELD_PROMPTS, **_MOSFET_FIELD_PROMPTS},
+            require_thermal_check=bool(args.get("require_thermal_check", False)),
+        )
+
+        # 若启用了候选感知剪枝，将最小化高优追问视图同步体现在 follow_up_questions，同时保留完整剪枝明细
+        if pruning_report["pruning_enabled"]:
+            follow_up_questions = [
+                {
+                    "refdes": row["refdes"],
+                    "category": row["category"],
+                    "supply_net": row["supply_net"],
+                    "output_net": row["output_net"],
+                    "decision_status_preview": row["decision_status_preview"],
+                    "early_rejected_checks": row["early_rejected_checks"],
+                    "questions": row["questions"],
+                    "pruned_questions": row["pruned_questions"],
+                }
+                for row in pruning_report["per_refdes"]
+            ]
+
         return {
             "ok": True,
             "board_name": snap.board_name,
@@ -878,6 +919,7 @@ class SpecGuardToolSession:
             "drafts": drafts,
             "conditions": [d["condition"] for d in drafts],
             "follow_up_questions": follow_up_questions,
+            "question_pruning": pruning_report,
             "notice": "草案中的电压/电容仅基于原理图网络名与标称容值初推，严禁未经工程师确认直接视作实测最严苛工况。",
         }
 
@@ -1849,6 +1891,16 @@ def _summarize_tool_result(tool_name: str, result: dict[str, Any]) -> dict[str, 
             "board_name": result.get("board_name"),
             "active_groups": result.get("active_groups"),
             "high_risk_groups": result.get("high_risk_groups"),
+        }
+    if tool_name == "draft_operating_conditions":
+        qp = result.get("question_pruning") or {}
+        return {
+            "board_name": result.get("board_name"),
+            "draft_count": len(result.get("drafts") or []),
+            "pruning_enabled": qp.get("pruning_enabled"),
+            "minimal_question_count": qp.get("minimal_question_count"),
+            "pruned_question_count": qp.get("pruned_question_count"),
+            "question_reduction_pct": qp.get("question_reduction_pct"),
         }
     if tool_name == "analyze_operating_envelope":
         env = result.get("envelope") or {}
