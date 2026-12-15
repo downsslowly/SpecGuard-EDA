@@ -263,16 +263,95 @@ def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, 
     return drifts
 
 
-_REQUIRED_PERIPHERALS_RE = re.compile(r"\[required_peripherals=([^\]]+)\]")
+def _extract_required_peripheral_plan(sr: RefdesSignOffResult) -> list[dict[str, Any]]:
+    """读取联合签核（JOINT_PASS_WITH_PERIPHERAL_ECO）结构化绑定的必备外围升级计划。
+
+    严禁从用户可控的 `condition.source_note` 自由文本正则解析安全约束，
+    所有外围位号、角色、目标 MPN 与立创编号必须来自结构化字段 `required_peripheral_plan`。
+    """
+    plan: list[dict[str, Any]] = []
+    for raw in sr.required_peripheral_plan or []:
+        if not isinstance(raw, dict):
+            continue
+        ref = str(raw.get("refdes") or "").strip()
+        if not ref:
+            continue
+        plan.append({
+            "refdes": ref,
+            "role": str(raw.get("role") or "").strip(),
+            "from_part": str(raw.get("from_part") or "").strip(),
+            "from_lcsc": str(raw.get("from_lcsc") or "").strip(),
+            "to_part": str(raw.get("to_part") or "").strip(),
+            "to_lcsc": str(raw.get("to_lcsc") or "").strip().upper(),
+            "footprint": str(raw.get("footprint") or "").strip(),
+        })
+    return plan
 
 
 def _extract_required_peripherals(sr: RefdesSignOffResult) -> list[str]:
-    """解析联合签核（JOINT_PASS_WITH_PERIPHERAL_ECO）绑定的必备外围位号列表。"""
-    note = str((sr.condition.source_note if sr.condition else "") or "")
-    m = _REQUIRED_PERIPHERALS_RE.search(note)
-    if not m:
-        return []
-    return [tok.strip() for tok in m.group(1).split(",") if tok.strip()]
+    """返回联合签核结构化绑定的必备外围位号列表。"""
+    return list(dict.fromkeys(it["refdes"] for it in _extract_required_peripheral_plan(sr)))
+
+
+def _evaluate_reopen_native_audit(
+    reopen_native_audit: Any,
+    baseline_step: dict[str, Any],
+    *,
+    has_pcb: bool,
+) -> tuple[bool, list[str]]:
+    """对客户端重开复验回执执行 fail-closed 检查：缺失任一关键计数字段或任一指标回归均判失败。"""
+    issues: list[str] = []
+    if not isinstance(reopen_native_audit, dict):
+        return False, ["reopen_native_audit 缺失或非对象结构"]
+
+    def _req_int(key: str) -> Optional[int]:
+        if key not in reopen_native_audit:
+            issues.append(f"reopen_native_audit 缺少必填字段 {key}")
+            return None
+        val = reopen_native_audit[key]
+        if type(val) is not int or val < 0:
+            issues.append(f"reopen_native_audit.{key} 非法值: {val!r}")
+            return None
+        return val
+
+    sch_err = _req_int("schDrcErrors")
+    sch_warn = _req_int("schDrcWarnings")
+    base_err = int(baseline_step.get("drcBeforeErrors", 0) or 0)
+    base_warn = int(baseline_step.get("drcBeforeWarnings", 0) or 0)
+    if sch_err is not None and sch_err > base_err:
+        issues.append(f"SCH DRC 错误回归: {base_err} -> {sch_err}")
+    if sch_warn is not None and sch_warn > base_warn:
+        issues.append(f"SCH DRC 警告回归: {base_warn} -> {sch_warn}")
+
+    if "schDrcTotal" in reopen_native_audit and reopen_native_audit["schDrcTotal"] is not None:
+        sch_total = reopen_native_audit["schDrcTotal"]
+        if type(sch_total) is not int or sch_total < 0 or sch_total > base_err + base_warn:
+            issues.append(f"SCH DRC 总数回归: baseline={base_err + base_warn}, after={sch_total!r}")
+
+    if has_pcb:
+        reopen_pcb_state = reopen_native_audit.get("pcbState")
+        if reopen_pcb_state in (None, "", "skipped", "unknown", "incomplete", "missing_pcb"):
+            issues.append(f"PCB 重开状态无效: {reopen_pcb_state!r}")
+        elif baseline_step.get("pcbDrcBeforeState") == "passed" and reopen_pcb_state != "passed":
+            issues.append(f"PCB 重开状态回归: passed -> {reopen_pcb_state!r}")
+
+        pcb_total = _req_int("pcbTotalCount")
+        pcb_failed = _req_int("pcbFailedItems")
+        ratlines = _req_int("ratlinesTotal")
+        base_pcb_v = int(baseline_step.get("pcbDrcBeforeViolations", 0) or 0)
+        base_rat = int(baseline_step.get("ratlinesBefore", 0) or 0)
+        if pcb_total is not None and pcb_total > base_pcb_v:
+            issues.append(f"PCB DRC 违例数回归: {base_pcb_v} -> {pcb_total}")
+        if pcb_failed is not None and pcb_failed > 0:
+            issues.append(f"PCB 重开存在失败检查项: {pcb_failed}")
+        if ratlines is not None and ratlines > base_rat:
+            issues.append(f"PCB 重开飞线数回归: {base_rat} -> {ratlines}")
+        if "pcbViolationsCount" in reopen_native_audit and reopen_native_audit["pcbViolationsCount"] is not None:
+            pv = reopen_native_audit["pcbViolationsCount"]
+            if type(pv) is not int or pv < 0 or pv > base_pcb_v:
+                issues.append(f"PCB 违例计数回归: baseline={base_pcb_v}, after={pv!r}")
+
+    return len(issues) == 0, issues
 
 
 def create_sandbox_copy(
@@ -281,7 +360,7 @@ def create_sandbox_copy(
     *,
     prefix: str = "",
 ) -> Path:
-    """对整个 `.eprj3` 工程目录创建隔离工作副本。"""
+    """对整个 `.eprj3` 工程目录创建隔离工作副本；若复制中途发生磁盘异常则清理半成品目录。"""
     orig = Path(original_dir).resolve()
     if not orig.is_dir():
         raise FileNotFoundError(f"原始工程目录不存在: {orig}")
@@ -293,7 +372,11 @@ def create_sandbox_copy(
     while sandbox.exists():
         sandbox = parent / f"{prefix}{orig.name}_eco_{ts}_{idx}"
         idx += 1
-    shutil.copytree(orig, sandbox)
+    try:
+        shutil.copytree(orig, sandbox)
+    except Exception:
+        shutil.rmtree(sandbox, ignore_errors=True)
+        raise
     return sandbox
 
 
@@ -520,20 +603,10 @@ def execute_transactional_eco(
             board_name=before_snapshot.pcb_uuid,
         )
         baseline_step = cli_steps[0]["result"] if cli_steps else {}
-        reopen_pcb_state = reopen_native_audit.get("pcbState")
-        has_pcb = bool(before_snapshot.pcb_files)
-        pcb_reopen_invalid = has_pcb and (
-            reopen_pcb_state in (None, "", "skipped", "unknown", "incomplete", "missing_pcb")
-            or (baseline_step.get("pcbDrcBeforeState") == "passed" and reopen_pcb_state != "passed")
+        reopen_ok, _reopen_issues = _evaluate_reopen_native_audit(
+            reopen_native_audit, baseline_step, has_pcb=bool(before_snapshot.pcb_files),
         )
-        if (
-            reopen_native_audit.get("schDrcErrors", 0) > baseline_step.get("drcBeforeErrors", 0)
-            or reopen_native_audit.get("schDrcWarnings", 0) > baseline_step.get("drcBeforeWarnings", 0)
-            or reopen_native_audit.get("pcbTotalCount", 0) > baseline_step.get("pcbDrcBeforeViolations", 0)
-            or reopen_native_audit.get("pcbFailedItems", 0) > 0
-            or pcb_reopen_invalid
-            or reopen_native_audit.get("ratlinesTotal", 0) > baseline_step.get("ratlinesBefore", 0)
-        ):
+        if not reopen_ok:
             drc_ok_all = False
 
         # 6. 重开并加载修改后的完整快照，执行四项硬断言审计（含改后目标料号与立创编号精确核对）
@@ -660,6 +733,12 @@ def verify_orthogonal_pad_equivalence(
             if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
                 errors.append(f"引脚 {pin} 新焊盘尺寸无效: w={w}, h={h}")
                 pin_checks.append({"pin": pin, "ok": False, "reason": "invalid_dimensions"})
+                continue
+
+            old_pad_rot = float(bp.get("rotation", 0.0) or 0.0)
+            if not _is_orthogonal(old_pad_rot):
+                errors.append(f"引脚 {pin} 旧焊盘非正交旋转 {old_pad_rot}°，超出受限正交验证范围，转人工复核")
+                pin_checks.append({"pin": pin, "ok": False, "reason": "non_orthogonal_old_pad_rotation"})
                 continue
 
             pad_rot = float(ap.get("rotation", 0.0) or 0.0)
@@ -810,6 +889,7 @@ def execute_multipart_transactional_eco(
     require_bound_snapshot: bool = False,
     required_peripheral_refdes: Optional[list[str]] = None,
     keep_aborted_staging: bool = False,
+    strict_peripheral_plan: bool = False,
 ) -> EcoAuditReport:
     """全有或全无（All-or-Nothing）多物料事务级工作副本 ECO（主器件 + 同封装外围阻容联动）。
 
@@ -884,23 +964,102 @@ def execute_multipart_transactional_eco(
         report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
         return report
 
-    # 必备外围器件绑定校验：JOINT_PASS_WITH_PERIPHERAL_ECO 绝不允许省略外围器件单独替换主芯片
-    plan_peripheral_refs = {it["refdes"] for it in eco_plan_items if it.get("role") != "primary_ic"}
-    required_peripherals: list[str] = []
+    # 结构化联合签核计划绑定校验：严格逐项核对主器件与必备外围位号/角色/目标料号/立创编号，
+    # 拒绝缺失、篡改料号、额外塞入未签核位号或物理位号冲突。
+    signed_periph_by_ref: dict[str, dict[str, Any]] = {}
+    plan_binding_errors: list[str] = []
     for r in primary_refs:
-        required_peripherals.extend(_extract_required_peripherals(sr_by_ref[r]))
+        for pitem in _extract_required_peripheral_plan(sr_by_ref[r]):
+            pref = pitem["refdes"]
+            prev = signed_periph_by_ref.get(pref)
+            if prev is not None and (
+                prev["to_part"].casefold() != pitem["to_part"].casefold()
+                or prev["to_lcsc"].upper() != pitem["to_lcsc"].upper()
+                or (prev["role"] and pitem["role"] and prev["role"] != pitem["role"])
+            ):
+                plan_binding_errors.append(
+                    f"联合签核外围位号 {pref} 存在目标冲突: {prev} vs {pitem}"
+                )
+            else:
+                signed_periph_by_ref[pref] = pitem
+
+    for it in eco_plan_items:
+        if it.get("role") == "primary_ic":
+            pref = it["refdes"]
+            sub_part = str(it.get("to_part") or "").strip()
+            exp_part = sr_by_ref[pref].candidate_part.strip()
+            if sub_part and sub_part.casefold() != exp_part.casefold():
+                plan_binding_errors.append(
+                    f"主器件 {pref} 计划目标料号 {sub_part} 与签核候选 {exp_part} 不符"
+                )
+
+    plan_peripherals = [it for it in eco_plan_items if it.get("role") != "primary_ic"]
+    plan_peripheral_by_ref = {it["refdes"]: it for it in plan_peripherals}
+    required_peripherals = list(signed_periph_by_ref.keys())
     if required_peripheral_refdes:
-        required_peripherals.extend(str(r).strip() for r in required_peripheral_refdes if str(r).strip())
-    required_peripherals = list(dict.fromkeys(required_peripherals))
-    missing_req_peripherals = [p for p in required_peripherals if p not in plan_peripheral_refs]
-    if missing_req_peripherals:
+        for rr in required_peripheral_refdes:
+            tok = str(rr).strip()
+            if tok and tok not in required_peripherals:
+                required_peripherals.append(tok)
+
+    missing_req_peripherals = [p for p in required_peripherals if p not in plan_peripheral_by_ref]
+    enforce_exact_set = bool(signed_periph_by_ref) or strict_peripheral_plan
+    allowed_periph_refs = set(required_peripherals)
+    extra_peripherals = (
+        [p for p in plan_peripheral_by_ref if p not in allowed_periph_refs]
+        if enforce_exact_set
+        else []
+    )
+    periph_mismatches: list[dict[str, Any]] = []
+    for pref, signed in signed_periph_by_ref.items():
+        submitted = plan_peripheral_by_ref.get(pref)
+        if not submitted:
+            continue
+        sub_part = str(submitted.get("to_part") or "").strip()
+        sub_lcsc = str(submitted.get("to_lcsc") or "").strip().upper()
+        sub_role = str(submitted.get("role") or "").strip()
+        if signed["to_part"] and sub_part.casefold() != signed["to_part"].casefold():
+            periph_mismatches.append({
+                "refdes": pref,
+                "field": "to_part",
+                "expected": signed["to_part"],
+                "actual": sub_part,
+            })
+        if signed["to_lcsc"] and sub_lcsc != signed["to_lcsc"]:
+            periph_mismatches.append({
+                "refdes": pref,
+                "field": "to_lcsc",
+                "expected": signed["to_lcsc"],
+                "actual": sub_lcsc,
+            })
+        if signed["role"] and sub_role and sub_role != signed["role"]:
+            periph_mismatches.append({
+                "refdes": pref,
+                "field": "role",
+                "expected": signed["role"],
+                "actual": sub_role,
+            })
+
+    if missing_req_peripherals or extra_peripherals or periph_mismatches or plan_binding_errors:
         report.rolled_back = True
-        report.errors.append(
-            f"多物料 ECO 缺少联合签核绑定的必备外围器件 {missing_req_peripherals}，"
-            "严禁省略外围升级单独替换主芯片，已中止并保全原件。"
-        )
+        if missing_req_peripherals:
+            report.errors.append(
+                f"多物料 ECO 缺少联合签核绑定的必备外围器件 {missing_req_peripherals}，"
+                "严禁省略外围升级单独替换主芯片，已中止并保全原件。"
+            )
+        if extra_peripherals:
+            report.errors.append(
+                f"多物料 ECO 包含未经签核批准的额外外围位号 {extra_peripherals}，已拒绝执行并保全原件。"
+            )
+        if periph_mismatches:
+            report.errors.append(
+                f"多物料 ECO 外围目标料号/立创编号与联合签核绑定计划不符: {periph_mismatches}，已中止并保全原件。"
+            )
+        report.errors.extend(plan_binding_errors)
         report.diffs = {
             "missing_required_peripherals": missing_req_peripherals,
+            "unapproved_extra_peripherals": extra_peripherals,
+            "peripheral_plan_mismatches": periph_mismatches,
             "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
         }
         return report
@@ -1006,6 +1165,15 @@ def execute_multipart_transactional_eco(
                 expected_mpn = sr_by_ref[ref].candidate_part.strip().upper()
                 if not resolved_mpn or resolved_mpn != expected_mpn:
                     raise LcedaCliError(f"主器件 {ref} 库目标料号 {resolved_mpn} 与签核候选 {expected_mpn} 不一致")
+            else:
+                resolved_mpn = (dev.get("manufacturerPart") or dev.get("name") or "").strip().upper()
+                expected_mpn = str(item.get("to_part") or "").strip().upper()
+                if expected_mpn and (not resolved_mpn or resolved_mpn != expected_mpn):
+                    raise LcedaCliError(f"外围器件 {ref} 库目标料号 {resolved_mpn} 与签核计划 {expected_mpn} 不一致")
+                resolved_lcsc = str(dev.get("supplierId") or "").strip().upper()
+                expected_lcsc = str(item.get("to_lcsc") or "").strip().upper()
+                if expected_lcsc and resolved_lcsc and resolved_lcsc != expected_lcsc:
+                    raise LcedaCliError(f"外围器件 {ref} 库立创编号 {resolved_lcsc} 与签核计划 {expected_lcsc} 不一致")
             resolved_devices[ref] = dev
 
         drc_ok_all = True
@@ -1067,20 +1235,10 @@ def execute_multipart_transactional_eco(
             board_name=before_snapshot.pcb_uuid,
         )
         baseline_step = cli_steps[0]["result"] if cli_steps else {}
-        reopen_pcb_state = reopen_native_audit.get("pcbState")
-        has_pcb = bool(before_snapshot.pcb_files)
-        pcb_reopen_invalid = has_pcb and (
-            reopen_pcb_state in (None, "", "skipped", "unknown", "incomplete", "missing_pcb")
-            or (baseline_step.get("pcbDrcBeforeState") == "passed" and reopen_pcb_state != "passed")
+        reopen_ok, _reopen_issues = _evaluate_reopen_native_audit(
+            reopen_native_audit, baseline_step, has_pcb=bool(before_snapshot.pcb_files),
         )
-        if (
-            reopen_native_audit.get("schDrcErrors", 0) > baseline_step.get("drcBeforeErrors", 0)
-            or reopen_native_audit.get("schDrcWarnings", 0) > baseline_step.get("drcBeforeWarnings", 0)
-            or reopen_native_audit.get("pcbTotalCount", 0) > baseline_step.get("pcbDrcBeforeViolations", 0)
-            or reopen_native_audit.get("pcbFailedItems", 0) > 0
-            or pcb_reopen_invalid
-            or reopen_native_audit.get("ratlinesTotal", 0) > baseline_step.get("ratlinesBefore", 0)
-        ):
+        if not reopen_ok:
             drc_ok_all = False
 
         after_snapshot = load_board_snapshot(staging_dir, board_name=before_snapshot.pcb_uuid or board_name)

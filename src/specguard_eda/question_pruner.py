@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from specguard_eda.datasheet_evidence import quantity_in
 from specguard_eda.models import (
     DeviceSpecSheet,
     MosfetOperatingCondition,
@@ -155,9 +156,11 @@ def prune_and_rank_follow_up_questions(
                     and cand_vout is not None
                     and orig_vout.value is not None
                     and cand_vout.value is not None
-                    and abs(float(orig_vout.value) - float(cand_vout.value)) > 1e-6
                 ):
-                    vout_intrinsic_mismatch = True
+                    orig_v = quantity_in(orig_vout.value, orig_vout.unit, "V")
+                    cand_v = quantity_in(cand_vout.value, cand_vout.unit, "V")
+                    if orig_v is not None and cand_v is not None and abs(orig_v - cand_v) > 1e-6:
+                        vout_intrinsic_mismatch = True
 
             for ck in sr.checks:
                 if ck.status == SignOffStatus.REJECT:

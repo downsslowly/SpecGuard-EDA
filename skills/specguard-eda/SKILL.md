@@ -51,7 +51,7 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
   }
 }
 ```
-`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`（支持基于约束支配与字段依赖的确定性追问剪枝与决策杠杆分级排序）、`apply_manual_attestations`、`analyze_operating_envelope`（含原设计基线风险与经确定性引擎重验的联合可行域求解）、`solve_power_branch_eco`（电源支路拓扑提取、对照 `jlcpcb.com/partdetail` 核验的同封装输出 MLCC/EN 分压联动求解与必备外围绑定多物料暂存原子 ECO 规划）、`optimize_board_kitting`（缺料条件下的条件齐套上界与多版本 BOM/多板合单共享库存联合优化，严格服从电气 PASS 硬约束并分离基线风险工程放行套数）、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与支持单/多物料的沙箱 ECO）。所有签核、确认、ECO 与导出交付包绑定对完整手册参数及板级布局敏感的唯一 `signoff_batch_id`；默认关闭写盘 ECO（`allow_write_eco=False`），`dry_run=true` 仅复制隔离工作副本并生成预检计划而不修改原工程或调用编辑器写盘，仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认（展示批次号、料号与未核热学风险提示）的多轮审查会话。
+`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`（支持基于约束支配与字段依赖的确定性追问剪枝与决策杠杆分级排序）、`apply_manual_attestations`、`analyze_operating_envelope`（含原设计基线风险与经确定性引擎重验的联合可行域求解）、`solve_power_branch_eco`（电源支路拓扑提取与精确地网回流核验、对照 `jlcpcb.com/partdetail` 核验的同封装输入/输出 MLCC 与 EN 分压联动求解、结构化 `required_peripheral_plan` 绑定的多物料暂存原子 ECO 规划，以及受限正交旋角 `0°/90°/180°/270°` 且旧/新焊盘均正交下的同编号同网络旧焊盘中心点包含性验证）、`optimize_board_kitting`（缺料条件下的条件齐套上界与多版本 BOM/多板合单共享库存联合优化，严格服从电气 PASS 硬约束、物理外围焊位无冲突与板级身份溯源并分离基线风险工程放行套数）、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与支持单/多物料的沙箱 ECO）。所有签核、确认、ECO 与导出交付包绑定对完整手册参数及板级布局敏感的唯一 `signoff_batch_id`；默认关闭写盘 ECO（`allow_write_eco=False`），`dry_run=true` 仅复制隔离工作副本并生成预检计划而不修改原工程或调用编辑器写盘，仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认（展示批次号、料号与未核热学风险提示）的多轮审查会话。
 
 ### 方式 A：零额外依赖本地交互式 Web 工作台（推荐）
 ```powershell
@@ -134,7 +134,7 @@ specguard mosfet-eco `
 
 Case 2 的历史真机 ECO 记录了 Q1 换 C10488。历史 `bbaa115` 模型日志按 `4.5 V` 档判分。当前 `3.3 V` 驱动按 `2.5 V` 档复算，Vishay 为 `75 mΩ / +0.602 W`，Diodes 为 `120 mΩ / +0.6272 W`。工程师核实 AO3400A 的编号脚序后，可补录 `original.pinout` 与核对说明。Vishay 候选随即得到 Q1 PASS、Q2 REJECT（−4 V），预检拆分 Q1/Q2。
 
-签核或 ECO 命令使用 `--project`、`--out-bom-csv <path>` 导出全板立创配单。ECO 沙箱亦可下载。已知候选的 C 编号须匹配目录记录，其他候选可填 `C[1-9][0-9]{3,}`。配单逐组保留原件、拆出通过位号，回滚时保留原清单。以 Quantity 合计核对板上器件数。
+CLI 中 `signoff`、`eco`、`mosfet-signoff`、`mosfet-eco` 四个命令支持 `--project` 与 `--out-bom-csv <path>` 导出全板立创配单（Web ECO 沙箱与 Agent `export_signoff_deliverables` 亦可导出；联合签核自动拆出结构化绑定的必备外围升级位号）。已知候选的 C 编号须匹配目录记录，其他候选可填 `C[1-9][0-9]{3,}`。配单逐组保留原件、拆出通过位号，回滚时保留原清单。以 Quantity 合计核对板上器件数。
 
 #### Step 5：安全工作包络反推、多厂商横向比选、多模型 6 用例横评与一键离线提交验收
 ```powershell
@@ -155,7 +155,7 @@ specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_self
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-本地 `python -m pytest -q` 实测 549 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+本地 `python -m pytest -q` 实测 562 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 最终必须核验保存重开后的全部硬断言为 `PASS`：
 1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；

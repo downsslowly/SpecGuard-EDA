@@ -21,7 +21,9 @@ from decimal import Decimal, localcontext
 from typing import Any, Optional
 
 from specguard_eda.datasheet_evidence import quantity_in
+from specguard_eda.eco_transaction import _canonical_manufacturer
 from specguard_eda.models import (
+    CheckItemResult,
     DeviceSpecSheet,
     MosfetOperatingCondition,
     OperatingCondition,
@@ -165,6 +167,41 @@ def _build_delta_summary(
     return "；".join(parts) + "。"
 
 
+def _apply_context_provenance_gate(
+    original: DeviceSpecSheet,
+    context: Optional[RefdesContext],
+    result: RefdesSignOffResult,
+) -> RefdesSignOffResult:
+    """当提供板级位号上下文时，强制核验板上实际放置器件与原件手册料号/厂商一致
+    （杜绝如将电容 C2 冒充 LDO TPS7A2033PDBVR 误放行包络或齐套基线）。"""
+    if context is None or context.schematic_component is None:
+        return result
+    comp = context.schematic_component
+    mismatches: list[str] = []
+    placed = (comp.manufacturer_part or comp.device_name or "").strip()
+    if placed.casefold() != original.part_number.strip().casefold():
+        mismatches.append(f"{context.refdes} ORIGINAL_MPN_MISMATCH 板上 {placed or '?'} / 手册 {original.part_number}")
+    board_mfr = comp.properties.get("Manufacturer")
+    c_board = _canonical_manufacturer(str(board_mfr) if board_mfr else None)
+    c_sheet = _canonical_manufacturer(original.manufacturer)
+    if c_board and c_sheet and c_board != c_sheet:
+        mismatches.append(
+            f"{context.refdes} MANUFACTURER_MISMATCH 板上 {board_mfr} / 手册 {original.manufacturer}"
+        )
+    if mismatches:
+        reason = "板上原件与所选手册溯源不符。" + "。".join(mismatches)
+        if not any(c.check_id == "board_provenance" for c in result.checks):
+            result.checks.insert(0, CheckItemResult(
+                check_id="board_provenance",
+                title="板上原件与所选手册溯源一致",
+                status=SignOffStatus.REJECT,
+                reason=reason,
+            ))
+        result.status = SignOffStatus.REJECT
+        result.summary = reason
+    return result
+
+
 def analyze_ldo_envelope(
     original: DeviceSpecSheet,
     candidate: DeviceSpecSheet,
@@ -175,11 +212,19 @@ def analyze_ldo_envelope(
     ambient_corners_c: tuple[float, ...] = _STANDARD_AMBIENTS_C,
 ) -> dict[str, Any]:
     """反推固定输出 LDO 候选件在目标位号上的确定性安全工作包络、原设计基线风险与联合可行域。"""
-    signoff = evaluate_ldo_substitution(
-        original, candidate, condition, context, require_thermal_check=require_thermal_check,
+    signoff = _apply_context_provenance_gate(
+        original,
+        context,
+        evaluate_ldo_substitution(
+            original, candidate, condition, context, require_thermal_check=require_thermal_check,
+        ),
     )
-    orig_signoff = evaluate_ldo_substitution(
-        original, original, condition, context, require_thermal_check=require_thermal_check,
+    orig_signoff = _apply_context_provenance_gate(
+        original,
+        context,
+        evaluate_ldo_substitution(
+            original, original, condition, context, require_thermal_check=require_thermal_check,
+        ),
     )
     checks_by_id = {c.check_id: c for c in signoff.checks}
 
@@ -318,6 +363,9 @@ def analyze_ldo_envelope(
             en_utils.append((ven_ih_min / condition.en_high_min_v) * 100.0)
         else:
             en_utils.append(999.99)
+    ven_rec_max = _param_in(candidate, "ven_rec_max", "V")
+    if condition.en_high_min_v is not None and ven_rec_max and ven_rec_max > 0:
+        en_utils.append((condition.en_high_min_v / ven_rec_max) * 100.0)
     if condition.en_low_max_v is not None and ven_il_max and ven_il_max > 0:
         en_utils.append((condition.en_low_max_v / ven_il_max) * 100.0)
     if en_utils:
@@ -352,8 +400,12 @@ def analyze_ldo_envelope(
             )
         else:
             trial_vin_cond = condition.model_copy(update={"vin_max_v": vin_max_combined_at_board_ta_v})
-            trial_vin_sr = evaluate_ldo_substitution(
-                original, candidate, trial_vin_cond, context, require_thermal_check=require_thermal_check,
+            trial_vin_sr = _apply_context_provenance_gate(
+                original,
+                context,
+                evaluate_ldo_substitution(
+                    original, candidate, trial_vin_cond, context, require_thermal_check=require_thermal_check,
+                ),
             )
             feasible_by_lowering_vin_only = trial_vin_sr.status == SignOffStatus.PASS
             if not feasible_by_lowering_vin_only:
@@ -369,8 +421,12 @@ def analyze_ldo_envelope(
             conflicting_constraints.append("当前环温下热学允许电流已降至 0 mA，单靠限流不可行")
         else:
             trial_iout_cond = condition.model_copy(update={"iout_max_ma": iout_max_combined_at_board_ta_ma})
-            trial_iout_sr = evaluate_ldo_substitution(
-                original, candidate, trial_iout_cond, context, require_thermal_check=require_thermal_check,
+            trial_iout_sr = _apply_context_provenance_gate(
+                original,
+                context,
+                evaluate_ldo_substitution(
+                    original, candidate, trial_iout_cond, context, require_thermal_check=require_thermal_check,
+                ),
             )
             feasible_by_lowering_iout_only = trial_iout_sr.status == SignOffStatus.PASS
             if not feasible_by_lowering_iout_only:
@@ -465,11 +521,32 @@ def analyze_ldo_envelope(
                     else "改用更低热阻封装或同步降压 DC-DC 方案"
                 )
                 if ambient is not None and iout_max_combined_at_board_ta_ma is not None and vin_max_combined_at_board_ta_v is not None:
-                    if feasible_by_lowering_vin_only is False and vin_floor_v is not None:
+                    vin_below_floor = vin_floor_v is not None and vin_max_combined_at_board_ta_v < vin_floor_v - 1e-9
+                    if vin_below_floor:
+                        iout_part = (
+                            f"须将负载降至 ≤ {iout_max_combined_at_board_ta_ma:g} mA，或{rtheta_hint}。"
+                            if feasible_by_lowering_iout_only is True
+                            else f"单靠限流亦无法满足全部约束，须先消除非热学越限并同步将负载降至 ≤ {iout_max_combined_at_board_ta_ma:g} mA 或{rtheta_hint}。"
+                        )
                         extra = (
                             f"在 {ambient:g} °C 下按热学反推最高输入仅 {vin_max_combined_at_board_ta_v:g} V，"
-                            f"低于当前供电下限 {vin_floor_v:g} V（单靠降输入电压联合可行域为空）；"
+                            f"低于当前供电下限 {vin_floor_v:g} V（单靠降输入电压联合可行域为空）；{iout_part}"
+                        )
+                    elif feasible_by_lowering_vin_only is False and feasible_by_lowering_iout_only is False:
+                        extra = (
+                            f"在 {ambient:g} °C 下热学反推上限为 VIN ≤ {vin_max_combined_at_board_ta_v:g} V / "
+                            f"IOUT ≤ {iout_max_combined_at_board_ta_ma:g} mA，但因同时存在其他非热学越限项，"
+                            f"单独降压或单独限流均无法通过签核；须先消除非热学越限并配合{rtheta_hint}。"
+                        )
+                    elif feasible_by_lowering_vin_only is False:
+                        extra = (
+                            f"在 {ambient:g} °C 下单靠降输入电压无法通过签核；"
                             f"须将负载降至 ≤ {iout_max_combined_at_board_ta_ma:g} mA，或{rtheta_hint}。"
+                        )
+                    elif feasible_by_lowering_iout_only is False:
+                        extra = (
+                            f"在 {ambient:g} °C 下单靠限流无法通过签核；"
+                            f"须将最高输入降至 ≤ {vin_max_combined_at_board_ta_v:g} V，或{rtheta_hint}。"
                         )
                     else:
                         extra = (
@@ -545,8 +622,12 @@ def analyze_mosfet_envelope(
     context: Optional[RefdesContext] = None,
 ) -> dict[str, Any]:
     """反推功率 MOSFET 候选件在目标位号上的确定性安全工作包络、原设计基线风险与瓶颈利用率。"""
-    signoff = evaluate_mosfet_substitution(original, candidate, condition, context)
-    orig_signoff = evaluate_mosfet_substitution(original, original, condition, context)
+    signoff = _apply_context_provenance_gate(
+        original, context, evaluate_mosfet_substitution(original, candidate, condition, context),
+    )
+    orig_signoff = _apply_context_provenance_gate(
+        original, context, evaluate_mosfet_substitution(original, original, condition, context),
+    )
     checks_by_id = {c.check_id: c for c in signoff.checks}
 
     vds_rating = _param_in(candidate, "vds_max", "V")
@@ -595,17 +676,22 @@ def analyze_mosfet_envelope(
         utilization_by_check["vgs_th"] = round((vgs_th_max / condition.vgs_drive_min_v) * 100.0, 2)
 
     orig_rejects = sorted({c.check_id for c in orig_signoff.checks if c.status == SignOffStatus.REJECT})
+    orig_reviews = sorted({c.check_id for c in orig_signoff.checks if c.status == SignOffStatus.MANUAL_REVIEW})
     cand_rejects = sorted({c.check_id for c in signoff.checks if c.status == SignOffStatus.REJECT})
-    baseline_risk_notes = (
-        [f"原件 {original.part_number} 在当前工况下自身存在越限项：{', '.join(orig_rejects)}。"]
-        if orig_rejects else []
-    )
+    baseline_risk_notes: list[str] = []
+    if orig_rejects:
+        baseline_risk_notes.append(f"原件 {original.part_number} 在当前工况下自身存在越限项：{', '.join(orig_rejects)}。")
+    if orig_reviews:
+        baseline_risk_notes.append(
+            f"原件 {original.part_number} 基线签核存在未补齐缺证（MANUAL_REVIEW：{', '.join(orig_reviews)}），补齐前不可视作已放行基线。"
+        )
     original_baseline = {
         "part_number": original.part_number,
         "verdict": orig_signoff.status.value,
         "signoff_scope": orig_signoff.signoff_scope,
         "failed_checks": orig_rejects,
-        "has_baseline_risk": bool(orig_rejects),
+        "review_checks": orig_reviews,
+        "has_baseline_risk": bool(orig_rejects or orig_reviews),
         "baseline_risk_notes": baseline_risk_notes,
     }
     new_risks = sorted(set(cand_rejects) - set(orig_rejects))

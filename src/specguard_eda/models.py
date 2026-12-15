@@ -211,6 +211,7 @@ class RefdesSignOffResult(BaseModel):
     evidence_origin: Optional[Literal["demo_preset", "synthetic_demo", "user_json", "pdf_grounded"]] = None
     project_fingerprint: Optional[str] = None
     board_uuid: Optional[str] = None
+    required_peripheral_plan: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ComponentInstance(BaseModel):

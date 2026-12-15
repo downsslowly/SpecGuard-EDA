@@ -161,15 +161,16 @@ def test_4arm_offline_eval_10_cases_and_arm_b_context_prompt():
     assert "tlv755p.pdf" in prompt_b
     assert "5.5" in prompt_b
 
-    # 运行完整 10 用例 4-Arm 离线对比（含模拟 Arm B 回调测试接口，严禁通过 case.expected 泄漏答案）
+    # 运行完整 10 用例 4-Arm 离线对比（含模拟 Arm B 回调测试接口，严禁通过 case.expected 或 case_id 泄漏答案）
     mock_answers = {
-        "case1_u3_pass": {"U3": "PASS"},
-        "case2_u7_reject_rec_vs_abs": {"U7": "REJECT"},
-        "case5_thermal_tj_reject_85c": {"U3": "REJECT"},
+        "eval_case_01": {"U3": "PASS"},
+        "eval_case_02": {"U7": "REJECT"},
+        "eval_case_05": {"U3": "REJECT"},
     }
 
     def _mock_arm_b(case: FourArmCase, prompt: str) -> dict:
         assert case.expected == {}
+        assert "pass" not in case.case_id.lower() and "reject" not in case.case_id.lower()
         assert "U3 5.25V PASS" not in prompt
         assert "U7 5.80V REJECT" not in prompt
         return {"verdicts": dict(mock_answers[case.case_id]), "eco_verified": False}

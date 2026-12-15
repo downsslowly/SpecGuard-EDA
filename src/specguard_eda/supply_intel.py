@@ -94,6 +94,16 @@ def parse_pricing_payload(data: dict[str, Any] | list[dict[str, Any]] | str) -> 
                 or norm.get("pack_multiple")
                 or norm.get("包装倍数")
             )
+            raw_breaks_s = norm.get("price_breaks") or norm.get("阶梯价") or ""
+            parsed_csv_breaks = None
+            if raw_breaks_s:
+                try:
+                    decoded_breaks = json.loads(raw_breaks_s)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"CSV price_breaks 列不是合法 JSON 数组: {raw_breaks_s!r}") from exc
+                if not isinstance(decoded_breaks, list):
+                    raise ValueError(f"CSV price_breaks 列必须为 JSON 数组: {raw_breaks_s!r}")
+                parsed_csv_breaks = decoded_breaks
             if not part and not lcsc:
                 continue
             rows.append({
@@ -104,6 +114,7 @@ def parse_pricing_payload(data: dict[str, Any] | list[dict[str, Any]] | str) -> 
                 "stock_qty": _finite_nonneg(stock, integer=True),
                 "moq": _finite_nonneg(moq, integer=True),
                 "order_multiple": _finite_nonneg(order_mult, integer=True),
+                "price_breaks": parsed_csv_breaks,
                 "note": norm.get("note") or norm.get("备注") or "",
             })
         source = "user_csv_quotes"

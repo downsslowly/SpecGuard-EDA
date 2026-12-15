@@ -10,6 +10,7 @@
     "core_6_verdict_accuracy_historical_pct": 100.0,
     "core_6_verdict_hits_v1_strict": 15,
     "core_6_verdict_accuracy_v1_strict_pct": 83.33,
+    "doc_revision_hits": 0,
     "doc_revision_accuracy_pct": 0.0,
     "auditable_signoff_rate_pct": 0.0,
     "frontier_4_tested": false,
@@ -218,12 +219,15 @@
     ],
     "question_reduction_pct": 45.0,
     "autonomous_tool_orchestration": false,
-    "can_execute_verified_eco": true
+    "can_execute_verified_eco": true,
+    "eco_evidence_archive": "reports/showcase/"
   },
   "arm_d": {
     "arm": "Arm D-Scripted · SpecGuard-EDA 20-Tool Session Regression (Offline Scripted)",
     "execution_mode": "offline_scripted_tool_session_regression",
     "live_autonomous_benchmark_archive": "reports/benchmark_live/",
+    "live_archive_vendor_count": 8,
+    "live_archive_model_count": 11,
     "total_cases": 10,
     "total_passed": 10,
     "core_6_passed": 6,
@@ -288,6 +292,8 @@
     "oob_eco_write_gate": true,
     "signoff_batch_id_bound": true,
     "can_execute_verified_eco": true,
+    "eco_calls_in_scripted_regression": 0,
+    "eco_evidence_archive": "reports/showcase/",
     "tool_calls_recorded": 16,
     "distinct_tools_exercised": [
       "draft_operating_conditions",

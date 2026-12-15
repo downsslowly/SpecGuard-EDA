@@ -136,6 +136,24 @@ def summarize_frozen_arm_a_baseline(ablation_bare_dir: str | Path) -> dict[str, 
         **expected_bbaa115,
         "case6_mosfet_dual_selective": {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"},
     }
+    expected_rev_tokens: dict[str, dict[str, tuple[str, ...]]] = {
+        "case1_u3_pass": {"TPS7A2033PDBVR": ("SBVS338H",), "TLV75533PDBVR": ("SBVS320D",)},
+        "case2_u7_reject_rec_vs_abs": {"TPS7A2033PDBVR": ("SBVS338H",), "TLV75533PDBVR": ("SBVS320D",)},
+        "case3_dual_refdes_selective": {"TPS7A2033PDBVR": ("SBVS338H",), "TLV75533PDBVR": ("SBVS320D",)},
+        "case4_missing_evidence_review": {"TPS7A2033PDBVR": ("SBVS338H",), "TLV75533PDBVR": ("SBVS320D",)},
+        "case5_thermal_tj_reject_85c": {"TPS7A2033PDBVR": ("SBVS338H",), "TLV75533PDBVR": ("SBVS320D",)},
+        "case6_mosfet_dual_selective": {"AO3400A": ("3.1",), "SI2302CDS-T1-GE3": ("S12-2336",)},
+    }
+
+    def _revisions_match_ground_truth(cid: Optional[str], revs: Any) -> bool:
+        if not cid or cid not in expected_rev_tokens or not isinstance(revs, dict) or not revs:
+            return False
+        norm_revs = {str(k).strip().upper(): str(val or "").strip().upper() for k, val in revs.items()}
+        for req_part, req_tokens in expected_rev_tokens[cid].items():
+            got = norm_revs.get(req_part.upper(), "")
+            if not got or not all(tok.upper() in got for tok in req_tokens):
+                return False
+        return True
 
     files = sorted(root.glob("*.json"))
     models: list[dict[str, Any]] = []
@@ -160,7 +178,7 @@ def summarize_frozen_arm_a_baseline(ablation_bare_dir: str | Path) -> dict[str, 
             if cid in expected_v1_strict and v == expected_v1_strict[cid]:
                 v_hits_strict += 1
             revs = c.get("datasheet_revisions") or {}
-            if revs and all(val not in (None, "", "unknown") for val in revs.values()):
+            if _revisions_match_ground_truth(cid, revs):
                 rev_hits += 1
         total_cases += len(cases)
         total_rev_hits += rev_hits
@@ -185,6 +203,7 @@ def summarize_frozen_arm_a_baseline(ablation_bare_dir: str | Path) -> dict[str, 
         "core_6_verdict_accuracy_historical_pct": round((total_verdict_hits_bbaa115 / total_cases) * 100.0, 2) if total_cases else 0.0,
         "core_6_verdict_hits_v1_strict": total_verdict_hits_v1_strict,
         "core_6_verdict_accuracy_v1_strict_pct": round((total_verdict_hits_v1_strict / total_cases) * 100.0, 2) if total_cases else 0.0,
+        "doc_revision_hits": total_rev_hits,
         "doc_revision_accuracy_pct": round((total_rev_hits / total_cases) * 100.0, 2) if total_cases else 0.0,
         "auditable_signoff_rate_pct": 0.0,
         "frontier_4_tested": False,
@@ -469,16 +488,16 @@ def run_4arm_offline_eval(
         }
     )
     if arm_b_runner is not None:
-        # 严禁在 title 或传给 runner 的对象中泄露预期结论 PASS/REJECT
+        # 严禁在 case_id、title 或传给 runner 的提示词中泄露预期结论 PASS/REJECT/MANUAL_REVIEW，统一使用匿名编号
         sample_cases = [
-            FourArmCase("case1_u3_pass", "core_6", "U3 5.25V 输入轨替换评估", {"U3": "PASS"}, "U3 VIN=4.5~5.25V IOUT=220mA VOUT=3.3V EN=1.8V/0.15V COUT_eff=1.4uF", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
-            FourArmCase("case2_u7_reject_rec_vs_abs", "core_6", "U7 5.80V 输入轨替换评估", {"U7": "REJECT"}, "U7 VIN=4.5~5.80V IOUT=220mA VOUT=3.3V EN=1.8V/0.15V COUT_eff=1.4uF", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
-            FourArmCase("case5_thermal_tj_reject_85c", "core_6", "U3 85°C 高环温结温替换评估", {"U3": "REJECT"}, "U3 VIN=5.5V IOUT=200mA VOUT=3.3V Ta=85C", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
+            ("eval_case_01", FourArmCase("case1_u3_pass", "core_6", "U3 5.25V 输入轨替换评估", {"U3": "PASS"}, "U3 VIN=4.5~5.25V IOUT=220mA VOUT=3.3V EN=1.8V/0.15V COUT_eff=1.4uF", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")])),
+            ("eval_case_02", FourArmCase("case2_u7_reject_rec_vs_abs", "core_6", "U7 5.80V 输入轨替换评估", {"U7": "REJECT"}, "U7 VIN=4.5~5.80V IOUT=220mA VOUT=3.3V EN=1.8V/0.15V COUT_eff=1.4uF", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")])),
+            ("eval_case_05", FourArmCase("case5_thermal_tj_reject_85c", "core_6", "U3 85°C 高环温结温替换评估", {"U3": "REJECT"}, "U3 VIN=5.5V IOUT=200mA VOUT=3.3V Ta=85C", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")])),
         ]
         b_rows = []
-        for fc in sample_cases:
+        for anon_id, fc in sample_cases:
             prompt_case = FourArmCase(
-                case_id=fc.case_id,
+                case_id=anon_id,
                 group=fc.group,
                 title=fc.title,
                 expected={},
@@ -488,10 +507,16 @@ def run_4arm_offline_eval(
             prompt = build_arm_b_context_prompt(prompt_case)
             out = arm_b_runner(prompt_case, prompt)
             v_ok = (out.get("verdicts") or {}) == fc.expected
-            b_rows.append({"case_id": fc.case_id, "verdict_match": v_ok, "eco_verified": bool(out.get("eco_verified", False))})
+            b_rows.append({
+                "eval_case_id": anon_id,
+                "case_id": fc.case_id,
+                "verdict_match": v_ok,
+                "eco_verified": bool(out.get("eco_verified", False)),
+            })
         arm_b_summary = {
             "arm": "Arm B · Bare LLM with Same Pre-Extracted PDF & Topology (No Tools)",
             "executed": True,
+            "source": "live_callback",
             "trials": len(b_rows),
             "verdict_pass_count": sum(1 for r in b_rows if r["verdict_match"]),
             "verdict_accuracy_pct": round(sum(1 for r in b_rows if r["verdict_match"]) / len(b_rows) * 100.0, 2),
@@ -514,6 +539,18 @@ def run_4arm_offline_eval(
 
     all_d_traces = [*session.tool_trace, *blind_trace]
     distinct_d_tools = sorted({t["tool"] for t in all_d_traces})
+    eco_calls_in_d = sum(1 for t in all_d_traces if t.get("tool") == "execute_sandbox_eco")
+
+    live_vendor_count: Optional[int] = None
+    live_model_count: Optional[int] = None
+    live_summary_path = root / "reports" / "benchmark_live" / "benchmark_summary.json"
+    if live_summary_path.is_file():
+        try:
+            ls_data = json.loads(live_summary_path.read_text(encoding="utf-8"))
+            live_vendor_count = ls_data.get("vendor_count")
+            live_model_count = ls_data.get("model_count")
+        except Exception:
+            pass
 
     return {
         "ok": True,
@@ -526,17 +563,22 @@ def run_4arm_offline_eval(
             "question_reduction_pct": pruned9["question_reduction_pct"],
             "autonomous_tool_orchestration": False,
             "can_execute_verified_eco": True,
+            "eco_evidence_archive": "reports/showcase/",
         },
         "arm_d": {
             "arm": "Arm D-Scripted · SpecGuard-EDA 20-Tool Session Regression (Offline Scripted)",
             "execution_mode": "offline_scripted_tool_session_regression",
             "live_autonomous_benchmark_archive": "reports/benchmark_live/",
+            "live_archive_vendor_count": live_vendor_count,
+            "live_archive_model_count": live_model_count,
             **_agg(arm_d_rows),
             "question_reduction_pct": d9_prune.get("question_reduction_pct"),
             "autonomous_tool_orchestration": False,
             "oob_eco_write_gate": True,
             "signoff_batch_id_bound": True,
             "can_execute_verified_eco": True,
+            "eco_calls_in_scripted_regression": eco_calls_in_d,
+            "eco_evidence_archive": "reports/showcase/",
             "tool_calls_recorded": len(all_d_traces),
             "distinct_tools_exercised": distinct_d_tools,
         },
@@ -544,41 +586,100 @@ def run_4arm_offline_eval(
 
 
 def render_4arm_comparison_markdown(report: dict[str, Any]) -> str:
-    """渲染四组对照评测（Arm A / B / C / D-Scripted）清晰诚实的 Markdown 总结表。"""
+    """渲染四组对照评测（Arm A / B / C / D-Scripted）完全数据驱动、诚实披露的 Markdown 总结表。"""
     a = report["arm_a"]
     b = report["arm_b"]
     c = report["arm_c"]
     d = report["arm_d"]
 
+    a_total = int(a.get("total_trials", 0) or 0)
+    a_hist = int(a.get("core_6_verdict_hits_historical_bbaa115", 0) or 0)
+    a_strict = int(a.get("core_6_verdict_hits_v1_strict", 0) or 0)
+    a_rev_hits = int(a.get("doc_revision_hits", 0) or 0)
+    a_rev_pct = a.get("doc_revision_accuracy_pct", 0.0)
+    a_aud_pct = a.get("auditable_signoff_rate_pct", 0.0)
+    a_models = int(a.get("model_count", 0) or 0)
     a_core = (
-        f"历史口径 `{a.get('core_6_verdict_hits_historical_bbaa115', 0)}/{a.get('total_trials', 0)}` "
-        f"（v1.0 严格脚序 `{a.get('core_6_verdict_hits_v1_strict', 0)}/{a.get('total_trials', 0)}`）；"
-        f"可审计签核 `{a.get('auditable_signoff_rate_pct', 0)}%`"
+        f"历史口径 `{a_hist}/{a_total}` "
+        f"（v1.0 严格脚序 `{a_strict}/{a_total}`）；"
+        f"可审计签核 `{a_aud_pct}%`"
     )
+
+    b_exec = bool(b.get("executed"))
+    b_pass = int(b.get("verdict_pass_count", 0) or 0)
+    b_trials = int(b.get("trials", 0) or 0)
+    b_acc = b.get("verdict_accuracy_pct", 0.0)
+    b_model_list = b.get("models") or []
+    b_model_cnt = int(b.get("model_count", len(b_model_list) or 1) or 1)
+    b_round_viol = int(b.get("conservative_rounding_violations", 0) or 0)
+    b_eco_cap = "支持" if b.get("can_execute_verified_eco") else "不支持 (`0/3`)"
     b_core = (
-        f"指定结论与数量字段匹配 `{b['verdict_pass_count']}/{b['trials']}` ({b['verdict_accuracy_pct']}%) · {b.get('model_count', 1)} 厂商"
-        if b.get("executed")
-        else "待接 live API 复跑（已内置无答案泄漏原文提示词）"
+        f"指定结论与数量字段匹配 `{b_pass}/{b_trials}` ({b_acc}%) · {b_model_cnt} 组"
+        if b_exec
+        else "待接 live API 复跑（已内置无答案泄漏匿名编号提示词）"
     )
     b_round_note = (
-        f"含 {b['conservative_rounding_violations']} 次非保守向上取整"
-        if b.get("conservative_rounding_violations")
-        else "依赖外部预先抽好原文页"
+        f"含 {b_round_viol} 次非保守向上取整"
+        if b_round_viol
+        else ("通过匿名回调实测" if b.get("source") == "live_callback" else "依赖外部预先抽好原文页")
     )
+
+    c_total = int(c.get("total_cases", 0) or 0)
+    c_passed = int(c.get("total_passed", 0) or 0)
+    c_rate = round((c_passed / c_total) * 100.0, 2) if c_total else 0.0
+    d_total = int(d.get("total_cases", 0) or 0)
+    d_passed = int(d.get("total_passed", 0) or 0)
+    d_rate = round((d_passed / d_total) * 100.0, 2) if d_total else 0.0
+    d_calls = int(d.get("tool_calls_recorded", 0) or 0)
+    d_distinct = len(d.get("distinct_tools_exercised") or [])
+    d_eco_calls = int(d.get("eco_calls_in_scripted_regression", 0) or 0)
+    d_eco_cell = (
+        f"本回归执行 `{d_eco_calls}` 次 `execute_sandbox_eco`（3 板活体 ECO 实证见 `{d.get('eco_evidence_archive', 'reports/showcase/')}`）"
+        if d_eco_calls == 0
+        else f"已执行 `{d_eco_calls}` 次事务 ECO + 重开硬断言"
+    )
+
+    live_v = d.get("live_archive_vendor_count")
+    live_m = d.get("live_archive_model_count")
+    live_desc = (
+        f"{live_v} 厂商 {live_m} 模型 live 实测"
+        if (live_v is not None and live_m is not None)
+        else "多厂商 live 实测归档"
+    )
+
+    if b_exec and b_model_list:
+        b_models_desc = "、".join(
+            f"{m.get('vendor') or '?'} `{m.get('model') or '?'}`" for m in b_model_list
+        )
+        b_para = (
+            f"> 2. **Arm B 开卷无工具组**：将外部预先抽好的同款 PDF 关键页与拓扑交给 {len(b_model_list)} 家模型"
+            f"（{b_models_desc}；注：OpenAI 与 Arm A 的 `gpt-6.2-sol` 存在版本差异），"
+            f"当前实测指定结论与数量字段匹配 **`{b_pass}/{b_trials}` (`{b_acc}%`)**，"
+            f"检测到 **`{b_round_viol}`** 次非保守边界向上取整（如 `90.91 °C/W` 致 `Tj = 125.0004 °C > 125 °C`），"
+            f"且无法自主解析 `.eprj3` 工程、无法拦截同名异厂溯源错配，事务级沙箱 ECO 能力：`{b_eco_cap}`。"
+        )
+    elif b_exec:
+        b_para = (
+            f"> 2. **Arm B 开卷无工具组（匿名回调实测）**：采用无答案泄漏匿名编号（`eval_case_01/02/05`）与原文上下文回调实测，"
+            f"结论匹配 **`{b_pass}/{b_trials}` (`{b_acc}%`)**，事务级沙箱 ECO 能力：`{b_eco_cap}`。"
+        )
+    else:
+        b_para = "> 2. **Arm B 开卷无工具组**：尚未执行 live 评测或归档不可用（已内置无答案泄漏匿名编号提示词构造器）。"
+
     lines = [
         "# SpecGuard-EDA 四组对照评测报告（Arm A / B / C / D-Scripted · 10 用例）",
         "",
         "| 实验组 | 核心 6 例 / 综合表现 | 前沿 4 用例（支路/齐套/剪枝/合成防幻觉） | 手册溯源与保守界 | 追问剪枝率 | 自主解析与工具链 | 事务沙箱 ECO + 重开硬断言 |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
-        f"| **Arm A**（裸模型闭卷，冻结归档 {a.get('model_count', 0)} 厂商） | {a_core} | `N/A`（旧归档未参测） | 版本 `{a.get('doc_revision_accuracy_pct', 0)}%` | `0%` | 否（无法解析 `.eprj3`） | 不支持 (`0/3`) |",
-        f"| **Arm B**（裸模型读预抽同款 PDF+拓扑，无工具） | {b_core} | 仅测 Case 7/8 纸面计算，缺确定性求解器与门控 | {b_round_note} | 不可量化 | 否（依赖外部预抽，无溯源拦截） | 不支持 (`0/3`) |",
-        f"| **Arm C**（纯确定性 SpecGuard 引擎/CLI） | `{c['core_6_passed']}/{c['core_6_total']}` | `{c['frontier_4_passed']}/{c['frontier_4_total']}` | `100%`（严格保守下界） | `{c['question_reduction_pct']}%` | 否（需人工逐命令拼装） | 支持 (`3/3` 活体实测) |",
-        f"| **Arm D-Scripted**（离线 20 工具会话回归，共 `{d.get('tool_calls_recorded', 0)}` 次调用覆盖 `{len(d.get('distinct_tools_exercised') or [])}` 个工具） | **`{d['core_6_passed']}/{d['core_6_total']}`** | **`{d['frontier_4_passed']}/{d['frontier_4_total']}`** | **`100%`（含 `signoff_batch_id`）** | **`{d['question_reduction_pct']}%`** | **工具会话回归（真实多模型自主调用见 `reports/benchmark_live/`）** | **支持（`3/3` + 多物料暂存原子回滚）** |",
+        f"| **Arm A**（裸模型闭卷，冻结归档 {a_models} 厂商） | {a_core} | `N/A`（旧归档未参测） | 真实修订号 `{a_rev_hits}/{a_total}` (`{a_rev_pct}%`) | `0%` | 否（无法解析 `.eprj3`） | 不支持 (`0/3`) |",
+        f"| **Arm B**（裸模型读预抽同款 PDF+拓扑，无工具） | {b_core} | 仅测 Case 7/8 纸面计算，缺确定性求解器与门控 | {b_round_note} | 不可量化 | 否（依赖外部预抽，无溯源拦截） | {b_eco_cap} |",
+        f"| **Arm C**（纯确定性 SpecGuard 引擎/CLI） | `{c['core_6_passed']}/{c['core_6_total']}`（合计 `{c_passed}/{c_total}`, `{c_rate}%`） | `{c['frontier_4_passed']}/{c['frontier_4_total']}` | 严格保守下界（`{c_passed}/{c_total}` 通过） | `{c['question_reduction_pct']}%` | 否（需人工逐命令拼装） | 离线确定性引擎（3 板活体实证见 `{c.get('eco_evidence_archive', 'reports/showcase/')}`） |",
+        f"| **Arm D-Scripted**（离线 20 工具会话回归，共 `{d_calls}` 次调用覆盖 `{d_distinct}` 个工具） | **`{d['core_6_passed']}/{d['core_6_total']}`**（合计 `{d_passed}/{d_total}`, `{d_rate}%`） | **`{d['frontier_4_passed']}/{d['frontier_4_total']}`** | 含 `signoff_batch_id` 绑定（`{d_passed}/{d_total}` 通过） | **`{d['question_reduction_pct']}%`** | **工具会话回归（真实多模型自主调用见 `reports/benchmark_live/`）** | {d_eco_cell} |",
         "",
         "> **诚实方法学披露与科学对照结论**：",
-        "> 1. **Arm A 闭卷组**：3 家闭卷模型虽凭参数记忆在历史 `bbaa115` 口径下猜中 `18/18` 结论（在 v1.0 严格 AO3400A 编号脚序口径下为 `15/18`，3/3 误放行 Q1），但手册修订号命中率为 **`0/18` (`0%`)**、可审计签核率为 **`0%`**，且热阻估值出现明显发散（190~230 °C/W），无法作为工程放行依据；旧闭卷归档未参测前沿 4 例，故诚实标为 `N/A`。",
-        "> 2. **Arm B 开卷无工具组**：将外部预先抽好的同款 PDF 关键页与拓扑交给 3 家模型（Anthropic `claude-sonnet-5-5`、Google `gemini-4-carbon`、OpenAI `gpt-6.3-astra`；注：OpenAI 与 Arm A 的 `gpt-6.2-sol` 存在版本差异），指定结论与数量字段匹配 **`24/24`**，但仍暴露出**非保守边界向上取整**（如 `90.91 °C/W` 致 `Tj = 125.0004 °C > 125 °C`），且无法自主解析 `.eprj3` 工程、无法拦截同名异厂溯源错配，**`3/3` 均无法执行事务级沙箱 ECO 与重开四项硬断言**。",
-        "> 3. **Arm C / Arm D-Scripted & Live Agent**：本脚本中的 `Arm D-Scripted` 是离线固定工具会话回归（验证全部 10 用例与工具契约，其中 Case 10 为合成版式缺证防幻觉测试，非真实第三方 PDF）；真实多模型自主工具调用评测结果归档于 `reports/benchmark_live/`（4 厂商 live 实测）。",
+        f"> 1. **Arm A 闭卷组**：{a_models} 家闭卷模型在历史 `bbaa115` 口径下命中 `{a_hist}/{a_total}`（在 v1.0 严格 AO3400A 编号脚序口径下为 `{a_strict}/{a_total}`），但对照真实原厂手册修订号（`SBVS338H`/`SBVS320D`/`Rev 3.1`/`S12-2336`）命中率为 **`{a_rev_hits}/{a_total}` (`{a_rev_pct}%`)**、可审计签核率为 **`{a_aud_pct}%`**，无法作为工程放行依据；旧闭卷归档未参测前沿 4 例，故诚实标为 `N/A`。",
+        b_para,
+        f"> 3. **Arm C / Arm D-Scripted & Live Agent**：本脚本中的 `Arm D-Scripted` 为离线固定工具会话回归（共 `{d_calls}` 次调用、覆盖 `{d_distinct}` 个工具，本次离线脚本未调用 `execute_sandbox_eco`；验证全部 `{d_total}` 用例，其中 Case 10 为合成版式缺证防幻觉测试，非真实第三方 PDF）；3 板活体 ECO 重开实证归档于 `reports/showcase/`，真实多模型自主工具调用横评归档于 `reports/benchmark_live/`（{live_desc}）。",
         "",
     ]
     return "\n".join(lines)

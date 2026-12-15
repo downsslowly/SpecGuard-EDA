@@ -241,6 +241,15 @@ def _evaluate_usage_against_inventory(
     }
 
 
+def _require_strict_bool(value: Any, field_name: str, *, default: bool) -> bool:
+    """严格布尔校验：仅允许真实 bool（或 None 取默认值），严禁字符串 'false'/'true' 或整数蒙混。"""
+    if value is None:
+        return default
+    if type(value) is not bool:
+        raise ValueError(f"{field_name} 必须为严格布尔类型（true/false），禁止传入 {value!r}")
+    return value
+
+
 def _extract_admissible_options(
     placements: list[dict[str, Any]],
 ) -> tuple[
@@ -258,8 +267,12 @@ def _extract_admissible_options(
     for pl in placements:
         ref = str(pl["refdes"]).strip()
         orig_part = str(pl["original_part"]).strip()
-        orig_allowed = bool(pl.get("original_allowed", True))
-        has_baseline_risk = bool(pl.get("original_baseline_risk", False))
+        orig_allowed = _require_strict_bool(
+            pl.get("original_allowed"), f"placements[{ref}].original_allowed", default=True,
+        )
+        has_baseline_risk = _require_strict_bool(
+            pl.get("original_baseline_risk"), f"placements[{ref}].original_baseline_risk", default=False,
+        )
         baseline_notes = list(pl.get("original_baseline_notes") or [])
         if has_baseline_risk:
             baseline_risk_placements.append({
@@ -269,15 +282,16 @@ def _extract_admissible_options(
             })
 
         admissible: list[dict[str, Any]] = []
-        seen_parts: set[str] = set()
+        seen_options: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
         if orig_allowed:
             admissible.append({
                 "part_number": orig_part,
                 "is_original": True,
                 "verdict": "ORIGINAL",
                 "peripheral_parts": [],
+                "peripheral_assignments": [],
             })
-            seen_parts.add(orig_part.casefold())
+            seen_options.add((orig_part.casefold(), ()))
 
         for cand in (pl.get("candidates") or []):
             cpart = str(cand.get("part_number") or "").strip()
@@ -285,12 +299,42 @@ def _extract_admissible_options(
                 continue
             verdict = str(cand.get("verdict") or "").strip().upper()
             if verdict in _PASS_VERDICTS:
-                periph_parts = [
-                    str(ch["to_part"]).strip()
-                    for ch in (cand.get("peripheral_changes") or [])
-                    if isinstance(ch, dict) and ch.get("to_part")
-                ]
-                # 若是 JOINT_PASS_WITH_PERIPHERAL_ECO，必须显式携带 joint_verdict='PASS' 且给出配套外围件清单
+                raw_periph = cand.get("peripheral_changes") or []
+                periph_assignments: list[tuple[str, str]] = []
+                invalid_periph_reason: Optional[str] = None
+                local_periph_by_ref: dict[str, str] = {}
+                for ch in raw_periph:
+                    if not isinstance(ch, dict):
+                        invalid_periph_reason = f"peripheral_changes 包含非对象条目: {ch!r}"
+                        break
+                    to_part = str(ch.get("to_part") or "").strip()
+                    p_ref = str(ch.get("refdes") or "").strip()
+                    if not to_part:
+                        invalid_periph_reason = (
+                            f"peripheral_changes 条目（位号 {p_ref or '未指定'}）缺少有效目标料号 to_part，严禁静默忽略"
+                        )
+                        break
+                    if p_ref:
+                        pu = p_ref.upper()
+                        if pu in local_periph_by_ref and local_periph_by_ref[pu].casefold() != to_part.casefold():
+                            invalid_periph_reason = (
+                                f"单候选外围位号 {p_ref} 存在冲突物料要求: {local_periph_by_ref[pu]} vs {to_part}"
+                            )
+                            break
+                        local_periph_by_ref[pu] = to_part
+                    periph_assignments.append((p_ref, to_part))
+
+                if invalid_periph_reason:
+                    excluded_reject.append({
+                        "refdes": ref,
+                        "part_number": cpart,
+                        "verdict": "REJECT",
+                        "reason": invalid_periph_reason,
+                    })
+                    continue
+
+                periph_parts = [pp for _, pp in periph_assignments]
+                # 若是 JOINT_PASS_WITH_PERIPHERAL_ECO，必须显式携带 joint_verdict='PASS' 且给出完整配套外围件清单
                 if verdict == "JOINT_PASS_WITH_PERIPHERAL_ECO":
                     jv = str(cand.get("joint_verdict") or "").strip().upper()
                     if jv != "PASS" or not periph_parts:
@@ -304,14 +348,19 @@ def _extract_admissible_options(
                             ),
                         })
                         continue
-                if cpart.casefold() not in seen_parts:
+                opt_sig = (
+                    cpart.casefold(),
+                    tuple(sorted((r.upper(), p.casefold()) for r, p in periph_assignments)),
+                )
+                if opt_sig not in seen_options:
                     admissible.append({
                         "part_number": cpart,
                         "is_original": False,
                         "verdict": verdict,
                         "peripheral_parts": periph_parts,
+                        "peripheral_assignments": periph_assignments,
                     })
-                    seen_parts.add(cpart.casefold())
+                    seen_options.add(opt_sig)
             elif verdict == "MANUAL_REVIEW":
                 blocked_manual.append({
                     "refdes": ref,
@@ -340,34 +389,66 @@ def _extract_admissible_options(
     return cleaned, excluded_reject, blocked_manual, baseline_risk_placements
 
 
-def _profile_demand(assignment: tuple[dict[str, Any], ...]) -> dict[str, int]:
+def _resolve_variant_demand_and_peripherals(
+    assignment: tuple[dict[str, Any], ...] | list[dict[str, Any]],
+    placement_refs: list[str],
+) -> Optional[tuple[dict[str, int], dict[str, str]]]:
+    """核算单板变体的真实物料需求并执行物理焊位冲突检查：
+    若同一外围位号（如 C2）在同一单板 BOM 变体中被要求安装两种不同物料（如 X 与 Y），
+    或外围位号与主位号被指定不同物料，则该变体物理不可装配，返回 None。
+    """
     demand: dict[str, int] = {}
-    for opt in assignment:
+    primary_by_ref: dict[str, str] = {}
+    periph_by_ref: dict[str, str] = {}
+
+    for pref_main, opt in zip(placement_refs, assignment):
         p = opt["part_number"]
+        primary_by_ref[pref_main.upper()] = p
         demand[p] = demand.get(p, 0) + 1
-        for pp in opt.get("peripheral_parts") or []:
-            demand[pp] = demand.get(pp, 0) + 1
-    return demand
+
+    for opt in assignment:
+        assignments = opt.get("peripheral_assignments")
+        if assignments is None:
+            assignments = [("", pp) for pp in (opt.get("peripheral_parts") or [])]
+        for pref, ppart in assignments:
+            if pref:
+                pu = pref.upper()
+                if pu in primary_by_ref and primary_by_ref[pu].casefold() != ppart.casefold():
+                    return None
+                if pu in periph_by_ref:
+                    if periph_by_ref[pu].casefold() != ppart.casefold():
+                        return None
+                    # 同一物理焊位要求同一目标料号，只装 1 颗，不重复计重
+                    continue
+                periph_by_ref[pu] = ppart
+                if pu not in primary_by_ref:
+                    demand[ppart] = demand.get(ppart, 0) + 1
+            else:
+                demand[ppart] = demand.get(ppart, 0) + 1
+    return demand, periph_by_ref
 
 
 def _build_unique_variant_profiles(
     cleaned_placements: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """构造去重后的可行单板 BOM 变体轮廓；对相同库存需求的变体保留改动位号最少者。"""
+    """构造去重后的可行单板 BOM 变体轮廓；剔除物理焊位冲突变体，对相同库存需求保留改动位号最少者。"""
     if not cleaned_placements or any(not pl["options"] for pl in cleaned_placements):
         return []
 
-    # 限制笛卡尔积规模：超过 4096 时按相同候选集合合并槽位，保证大板依然确定性毫秒级收敛
     total_combos = 1
     for pl in cleaned_placements:
         total_combos *= len(pl["options"])
 
     best_by_sig: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
+    placement_refs = [pl["refdes"] for pl in cleaned_placements]
 
     if total_combos <= 4096:
         option_lists = [pl["options"] for pl in cleaned_placements]
         for combo in itertools.product(*option_lists):
-            demand = _profile_demand(combo)
+            resolved = _resolve_variant_demand_and_peripherals(combo, placement_refs)
+            if resolved is None:
+                continue
+            demand, periph_by_ref = resolved
             sig = tuple(sorted(demand.items()))
             sub_count = sum(0 if opt["is_original"] else 1 for opt in combo)
             mapping = {
@@ -376,6 +457,10 @@ def _build_unique_variant_profiles(
                     "is_original": combo[i]["is_original"],
                     "verdict": combo[i]["verdict"],
                     "peripheral_parts": list(combo[i].get("peripheral_parts") or []),
+                    "peripheral_assignments": [
+                        {"refdes": r, "to_part": p}
+                        for r, p in (combo[i].get("peripheral_assignments") or [])
+                    ],
                 }
                 for i in range(len(cleaned_placements))
             }
@@ -389,6 +474,7 @@ def _build_unique_variant_profiles(
                 "sig": sig,
                 "substitution_count": sub_count,
                 "refdes_assignment": mapping,
+                "peripheral_refdes_map": periph_by_ref,
                 "uses_baseline_risk_orig_refdes": uses_baseline_risk_orig,
             }
             prev = best_by_sig.get(sig)
@@ -397,7 +483,7 @@ def _build_unique_variant_profiles(
             ):
                 best_by_sig[sig] = cand_entry
     else:
-        # 按完整选项签名（含原件标志、结论、配套外围器件集合及位号原件基线风险）分组，绝不合并不同外围需求的位号
+        # 按完整选项签名（含原件标志、结论、配套外围位号+料号清单及原件基线风险）分组，绝不合并不同外围需求的位号
         groups: dict[Any, list[dict[str, Any]]] = {}
         for pl in cleaned_placements:
             gkey = (
@@ -407,7 +493,12 @@ def _build_unique_variant_profiles(
                         opt["part_number"],
                         bool(opt["is_original"]),
                         str(opt["verdict"]),
-                        tuple(sorted(opt.get("peripheral_parts") or [])),
+                        tuple(
+                            sorted(
+                                (r.upper(), p.casefold())
+                                for r, p in (opt.get("peripheral_assignments") or [])
+                            )
+                        ),
                     )
                     for opt in pl["options"]
                 ),
@@ -428,7 +519,8 @@ def _build_unique_variant_profiles(
         ]
         for chosen_counts in itertools.product(*group_choices):
             mapping: dict[str, dict[str, Any]] = {}
-            demand: dict[str, int] = {}
+            chosen_refs: list[str] = []
+            chosen_opts: list[dict[str, Any]] = []
             sub_count = 0
             uses_baseline_risk_orig: list[str] = []
             for g, counts in zip(group_items, chosen_counts):
@@ -438,26 +530,33 @@ def _build_unique_variant_profiles(
                     for _ in range(cnt):
                         pl = g[idx]
                         idx += 1
+                        chosen_refs.append(pl["refdes"])
+                        chosen_opts.append(opt)
                         mapping[pl["refdes"]] = {
                             "part_number": opt["part_number"],
                             "is_original": opt["is_original"],
                             "verdict": opt["verdict"],
                             "peripheral_parts": list(opt.get("peripheral_parts") or []),
+                            "peripheral_assignments": [
+                                {"refdes": r, "to_part": p}
+                                for r, p in (opt.get("peripheral_assignments") or [])
+                            ],
                         }
-                        p = opt["part_number"]
-                        demand[p] = demand.get(p, 0) + 1
-                        for pp in opt.get("peripheral_parts") or []:
-                            demand[pp] = demand.get(pp, 0) + 1
                         if not opt["is_original"]:
                             sub_count += 1
                         elif pl["original_baseline_risk"]:
                             uses_baseline_risk_orig.append(pl["refdes"])
+            resolved = _resolve_variant_demand_and_peripherals(chosen_opts, chosen_refs)
+            if resolved is None:
+                continue
+            demand, periph_by_ref = resolved
             sig = tuple(sorted(demand.items()))
             cand_entry = {
                 "demand": demand,
                 "sig": sig,
                 "substitution_count": sub_count,
                 "refdes_assignment": mapping,
+                "peripheral_refdes_map": periph_by_ref,
                 "uses_baseline_risk_orig_refdes": uses_baseline_risk_orig,
             }
             prev = best_by_sig.get(sig)
@@ -558,55 +657,80 @@ def _solve_pair_exact(
     inv: dict[str, dict[str, Any]],
     *,
     prefer_lowest_cost: bool,
-) -> Optional[dict[str, Any]]:
-    """在二维整数可行多边形上对双 BOM 变体 (p1, p2) 执行精确顶点与阶梯价/MOQ 临界点搜索。"""
+    allow_full_scan: bool = True,
+) -> tuple[Optional[dict[str, Any]], bool]:
+    """在二维整数可行多边形上对双 BOM 变体 (p1, p2) 执行精确顶点与阶梯价/MOQ/包装倍数临界点搜索。
+
+    返回 `(best_scored, is_proven_exact)`；仅当全区间扫描或全部离散台阶均被精确覆盖时才声明精确最优。
+    """
     b1_max = _max_boards_for_profile(p1, max_raw, target_qty, inv)
     skus = sorted(set(p1["demand"].keys()) | set(p2["demand"].keys()))
     candidate_b1: set[int] = {0, b1_max, target_qty}
 
-    # 收集所有库存上限线、目标总数线以及阶梯价/MOQ 临界线（解决 target_qty > 250 时大订单阶梯价跳变最优解）
-    lines: list[tuple[int, int, int]] = [(1, 1, target_qty)]
-    for sku in skus:
-        a1 = p1["demand"].get(sku, 0)
-        a2 = p2["demand"].get(sku, 0)
-        cap = max_raw.get(sku, 0)
-        if a1 > 0 or a2 > 0:
-            lines.append((a1, a2, cap))
-            if a1 > 0:
-                q_cap = cap // a1
-                candidate_b1.update({q_cap - 1, q_cap, q_cap + 1})
-            info = inv.get(sku)
-            if info:
-                thresholds: set[int] = set()
-                if int(info.get("moq") or 1) > 1:
-                    thresholds.add(int(info["moq"]))
-                for br in (info.get("price_breaks") or []):
-                    if isinstance(br, dict):
-                        mq = br.get("min_qty", br.get("qty"))
-                        if mq is not None and int(mq) > 0:
-                            thresholds.add(int(mq))
-                for thr in sorted(thresholds):
-                    raw_thr = _min_raw_for_purchase_threshold(info, thr)
-                    if 0 < raw_thr <= cap + max(a1, a2):
-                        lines.append((a1, a2, raw_thr))
-                        if a1 > 0:
-                            q_thr = raw_thr // a1
-                            candidate_b1.update({q_thr - 1, q_thr, q_thr + 1})
+    full_scanned = bool(allow_full_scan and b1_max <= 2000)
+    all_steps_covered = True
 
-    for i in range(len(lines)):
-        a1, a2, c1 = lines[i]
-        for j in range(i + 1, len(lines)):
-            b1_c, b2_c, c2 = lines[j]
-            det = a1 * b2_c - a2 * b1_c
-            if det != 0:
-                x = (c1 * b2_c - c2 * a2) / det
-                if -1 <= x <= target_qty + 1:
-                    xf = int(math.floor(x))
-                    candidate_b1.update({xf - 1, xf, xf + 1, xf + 2})
-
-    # 若 target_qty <= 500，附加全区间整数扫描，确保任何离散包装/损耗边界零遗漏
-    if target_qty <= 500:
+    if full_scanned:
         candidate_b1.update(range(0, b1_max + 1))
+    else:
+        lines: list[tuple[int, int, int]] = [(1, 1, target_qty)]
+        for sku in skus:
+            a1 = p1["demand"].get(sku, 0)
+            a2 = p2["demand"].get(sku, 0)
+            cap = max_raw.get(sku, 0)
+            if a1 > 0 or a2 > 0:
+                lines.append((a1, a2, cap))
+                if a1 > 0:
+                    q_cap = cap // a1
+                    candidate_b1.update({q_cap - 1, q_cap, q_cap + 1})
+                info = inv.get(sku)
+                if info:
+                    if float(info.get("attrition_pct") or 0.0) > 0.0:
+                        all_steps_covered = False
+                    thresholds: set[int] = set()
+                    moq_v = int(info.get("moq") or 1)
+                    if moq_v > 1:
+                        thresholds.add(moq_v)
+                    for br in (info.get("price_breaks") or []):
+                        if isinstance(br, dict):
+                            mq = br.get("min_qty", br.get("qty"))
+                            if mq is not None and int(mq) > 0:
+                                thresholds.add(int(mq))
+                    mult = int(info.get("order_multiple") or 1)
+                    if mult > 1:
+                        max_needed = min(cap, max(a1, a2) * target_qty)
+                        k_max = max_needed // mult + 1
+                        if k_max <= 200:
+                            for k in range(1, k_max + 1):
+                                thresholds.add(k * mult)
+                                thresholds.add(k * mult + 1)
+                        else:
+                            all_steps_covered = False
+                            for base_q in (max_needed, a1 * target_qty, a2 * target_qty, cap):
+                                k0 = base_q // mult
+                                for dk in (-2, -1, 0, 1, 2):
+                                    if k0 + dk >= 1:
+                                        thresholds.add((k0 + dk) * mult)
+                                        thresholds.add((k0 + dk) * mult + 1)
+                    for thr in sorted(thresholds):
+                        raw_thr = _min_raw_for_purchase_threshold(info, thr)
+                        for r_val in (raw_thr - 1, raw_thr):
+                            if 0 < r_val <= cap + max(a1, a2):
+                                lines.append((a1, a2, r_val))
+                                if a1 > 0:
+                                    q_thr = r_val // a1
+                                    candidate_b1.update({q_thr - 1, q_thr, q_thr + 1})
+
+        for i in range(len(lines)):
+            a1, a2, c1 = lines[i]
+            for j in range(i + 1, len(lines)):
+                b1_c, b2_c, c2 = lines[j]
+                det = a1 * b2_c - a2 * b1_c
+                if det != 0:
+                    x = (c1 * b2_c - c2 * a2) / det
+                    if -1 <= x <= target_qty + 1:
+                        xf = int(math.floor(x))
+                        candidate_b1.update({xf - 1, xf, xf + 1, xf + 2})
 
     best: Optional[dict[str, Any]] = None
     for b1 in sorted(candidate_b1):
@@ -624,14 +748,13 @@ def _solve_pair_exact(
                 b2_ub = min(b2_ub, rem // a2)
         if b2_ub < 0:
             continue
-        # 检验 b2 = b2_ub 及其向下微调（应对 MOQ/包装倍数）
         for b2 in (b2_ub, max(0, b2_ub - 1)):
             scored = _score_plan([(p1, b1), (p2, b2)], inv, prefer_lowest_cost=prefer_lowest_cost)
             if scored is not None:
                 if best is None or scored["rank_key"] < best["rank_key"]:
                     best = scored
                 break
-    return best
+    return best, bool(full_scanned or all_steps_covered)
 
 
 def _format_plan_output(
@@ -699,7 +822,7 @@ def _solve_board_core(
     assert best is not None
 
     if not profiles or target_qty <= 0:
-        return best
+        return best, True
 
     # 1. 单 BOM 变体全量精确求解
     for prof in profiles:
@@ -709,17 +832,25 @@ def _solve_board_core(
             best = scored
 
     # 2. 双 BOM 变体二维凸多边形精确求解
+    is_exact = True
     if max_bom_variants >= 2 and len(profiles) >= 2:
+        n_pairs = len(profiles) * (len(profiles) - 1) // 2
+        allow_scan = target_qty <= 2000 and n_pairs * (target_qty + 1) <= 250000
         for i in range(len(profiles)):
             for j in range(i + 1, len(profiles)):
-                pair_res = _solve_pair_exact(
+                pair_res, pair_exact = _solve_pair_exact(
                     profiles[i], profiles[j], max_raw, target_qty, inv,
                     prefer_lowest_cost=prefer_lowest_cost,
+                    allow_full_scan=allow_scan,
                 )
+                if not pair_exact:
+                    is_exact = False
                 if pair_res is not None and pair_res["rank_key"] < best["rank_key"]:
                     best = pair_res
 
-    # 3. 若允许 >=3 变体且尚未满单，在剩余库存上增量贪心补齐（严格单调不降）
+    # 3. 若允许 >=3 变体且存在 >=3 种可选轮廓，在剩余库存上增量贪心补齐（严格单调不降，标记启发式）
+    if max_bom_variants >= 3 and len(profiles) >= 3:
+        is_exact = False
     if max_bom_variants >= 3 and best["total_boards"] < target_qty:
         cur_variants = list(best["variants"])
         used_sigs = {p["sig"] for p, _ in cur_variants}
@@ -752,7 +883,7 @@ def _solve_board_core(
             used_sigs.add(best_add[0]["sig"])
             best = best_add[2]
 
-    return best
+    return best, is_exact
 
 
 def _independent_verify_plan_soundness(
@@ -760,8 +891,8 @@ def _independent_verify_plan_soundness(
     cleaned_placements: list[dict[str, Any]],
     inv: dict[str, dict[str, Any]],
 ) -> bool:
-    """独立后验校验器：从最终输出的逐位号 refdes_assignment 重新核算每个位号的真实准入资格与外围器件用量，
-    确保求解器输出与库存硬约束 100% 一致（杜绝大板分组压缩等任何潜在偏差）。
+    """独立后验校验器：从最终输出的逐位号 refdes_assignment 重新核算每个位号的真实准入资格、
+    物理外围焊位无冲突性与库存硬约束，确保求解器输出 100% 可装配且零超卖。
     """
     by_ref = {pl["refdes"]: pl for pl in cleaned_placements}
     recomputed_usage: dict[str, int] = {}
@@ -774,23 +905,49 @@ def _independent_verify_plan_soundness(
         assign = var.get("refdes_assignment") or {}
         if set(assign.keys()) != set(by_ref.keys()):
             return False
+        matched_opts: list[dict[str, Any]] = []
+        matched_refs: list[str] = []
         for ref, chosen in assign.items():
             pl = by_ref[ref]
             c_part = chosen.get("part_number")
-            c_periph = sorted(chosen.get("peripheral_parts") or [])
-            matched_opt = next(
-                (
-                    opt for opt in pl["options"]
-                    if opt["part_number"] == c_part
-                    and sorted(opt.get("peripheral_parts") or []) == c_periph
-                ),
-                None,
-            )
+            c_assigns = chosen.get("peripheral_assignments")
+            if isinstance(c_assigns, list):
+                c_sig = sorted(
+                    (str(it.get("refdes") or "").strip().upper(), str(it.get("to_part") or "").strip().casefold())
+                    for it in c_assigns
+                    if isinstance(it, dict)
+                )
+                matched_opt = next(
+                    (
+                        opt for opt in pl["options"]
+                        if opt["part_number"] == c_part
+                        and sorted(
+                            (r.upper(), p.casefold())
+                            for r, p in (opt.get("peripheral_assignments") or [])
+                        ) == c_sig
+                    ),
+                    None,
+                )
+            else:
+                c_periph = sorted(chosen.get("peripheral_parts") or [])
+                matched_opt = next(
+                    (
+                        opt for opt in pl["options"]
+                        if opt["part_number"] == c_part
+                        and sorted(opt.get("peripheral_parts") or []) == c_periph
+                    ),
+                    None,
+                )
             if matched_opt is None:
                 return False
-            recomputed_usage[c_part] = recomputed_usage.get(c_part, 0) + qty
-            for pp in matched_opt.get("peripheral_parts") or []:
-                recomputed_usage[pp] = recomputed_usage.get(pp, 0) + qty
+            matched_refs.append(ref)
+            matched_opts.append(matched_opt)
+        resolved = _resolve_variant_demand_and_peripherals(matched_opts, matched_refs)
+        if resolved is None:
+            return False
+        var_demand, _ = resolved
+        for sku, cnt in var_demand.items():
+            recomputed_usage[sku] = recomputed_usage.get(sku, 0) + cnt * qty
     if total_qty != int(plan.get("kitting_upper_bound_boards") or 0):
         return False
     ev = _evaluate_usage_against_inventory(recomputed_usage, inv)
@@ -809,6 +966,9 @@ def optimize_single_board_kitting(
     acknowledge_baseline_risks: bool = False,
 ) -> dict[str, Any]:
     """求解单块板卡在有限库存与电气硬约束下的齐套最大可交付数量与最低成本多版本 BOM 方案。"""
+    acknowledge_baseline_risks = _require_strict_bool(
+        acknowledge_baseline_risks, "acknowledge_baseline_risks", default=False,
+    )
     if target_qty < 0:
         raise ValueError("target_qty 必须为非负整数")
     if max_bom_variants < 1:
@@ -824,7 +984,7 @@ def optimize_single_board_kitting(
 
     # 1. 基线方案：仅使用原件 BOM
     orig_only_profiles = [p for p in profiles if p["substitution_count"] == 0]
-    baseline_scored = _solve_board_core(
+    baseline_scored, _ = _solve_board_core(
         orig_only_profiles, inv, target_qty, max_bom_variants=1, prefer_lowest_cost=False,
     )
     baseline_plan = _format_plan_output(
@@ -836,7 +996,7 @@ def optimize_single_board_kitting(
     )
 
     # 2. 最大可交付齐套方案（主目标最大整板可交付，次目标最少 BOM 变体，再次低采购总价）
-    max_kit_scored = _solve_board_core(
+    max_kit_scored, max_kit_exact = _solve_board_core(
         profiles, inv, target_qty, max_bom_variants=max_bom_variants, prefer_lowest_cost=False,
     )
     max_kit_plan = _format_plan_output(
@@ -848,7 +1008,7 @@ def optimize_single_board_kitting(
     )
 
     # 3. 满足最大可交付数前提下的最低采购总价方案
-    low_cost_scored = _solve_board_core(
+    low_cost_scored, low_cost_exact = _solve_board_core(
         profiles, inv, target_qty, max_bom_variants=max_bom_variants, prefer_lowest_cost=True,
     )
     low_cost_plan = _format_plan_output(
@@ -859,18 +1019,18 @@ def optimize_single_board_kitting(
         baseline_risk_placements=baseline_risk_placements,
     )
 
-    # 独立后验校验（防任何分组/启发式偏差导致超卖或漏算外围件）
+    # 独立后验校验（防任何分组/启发式偏差导致超卖、漏算外围件或物理焊位冲突）
     post_verified = all(
         _independent_verify_plan_soundness(p, cleaned, inv)
         for p in (baseline_plan, max_kit_plan, low_cost_plan)
     )
     if not post_verified:
-        raise RuntimeError("齐套求解器内部独立后验校验失败：逐位号分配与库存约束不一致")
+        raise RuntimeError("齐套求解器内部独立后验校验失败：逐位号分配与物理焊位/库存约束不一致")
 
     rescued_boards = max_kit_plan["kitting_upper_bound_boards"] - baseline_plan["kitting_upper_bound_boards"]
     if max_kit_plan["kitting_upper_bound_boards"] == 0 and target_qty > 0:
         optimality_status = "INFEASIBLE"
-    elif max_bom_variants <= 2:
+    elif max_kit_exact and low_cost_exact:
         optimality_status = "EXACT_OPTIMAL"
     else:
         optimality_status = "HEURISTIC_FEASIBLE"
@@ -916,7 +1076,7 @@ def optimize_single_board_kitting(
             hypothetical_placements.append({**pl, "candidates": new_cands})
         hyp_cleaned, _, _, _ = _extract_admissible_options(hypothetical_placements)
         hyp_profiles = _build_unique_variant_profiles(hyp_cleaned)
-        hyp_scored = _solve_board_core(
+        hyp_scored, _ = _solve_board_core(
             hyp_profiles, inv, target_qty, max_bom_variants=max_bom_variants, prefer_lowest_cost=False,
         )
         delta_potential = hyp_scored["total_boards"] - max_kit_plan["kitting_upper_bound_boards"]
@@ -1087,6 +1247,9 @@ def optimize_multi_board_kitting(
     2. 优先级顺序与稀缺度优先顺序（约束最紧板卡先配额，再由高优板卡按合单库存补齐）。
     在确保全局库存严格守恒前提下，以最大总齐套套数为首要目标、按优先级分配为次目标择优。
     """
+    acknowledge_baseline_risks = _require_strict_bool(
+        acknowledge_baseline_risks, "acknowledge_baseline_risks", default=False,
+    )
     if not boards:
         raise ValueError("boards 不能为空")
     inv_init, missing_stock_skus = _normalize_inventory(
@@ -1101,15 +1264,22 @@ def optimize_multi_board_kitting(
     )
 
     prepared: list[dict[str, Any]] = []
-    for _, b in ordered:
+    for orig_idx, b in ordered:
         b_name = str(b.get("board_name") or b.get("board_id") or "Board")
         t_qty = int(b.get("target_qty", 0))
         max_v = int(b.get("max_bom_variants", 2))
-        b_ack = bool(b.get("acknowledge_baseline_risks", acknowledge_baseline_risks))
+        if "acknowledge_baseline_risks" in b:
+            b_ack = _require_strict_bool(
+                b["acknowledge_baseline_risks"],
+                f"boards[{orig_idx}].acknowledge_baseline_risks",
+                default=acknowledge_baseline_risks,
+            )
+        else:
+            b_ack = acknowledge_baseline_risks
         cleaned, ex_rej, blk_mr, br_pl = _extract_admissible_options(b["placements"])
         profiles = _build_unique_variant_profiles(cleaned)
         orig_only = [p for p in profiles if p["substitution_count"] == 0]
-        base_scored = _solve_board_core(orig_only, inv_init, t_qty, max_bom_variants=1, prefer_lowest_cost=False)
+        base_scored, _ = _solve_board_core(orig_only, inv_init, t_qty, max_bom_variants=1, prefer_lowest_cost=False)
         prepared.append({
             "board_name": b_name,
             "priority": int(b.get("priority", 1)),
@@ -1190,45 +1360,116 @@ def optimize_multi_board_kitting(
         for perm in itertools.permutations(range(n_boards)):
             _try_order(list(perm))
 
-    # 联合精确枚举（当板卡数 <= 4 且每块板单/双变体候选分配总数 <= 20000 时直接求全局精确最优）
+    # 联合精确分支定界搜索（当板卡数 <= 4、每板完整生成全部合法单/双变体分配且搜索树未截断时声明 EXACT_OPTIMAL；
+    # 一旦任何板卡跳过双变体枚举、允许 >=3 变体且轮廓>=3、或搜索超限时严格降级为 HEURISTIC_FEASIBLE）
     if n_boards <= 4:
-        per_board_cands: list[list[list[tuple[dict[str, Any], int]]]] = []
+        per_board_cands: list[list[tuple[list[tuple[dict[str, Any], int]], dict[str, int], int]]] = []
         exact_feasible = True
         for bi in prepared:
-            cands: list[list[tuple[dict[str, Any], int]]] = [[]]
+            cands: list[tuple[list[tuple[dict[str, Any], int]], dict[str, int], int]] = [([], {}, 0)]
             t_qty = bi["target_qty"]
             profs = bi["profiles"]
-            if t_qty <= 20 and len(profs) <= 8:
+            can_enum_all = (
+                t_qty <= 30
+                and len(profs) <= 8
+                and not (bi["max_bom_variants"] >= 3 and len(profs) >= 3)
+            )
+            if can_enum_all:
                 for p in profs:
                     ub = _max_boards_for_profile(p, max_raw_global, t_qty, inv_init)
                     for q in range(1, ub + 1):
-                        cands.append([(p, q)])
-                if bi["max_bom_variants"] >= 2 and len(profs) >= 2 and t_qty <= 10:
+                        usage = {sku: c * q for sku, c in p["demand"].items()}
+                        cands.append(([(p, q)], usage, q))
+                if bi["max_bom_variants"] >= 2 and len(profs) >= 2:
+                    overflow = False
                     for i in range(len(profs)):
+                        if overflow:
+                            break
                         p1 = profs[i]
                         ub1 = _max_boards_for_profile(p1, max_raw_global, t_qty, inv_init)
                         for j in range(i + 1, len(profs)):
+                            if overflow:
+                                break
                             p2 = profs[j]
                             ub2 = _max_boards_for_profile(p2, max_raw_global, t_qty, inv_init)
+                            shared_skus = set(p1["demand"].keys()) | set(p2["demand"].keys())
                             for q1 in range(1, ub1 + 1):
-                                for q2 in range(1, min(ub2, t_qty - q1) + 1):
-                                    cands.append([(p1, q1), (p2, q2)])
+                                q2_cap = min(ub2, t_qty - q1)
+                                for sku in shared_skus:
+                                    a1 = p1["demand"].get(sku, 0)
+                                    a2 = p2["demand"].get(sku, 0)
+                                    rem = max_raw_global.get(sku, 0) - a1 * q1
+                                    if rem < 0:
+                                        q2_cap = 0
+                                        break
+                                    if a2 > 0:
+                                        q2_cap = min(q2_cap, rem // a2)
+                                for q2 in range(1, q2_cap + 1):
+                                    usage = {
+                                        sku: p1["demand"].get(sku, 0) * q1 + p2["demand"].get(sku, 0) * q2
+                                        for sku in shared_skus
+                                    }
+                                    cands.append(([(p1, q1), (p2, q2)], usage, q1 + q2))
+                                    if len(cands) > 2500:
+                                        overflow = True
+                                        exact_feasible = False
+                                        break
+                                if overflow:
+                                    break
             else:
                 exact_feasible = False
-                for p in profs:
-                    ub = _max_boards_for_profile(p, max_raw_global, t_qty, inv_init)
-                    if ub > 0:
-                        cands.append([(p, ub)])
+            cands.sort(key=lambda item: -item[2])
             per_board_cands.append(cands)
-        prod_size = 1
-        for c in per_board_cands:
-            prod_size *= len(c)
-        if prod_size <= 20000:
-            for combo in itertools.product(*per_board_cands):
-                cand = _score_multi(list(combo))
-                if cand is not None and (best_multi is None or cand["rank_key"] < best_multi["rank_key"]):
-                    best_multi = cand
-            if exact_feasible and all(bi["max_bom_variants"] <= 2 for bi in prepared):
+
+        if exact_feasible:
+            board_max_q = [cands[0][2] if cands else 0 for cands in per_board_cands]
+            suffix_max_q = [0] * (n_boards + 1)
+            for idx in range(n_boards - 1, -1, -1):
+                suffix_max_q[idx] = suffix_max_q[idx + 1] + board_max_q[idx]
+
+            node_limit = 100_000
+            nodes_visited = 0
+            search_complete = True
+            cur_alloc: list[list[tuple[dict[str, Any], int]]] = [[] for _ in range(n_boards)]
+
+            def _dfs(idx: int, cur_usage: dict[str, int], cur_boards: int) -> None:
+                nonlocal best_multi, nodes_visited, search_complete
+                if not search_complete:
+                    return
+                best_boards = -best_multi["rank_key"][0] if best_multi is not None else 0
+                if cur_boards + suffix_max_q[idx] < best_boards:
+                    return
+                if idx == n_boards:
+                    nodes_visited += 1
+                    if nodes_visited > node_limit:
+                        search_complete = False
+                        return
+                    cand = _score_multi(cur_alloc)
+                    if cand is not None and (best_multi is None or cand["rank_key"] < best_multi["rank_key"]):
+                        best_multi = cand
+                    return
+                for alloc_vars, usage, bq in per_board_cands[idx]:
+                    if not search_complete:
+                        return
+                    if cur_boards + bq + suffix_max_q[idx + 1] < (
+                        -best_multi["rank_key"][0] if best_multi is not None else 0
+                    ):
+                        break
+                    ok_raw = True
+                    for sku, cnt in usage.items():
+                        if cur_usage.get(sku, 0) + cnt > max_raw_global.get(sku, 0):
+                            ok_raw = False
+                            break
+                    if not ok_raw:
+                        continue
+                    next_usage = dict(cur_usage)
+                    for sku, cnt in usage.items():
+                        next_usage[sku] = next_usage.get(sku, 0) + cnt
+                    cur_alloc[idx] = alloc_vars
+                    _dfs(idx + 1, next_usage, cur_boards + bq)
+
+            _dfs(0, {}, 0)
+            if search_complete:
                 optimality_status = "EXACT_OPTIMAL"
 
     assert best_multi is not None

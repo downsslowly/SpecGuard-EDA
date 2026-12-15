@@ -646,11 +646,19 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
             sheet.params[name] = param
 
     vin = re.search(r"\bVIN\b|\b(?:INPUT(?: SUPPLY)?|SUPPLY) VOLTAGE\b", label)
+    ven = (
+        re.search(r"\b(?:VEN|VCE|ENABLE(?:\s+INPUT)?\s+VOLTAGE|CE\s+VOLTAGE)\b", label)
+        and not re.search(r"\b(?:TOGGLE|FREQ|CURRENT|RES|TIME|PULLDOWN|OUT)\b", label)
+    )
     if group == _ABS:
         if vin and not re.search(r"\b(?:ENABLE|OUTPUT|VEN|VOUT)\b", label):
             take("MAX", "vin_abs_max", "V")
+        elif ven:
+            take("MAX", "ven_abs_max", "V")
     elif "operating" in group:
         if re.search(r"\b(?:VEN|ENABLE)\b", label):
+            if ven:
+                take("MAX", "ven_rec_max", "V")
             return
         if vin:
             take("MIN", "vin_rec_min", "V")
@@ -667,6 +675,9 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
                 take("MIN", "cout_min_uf", "uF", "effective minimum (inclusive)")
             else:
                 take("MIN", "cout_nominal_min_uf", "uF", "recommended output capacitor value (nameplate)")
+            take("MAX", "cout_max_uf", "uF", "recommended output capacitor maximum")
+        elif re.search(r"\bCIN\b|INPUT CAPACIT(?:OR|ANCE)\b", label) and "ESR" not in label:
+            take("MIN", "cin_min_uf", "uF", "recommended input capacitor minimum")
     else:
         if re.search(r"\b(?:VDO|VDROP|DROPOUT VOLTAGE|DROP-OUT VOLTAGE)\b", label):
             if not voltage:
@@ -699,7 +710,7 @@ def _effective_cap(sheet, n, text, pin_section):
     flat = _clean(text)
     patterns = [
         (rf"Effective output capacitance of\s+({_NUM})\s*([µμun]F)\s+minimum"
-         rf"(?:\s+and\s+{_NUM}\s*[µμun]F\s+maximum)?\s+(?:is\s+)?required for stability\.", False),
+         rf"(?:\s+and\s+({_NUM})\s*([µμun]F)\s+maximum)?\s+(?:is\s+)?required for stability\.", False),
         (rf"Make sure the effective capacitance at the pin is greater than\s+({_NUM})\s*([µμun]F)\.", True),
     ]
     for pattern, strict in patterns:
@@ -726,6 +737,11 @@ def _effective_cap(sheet, n, text, pin_section):
         if val is not None:
             sheet.params["cout_min_uf"] = _parameter("cout_min_uf", val, "uF", MIN, ev,
                                                      "effective > minimum" if strict else "effective >= minimum")
+        if not strict and m.lastindex and m.lastindex >= 4 and m[3] and m[4] and "cout_max_uf" not in sheet.params:
+            max_val = quantity_in(float(m[3]), m[4], "uF")
+            if max_val is not None:
+                sheet.params["cout_max_uf"] = _parameter("cout_max_uf", max_val, "uF", MAX, ev,
+                                                         "effective <= maximum")
 
 
 def _cell_grid(table, words):

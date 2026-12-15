@@ -278,6 +278,36 @@ def _enable(candidate, condition):
     vil = c.spec(candidate, "candidate", "ven_il_max", _MAX, "V")
     c.compare(high, vih, "EN_high_min - VIH_min", "使能驱动高电平不足")
     c.compare(vil, low, "VIL_max - EN_low_max", "使能驱动低电平过高")
+    # 核验 EN 高电平不超过推荐上限与绝对最大额定值（杜绝 EN=5.6V/6.1V/12V 误放行 PASS）
+    if high is not None:
+        ven_abs_p = candidate.params.get("ven_abs_max")
+        ven_rec_p = candidate.params.get("ven_rec_max")
+        ven_abs = (
+            quantity_in(ven_abs_p.max_value if ven_abs_p.max_value is not None else ven_abs_p.value, ven_abs_p.unit, "V")
+            if ven_abs_p and "ven_abs_max" not in candidate.missing_fields else None
+        )
+        ven_rec = (
+            quantity_in(ven_rec_p.max_value if ven_rec_p.max_value is not None else ven_rec_p.value, ven_rec_p.unit, "V")
+            if ven_rec_p and "ven_rec_max" not in candidate.missing_fields else None
+        )
+        if ven_abs is not None and high > ven_abs:
+            c.cite(ven_abs_p.evidence)
+            c.compare(ven_abs, high, "VEN_abs_max - EN_high_min", f"使能高电平 {high:g} V 超出绝对最大额定值 {ven_abs:g} V")
+        elif ven_rec is not None and high > ven_rec:
+            c.cite(ven_rec_p.evidence)
+            c.compare(ven_rec, high, "VEN_rec_max - EN_high_min", f"使能高电平 {high:g} V 超出推荐工作上限 {ven_rec:g} V")
+            if ven_abs is not None:
+                c.cite(ven_abs_p.evidence)
+                c.failures.append(f"虽未超 EN 绝对最大值（{ven_abs:g} V），但已违反推荐工作上限（{ven_rec:g} V）")
+        elif ven_rec is None and ven_abs is None:
+            vin_abs_p = candidate.params.get("vin_abs_max")
+            vin_abs = (
+                quantity_in(vin_abs_p.max_value if vin_abs_p.max_value is not None else vin_abs_p.value, vin_abs_p.unit, "V")
+                if vin_abs_p and "vin_abs_max" not in candidate.missing_fields else None
+            )
+            if vin_abs is not None and high > vin_abs:
+                c.cite(vin_abs_p.evidence)
+                c.compare(vin_abs, high, "VIN_abs_max - EN_high_min", f"使能高电平 {high:g} V 超出输入绝对最大额定值 {vin_abs:g} V")
     return c.result("使能高、低两种驱动电平均满足手册阈值")
 
 
@@ -302,6 +332,21 @@ def _capacitor(candidate, condition):
             c.compare(nominal, nameplate, "COUT_nominal - COUT_nominal_min", "标称输出电容低于推荐表下限")
         if effective is None:
             c.gaps["condition.cout_effective_uf"] = "仅有标称电容量，需提供偏压、温度和容差降额后的有效值"
+    # 核验输出电容不超过手册推荐上限 cout_max_uf（如 TLV755P/TPS7A20 上限 200 uF）
+    cout_max_p = candidate.params.get("cout_max_uf")
+    if cout_max_p is not None and "cout_max_uf" not in candidate.missing_fields:
+        cout_max = quantity_in(
+            cout_max_p.max_value if cout_max_p.max_value is not None else cout_max_p.value,
+            cout_max_p.unit,
+            "uF",
+        )
+        if cout_max is not None:
+            if condition.cout_nominal_uf is not None and condition.cout_nominal_uf > cout_max:
+                c.cite(cout_max_p.evidence)
+                c.compare(cout_max, condition.cout_nominal_uf, "COUT_max - COUT_nominal", f"标称输出电容 {condition.cout_nominal_uf:g} uF 超出手册推荐上限 {cout_max:g} uF")
+            if effective is not None and effective > cout_max:
+                c.cite(cout_max_p.evidence)
+                c.compare(cout_max, effective, "COUT_max - COUT_effective", f"有效输出电容 {effective:g} uF 超出手册推荐上限 {cout_max:g} uF")
     return c.result("有效输出电容满足手册稳定性下限")
 
 

@@ -761,12 +761,17 @@ class SpecGuardToolSession:
             if tool_name not in handler_map:
                 result: dict[str, Any] = {"ok": False, "error": f"未知工具: {tool_name}"}
             else:
-                if tool_name in {"run_ldo_signoff", "run_mosfet_signoff", "run_generic_signoff"}:
+                _raw_args = arguments or {}
+                _is_signoff_entry = tool_name in {"run_ldo_signoff", "run_mosfet_signoff", "run_generic_signoff"} or (
+                    tool_name == "solve_power_branch_eco"
+                    and bool(_raw_args.get("board_uuid") or _raw_args.get("register_signoff"))
+                )
+                if _is_signoff_entry:
                     self._last_signoff_keys = []
                     self._last_signoff_failed = True
                     self.last_signoff_batch_id = None
                     self._last_signoff_meta = {}
-                result = handler_map[tool_name](arguments or {})
+                result = handler_map[tool_name](_raw_args)
         except Exception as exc:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
@@ -1450,6 +1455,9 @@ class SpecGuardToolSession:
                 )
             for cond_raw in args["conditions"]:
                 cond_obj = OperatingCondition(**cond_raw)
+                if snap is not None and cond_obj.refdes not in snap.components:
+                    baseline_risk_map[cond_obj.refdes] = (True, [f"位号 {cond_obj.refdes} 未出现在板上"])
+                    continue
                 ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
                 env = analyze_ldo_envelope(
                     orig_eval_sheet, orig_eval_sheet, cond_obj, ctx,
@@ -1472,6 +1480,8 @@ class SpecGuardToolSession:
                 self_res = evaluate_multi_mosfet(
                     orig_eval_sheet, orig_eval_sheet, [cond_obj], {cond_obj.refdes: ctx} if ctx else None,
                 )[0]
+                if snap is not None:
+                    apply_board_provenance_gate(snap, [self_res])
                 if self_res.status != SignOffStatus.PASS:
                     notes = [
                         f"原件 {orig_eval_sheet.part_number} 自检 {ck.check_id} ({ck.status.value}): {ck.reason}"
@@ -1845,13 +1855,39 @@ class SpecGuardToolSession:
                 "error": f"signoff_batch_id 不匹配（传入 {req_batch_id!r}，当前签核批次 {self.last_signoff_batch_id!r}），已拒绝跨批次 ECO",
             }
 
-        dry_run = bool(args.get("dry_run", True))
-        user_confirmed = bool(args.get("user_confirmed", False))
+        raw_dry_run = args.get("dry_run", True)
+        if type(raw_dry_run) is not bool:
+            return {
+                "ok": False,
+                "error": f"dry_run 必须为严格布尔类型（true/false），禁止传入 {raw_dry_run!r}",
+            }
+        raw_user_confirmed = args.get("user_confirmed", False)
+        if type(raw_user_confirmed) is not bool:
+            return {
+                "ok": False,
+                "error": f"user_confirmed 必须为严格布尔类型（true/false），禁止传入 {raw_user_confirmed!r}",
+            }
+        dry_run = raw_dry_run
+        user_confirmed = raw_user_confirmed
         eco_plan_items = args.get("eco_plan_items")
         is_multipart = isinstance(eco_plan_items, list) and len(eco_plan_items) > 0
         pass_results = [r for r in self.last_signoff_results if r.status.value == "PASS"]
         pass_refs = [r.refdes for r in pass_results]
         keep_refs = [r.refdes for r in self.last_signoff_results if r.status.value != "PASS"]
+        if not is_multipart:
+            req_p_map = {
+                r.refdes: [it.get("refdes") for it in r.required_peripheral_plan if isinstance(it, dict) and it.get("refdes")]
+                for r in pass_results
+                if r.required_peripheral_plan
+            }
+            if req_p_map:
+                return {
+                    "ok": False,
+                    "error": (
+                        f"联合签核位号 {req_p_map} 绑定了必备外围器件升级，"
+                        "严禁通过单物料 execute_sandbox_eco 省略外围器件单独替换主芯片；请传入完整的 eco_plan_items。"
+                    ),
+                }
         orig_parts = sorted({r.original_part for r in self.last_signoff_results})
         cand_parts = sorted({r.candidate_part for r in self.last_signoff_results})
         thermal_unverified = [
@@ -1928,6 +1964,7 @@ class SpecGuardToolSession:
                 board_name=snap.pcb_uuid,
                 dry_run=dry_run,
                 require_bound_snapshot=True,
+                strict_peripheral_plan=True,
             )
         else:
             report = execute_transactional_eco(

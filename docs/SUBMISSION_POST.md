@@ -24,11 +24,11 @@
 
 ## 二、普通人 4 步就能用起来
 
-从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser`，即可载入自己的工程并体验 **5 大交互面板**（含 `#frontier` 前沿联合求解工作台）；也可运行 `specguard mcp --allowed-dir "D:\MyBoard"` 直接接入 Claude Code / Cursor / Codex 等主流 AI IDE，或用 `specguard agent --interactive` 启动多轮审查会话。CLI 共 **18 个子命令**（含 `branch-solve`、`kit-optimize`、`envelope`、`mcp`、`generic-signoff` 与 `scan`），统一提供 **20 项确定性 Agent / MCP 工具**（绑定全参数与板级布局敏感的 `signoff_batch_id` 与**宿主带外写盘 ECO 门控**）。其中 `specguard scan "D:\MyBoard" --json` 可以在准备手册前扫描全板并自动折叠电阻/电容/排针等无源件。
+从仓库根目录运行 `specguard ui --project "D:\MyBoard" --open-browser`，即可载入自己的工程并体验 **5 大交互面板**（工程拓扑画布与有源/无源雷达、交互签核、ECO 沙箱、`#frontier` 前沿联合求解工作台、归档报告与视觉证据）；也可运行 `specguard mcp --allowed-dir "D:\MyBoard"` 直接接入 Claude Code / Cursor / Codex 等主流 AI IDE，或用 `specguard agent --interactive` 启动多轮审查会话。CLI 共 **18 个子命令**（含 `branch-solve`、`kit-optimize`、`envelope`、`mcp`、`generic-signoff` 与 `scan`），统一提供 **20 项确定性 Agent / MCP 工具**（绑定全参数与板级布局敏感的 `signoff_batch_id` 与**宿主带外写盘 ECO 门控**）。其中 `specguard scan "D:\MyBoard" --json` 可以在准备手册前扫描全板并自动折叠电阻/电容/排针等无源件。
 
 1. **① 看懂板子接线 & 有源/无源降噪雷达**：选中 `.eprj3` 工程，风险雷达自动把无源器件折叠，主表直指跨轨高危有源组（如 Case 1 仅 1 行 `U3/U7`）；画布标出每颗芯片的供电网与外围电容，一键生成零幻觉工况草案。
 2. **一键体检、通用 IC 与报价对照**。内置 6 家原厂 9 份 PDF。另用 PyMuPDF 现场生成四类非目录 LDO 版式做回归。通用 IC 提供两个独立预设。按 MPS 与 TI 引脚表转录的 `MP1584EN → TPS54331DR` 因脚序冲突被拒绝。虚构的 `DEMO-BUCK-3A → DEMO-BUCK-3A-ALT` 标记为 `synthetic_demo`，用 `capability_ge` 比较保证下限与板上要求。要求从 `2.5 A` 调至 `3.2 A` 时，`3000 mA` 的裕量由 `+0.5 A` 变为 `−0.2 A`，另有 `500 kHz = 0.5 MHz` 的定值示例。也可导入自己的两份结构化规格，选择手册核对引文。离线 CNY 参考报价独立展示，排序按电气安全性决定。
-3. **③ 人工留痕补证 & 立创配单导出**：黄灯项可填写核对人 `reviewer`、页码与说明（≥6 字符）复算，自动存入浏览器 `localStorage` 并支持 JSON 导出给 CLI `--manual-evidence` 复用（单调门控严禁补证覆盖或消除已有 `REJECT`）。在 ECO 沙箱运行 Dry-Run 后，一键导出 UTF-8-SIG 立创配单 CSV（自动过滤 `Add into BOM = no` 器件、拦冲突 SKU 并标注结温未核提示）。
+3. **③ 人工留痕补证 & 立创配单导出**：黄灯项可填写核对人 `reviewer`、页码与说明（≥6 字符）复算，自动存入浏览器 `localStorage` 并支持 JSON 导出给 CLI `--manual-evidence` 复用（单调门控严禁补证覆盖或消除已有 `REJECT`）。在 Web ECO 沙箱运行 Dry-Run，或在 CLI 的 `signoff` / `eco` / `mosfet-signoff` / `mosfet-eco` 四个命令中使用 `--out-bom-csv`，均可一键导出 UTF-8-SIG 立创配单 CSV（联合签核自动拆出必备外围升级位号，自动过滤 `Add into BOM = no` 器件、拦冲突 SKU 并标注结温未核提示）。
 4. **④ 勾选确认 → 真机自动改板并复检**：勾选确认后在副本中驱动嘉立创EDA专业版完成替换并重开验收，输出可归档的 Markdown / HTML 报告。
 
 ---
@@ -50,7 +50,7 @@
 - **8 家全球厂商 × 11 款模型同例 6 用例实测**：覆盖 **DeepSeek (`deepseek-v4.1-flash`)、智谱 (`glm-5.4`)、MiniMax (`minimax-m4`)、腾讯混元 (`hy4std`)、Kimi (`kimi-k3.1-pro`)、Anthropic (`claude-sonnet-5-5` / `claude-opus-5-5`)、Google (`gemini-4-neon` / `gemini-4-carbon`)、OpenAI (`gpt-6.2-astra` / `gpt-6.2-sol`)**，全部 **6/6 (100%)** 通过工具链与原厂版本核验（合计 **66/66**，10 款记录于 `bbaa115`，智谱记录于同源码 `46e0304`，原始日志全归档于 `reports/benchmark_live/`）。
 
 ### 2. 超越“单点问答”的三大前沿联合求解能力（Web `#frontier` + CLI + MCP 全面打通）
-- **电源支路外围阻容联动与多物料原子事务 ECO（`branch-solve` / `solve_power_branch_eco`）**：沿真实 `.eprj3` 电源支路自动识别输入/输出电容与 EN 分压拓扑，仅在器件本征硬指标全过且仅因外围输出电容或 EN 分压受阻时，基于 25 条对照 `jlcpcb.com/partdetail` 逐条核验的同封装阻容目录联算外围升级并经确定性引擎二次签核复算；多物料 ECO 强制绑定必备外围（严禁省略外围单独换主芯片），并在暂存目录 100% 重开断言通过后原子提升，失败自动清理半成品；配套受限正交旋角（`0°/90°/180°/270°`）下的同编号同网络旧焊盘中心点包含性验证。
+- **电源支路外围阻容联动与多物料原子事务 ECO（`branch-solve` / `solve_power_branch_eco`）**：沿真实 `.eprj3` 电源支路自动识别输入/输出电容（严格校验同地网回流、`CIN` 下限与 `COUT` 上限，拒绝 `EN` 超推荐/绝对上限）与 EN 分压拓扑，仅在器件本征硬指标全过且仅因外围阻容受阻时，基于 25 条对照 `jlcpcb.com/partdetail` 逐条核验的同封装阻容目录联算外围升级（禁止同料号自替换）并经确定性引擎二次签核复算；多物料 ECO 通过结构化 `required_peripheral_plan` 强制绑定必备外围位号/目标料号/立创编号（严禁省略、篡改或额外塞入未签核位号），并在暂存目录 100% 重开断言通过后原子提升，失败自动清理半成品；配套受限正交旋角（`0°/90°/180°/270°`，旧/新焊盘均须正交）下的同编号同网络旧焊盘中心点包含性验证。
 - **缺料条件齐套与多版本 BOM / 多板共享库存联合优化（`kit-optimize` / `optimize_board_kitting`）**：严格服从逐位号电气 `PASS` 硬约束（绝不因缺货或低价翻白 `REJECT` 或计入 `MANUAL_REVIEW`），联合求解单板多 BOM 变体与多板合单共享库存池的条件齐套上界（如原件 100 + 替代料 100 时将原 BOM 的 50 套挽救至 100 套）与贴片损耗 / `MOQ × order_multiple` / 阶梯价断点最优采购方案，并诚实分离条件齐套上界与未解除原设计基线风险的工程放行套数。
 - **基于约束支配与字段依赖的确定性追问剪枝（`question-prune` / `draft_operating_conditions`）**：自动剪除已被硬越限或本征脚序冲突支配的零杠杆测量提问（Case 1 双位号追问剪枝率 `45.0%`，脚序本征冲突 `100%` 剪枝），并将关键阻塞项与高热风险项置顶。
 
@@ -58,7 +58,7 @@
 - **6 家原厂 9 份真实 PDF 零配置离线抽取**（6 LDO + 3 MOSFET），支持 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**一键比选（`U7 → AP2112` 推荐输入 `+0.20V` 通过但因缺 `cout_min_uf`/`tj_min`/`tj_max` 转 `MANUAL_REVIEW`）。
 - **MOSFET 严格物理选档与高温降额**：在 `Q1` 的 `3.3V / 1.2A` 下强制按 `VGS_test ≤ VGS_drive_min` 匹配 **`2.5V` 保证档**（`DMG2302U 120 mΩ / +0.6272 W`、`Si2302CDS 75 mΩ / +0.602 W`；历史 `bbaa115` 同引擎日志按 `4.5V` 档计 `+0.6279 W`），并在 `70°C` 工况下强制匹配高温降额档（`Si2302CDS 70°C → 2.1A / 0.46W`）；彻底禁止盲猜 `1=G, 2=S, 3=D`（原件 AO3400A 本地 PDF 缺编号脚序，当前引擎诚实转 `MANUAL_REVIEW`）并隔离同页多封装编号串扰。 MOSFET 先按环境温度选择连续电流和耗散功率档，再用适用的高温保证电阻计算 `I²R`。缺少高温电阻时按 `25°C` 档初筛并提示温漂。
 - **Generic IC 物理单位归一化 & 多 PCB 跨板防复用**：统一 `mA`/`A`、`mV`/`V` 等物理量纲，禁止空约束或纯机械字段冒充电气约束放行 `PASS`；多 PCB 按板名/标题/UUID 唯一绑定，Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)` 杜绝跨板误放行。
-- **质量与可复验性**：本地全量回归 **549 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+- **质量与可复验性**：本地全量回归 **562 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 ---
 

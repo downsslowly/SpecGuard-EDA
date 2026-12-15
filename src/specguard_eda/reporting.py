@@ -35,10 +35,39 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
     if len(placements) != len(snapshot.components) or set(placements) != snapshot.components.keys():
         raise ValueError("BOM 分组与所选板的位号不一致")
     passed = {r.refdes for r in results if r.status == SignOffStatus.PASS}
-    replacements = passed
+    signed_peripherals: dict[str, dict[str, str]] = {}
+    for r in results:
+        if r.status != SignOffStatus.PASS:
+            continue
+        for item in r.required_peripheral_plan or []:
+            if not isinstance(item, dict):
+                continue
+            pref = str(item.get("refdes") or "").strip()
+            if not pref:
+                continue
+            if pref not in snapshot.components:
+                raise ValueError(f"联合签核外围位号未出现在所选板上: {pref}")
+            if pref in by_ref:
+                raise ValueError(f"联合签核外围位号与主签核位号冲突: {pref}")
+            norm_item = {
+                "refdes": pref,
+                "role": str(item.get("role") or "peripheral").strip(),
+                "to_part": str(item.get("to_part") or "").strip(),
+                "to_lcsc": str(item.get("to_lcsc") or "").strip().upper(),
+            }
+            prev = signed_peripherals.get(pref)
+            if prev is not None and (
+                prev["to_part"].casefold() != norm_item["to_part"].casefold()
+                or prev["to_lcsc"] != norm_item["to_lcsc"]
+            ):
+                raise ValueError(f"联合签核外围位号 {pref} 存在目标物料冲突")
+            signed_peripherals[pref] = norm_item
+
+    allowed_replace = passed | set(signed_peripherals.keys())
+    replacements = set(allowed_replace)
     basis = "签核替换计划"
     measured_parts = {}
-    targets = set(by_ref)
+    targets = set(by_ref) | set(signed_peripherals.keys())
     if eco_report is not None:
         targets.update(eco_report.target_refdes_preserved)
         targets.update(eco_report.target_refdes_replaced)
@@ -54,8 +83,19 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
             targets.update(eco_report.diffs.get("planned_preserve_refdes", ()))
             basis = "Dry-Run 预检计划"
     targets.update(replacements)
-    if not targets <= snapshot.components.keys() or results and not replacements <= passed:
+    if not targets <= snapshot.components.keys() or results and not replacements <= allowed_replace:
         raise ValueError("ECO 替换范围超出签核通过的位号")
+    for r in results:
+        if r.status == SignOffStatus.PASS and r.refdes in replacements and r.required_peripheral_plan:
+            missing_p = [
+                str(it.get("refdes") or "").strip()
+                for it in r.required_peripheral_plan
+                if isinstance(it, dict)
+                and str(it.get("refdes") or "").strip()
+                and str(it.get("refdes") or "").strip() not in replacements
+            ]
+            if missing_p:
+                raise ValueError(f"联合签核主位号 {r.refdes} 缺少必备外围替换位号: {missing_p}")
     mismatches = check_signoff_board_provenance(snapshot, [by_ref[r] for r in replacements if r in by_ref])
     if mismatches:
         raise ValueError(f"板上原件与签核来源不一致：{mismatches[0]['refdes']}")
@@ -80,34 +120,50 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
         groups = {}
         for ref in refs:
             component, result = snapshot.components[ref], by_ref.get(ref)
+            periph_spec = signed_peripherals.get(ref)
             part = component.manufacturer_part or component.device_name
             code = component.lcsc_part or ""
             action, notes = ("KEPT_ORIGINAL" if targeted else "UNCHANGED"), []
             if ref in replacements:
                 measured_part, measured_code = measured_parts.get(ref, ("", ""))
-                part = candidate_part or (result.candidate_part if result else measured_part)
-                if not part or result and part.casefold() != result.candidate_part.casefold():
-                    raise ValueError("导出的目标料号与签核候选不符")
-                code = resolve_candidate_lcsc(part, candidate_lcsc or measured_code or None) or ""
-                if measured_code and code != measured_code or measured_part and measured_part.casefold() != part.casefold():
-                    raise ValueError("导出的目标料号或立创编号与重开实测 BOM 不符")
-                action = "REPLACED"
-                notes.append(basis)
-                if not code:
-                    notes.append("目标立创编号待补")
-                elif not is_verified_catalog_lcsc(part, code):
-                    notes.append("UNVERIFIED_USER_SKU")
-                if result is None or result.thermal_evaluated is None and not result.signoff_scope:
-                    notes.append("历史记录未声明热学范围")
-                elif result.signoff_scope == "ambient_25c_only_unverified_high_temp":
-                    notes.append("仅 25°C 初筛，未做高温降额")
-                elif result.signoff_scope == "ambient_derated_25c_rdson_unverified":
-                    notes.append("高温导通电阻待核验")
-                elif result.thermal_evaluated is False:
-                    if result.max_safe_ambient_c is not None:
-                        notes.append(f"仅电气初筛(结温未核,Ta≤{result.max_safe_ambient_c:.2f}°C)")
-                    else:
-                        notes.append("仅电气初筛(结温未核)")
+                if periph_spec is not None:
+                    part = periph_spec["to_part"] or measured_part
+                    if not part:
+                        raise ValueError(f"联合签核外围位号 {ref} 缺少目标料号")
+                    code = periph_spec["to_lcsc"] or measured_code or ""
+                    if measured_code and code and code.upper() != measured_code.upper():
+                        raise ValueError("导出的外围立创编号与重开实测 BOM 不符")
+                    if measured_part and measured_part.casefold() != part.casefold():
+                        raise ValueError("导出的外围目标料号与重开实测 BOM 不符")
+                    action = "REPLACED"
+                    notes.append(basis)
+                    notes.append(f"联合外围联动升级({periph_spec['role']})")
+                    if not code:
+                        notes.append("目标立创编号待补")
+                else:
+                    part = candidate_part or (result.candidate_part if result else measured_part)
+                    if not part or result and part.casefold() != result.candidate_part.casefold():
+                        raise ValueError("导出的目标料号与签核候选不符")
+                    code = resolve_candidate_lcsc(part, candidate_lcsc or measured_code or None) or ""
+                    if measured_code and code != measured_code or measured_part and measured_part.casefold() != part.casefold():
+                        raise ValueError("导出的目标料号或立创编号与重开实测 BOM 不符")
+                    action = "REPLACED"
+                    notes.append(basis)
+                    if not code:
+                        notes.append("目标立创编号待补")
+                    elif not is_verified_catalog_lcsc(part, code):
+                        notes.append("UNVERIFIED_USER_SKU")
+                    if result is None or result.thermal_evaluated is None and not result.signoff_scope:
+                        notes.append("历史记录未声明热学范围")
+                    elif result.signoff_scope == "ambient_25c_only_unverified_high_temp":
+                        notes.append("仅 25°C 初筛，未做高温降额")
+                    elif result.signoff_scope == "ambient_derated_25c_rdson_unverified":
+                        notes.append("高温导通电阻待核验")
+                    elif result.thermal_evaluated is False:
+                        if result.max_safe_ambient_c is not None:
+                            notes.append(f"仅电气初筛(结温未核,Ta≤{result.max_safe_ambient_c:.2f}°C)")
+                        else:
+                            notes.append("仅电气初筛(结温未核)")
             elif result:
                 notes.append(basis if result.status == SignOffStatus.PASS else result.status.value)
             if result:

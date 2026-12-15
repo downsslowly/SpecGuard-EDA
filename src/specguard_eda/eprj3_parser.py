@@ -957,17 +957,26 @@ def diff_board_snapshots(
             act_lcsc = (a_c.lcsc_part or "").strip().upper()
             act_mpn = _norm_id(a_c.manufacturer_part)
             act_dev = _norm_id(a_c.device_name)
-            if exp_lcsc and act_lcsc and exp_lcsc != act_lcsc:
+            if exp_lcsc and not act_lcsc:
+                target_match = False
+                target_mismatch_reason = f"改后立创编号缺失：期望 {exp_lcsc}，实际为空"
+            elif exp_lcsc and exp_lcsc != act_lcsc:
                 target_match = False
                 target_mismatch_reason = f"改后立创编号不符：期望 {exp_lcsc}，实际 {act_lcsc}"
-            elif exp_part and not (
-                (act_mpn and (exp_part in act_mpn or act_mpn in exp_part))
-                or (act_dev and (exp_part in act_dev or act_dev in exp_part))
-            ):
-                target_match = False
-                target_mismatch_reason = (
-                    f"改后料号不符：期望 {exp.get('part')}，实际 {a_c.manufacturer_part or a_c.device_name}"
-                )
+            elif exp_part:
+                # 若改后存在明确 manufacturer_part，则必须与期望料号精确匹配，
+                # 禁止用较短的 device_name（如 "TLV755"）掩盖错误 MPN（如 "TLV75518PDBVR"）。
+                if act_mpn:
+                    part_ok = act_mpn == exp_part
+                elif act_dev:
+                    part_ok = act_dev == exp_part or (len(act_dev) >= len(exp_part) and exp_part in act_dev)
+                else:
+                    part_ok = False
+                if not part_ok:
+                    target_match = False
+                    target_mismatch_reason = (
+                        f"改后料号不符：期望 {exp.get('part')}，实际 {a_c.manufacturer_part or a_c.device_name}"
+                    )
         row_ok = changed and target_match
         bom_checks.append({
             "refdes": r,
@@ -1034,18 +1043,28 @@ def diff_board_snapshots(
             bc.lcsc_part,
             bc.footprint,
             bc.value,
+            bc.add_into_bom,
+            bc.pin_nets,
         ) != (
             ac.device_name,
             ac.manufacturer_part,
             ac.lcsc_part,
             ac.footprint,
             ac.value,
+            ac.add_into_bom,
+            ac.pin_nets,
         ):
             collateral_drifts.append({
                 "scope": "SCH",
                 "refdes": r,
-                "before": (bc.device_name, bc.manufacturer_part, bc.lcsc_part, bc.footprint, bc.value),
-                "after": (ac.device_name, ac.manufacturer_part, ac.lcsc_part, ac.footprint, ac.value),
+                "before": (
+                    bc.device_name, bc.manufacturer_part, bc.lcsc_part,
+                    bc.footprint, bc.value, bc.add_into_bom, bc.pin_nets,
+                ),
+                "after": (
+                    ac.device_name, ac.manufacturer_part, ac.lcsc_part,
+                    ac.footprint, ac.value, ac.add_into_bom, ac.pin_nets,
+                ),
             })
 
     for r in all_pcb_refs:
@@ -1054,14 +1073,14 @@ def diff_board_snapshots(
         bp = before.pcb_components.get(r)
         ap = after.pcb_components.get(r)
         if bp and ap:
-            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name) != (
-                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name
+            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.lcsc_part) != (
+                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.lcsc_part
             ):
                 collateral_drifts.append({
                     "scope": "PCB_COMPONENT",
                     "refdes": r,
-                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name),
-                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name),
+                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.lcsc_part),
+                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.lcsc_part),
                 })
 
     # 目标位号在 PCB 上的坐标与层也不应漂移（同封装原地替换）

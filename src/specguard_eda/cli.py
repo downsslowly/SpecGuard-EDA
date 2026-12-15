@@ -853,13 +853,19 @@ def cmd_kit_optimize(args: argparse.Namespace) -> int:
     try:
         if args.scenario_json:
             scenario = json.loads(Path(args.scenario_json).read_text(encoding="utf-8-sig"))
+            raw_sc_ack = scenario.get("acknowledge_baseline_risks", False)
+            if type(raw_sc_ack) is not bool:
+                raise ValueError(
+                    f"scenario.acknowledge_baseline_risks 必须为严格布尔类型（true/false），禁止传入 {raw_sc_ack!r}"
+                )
+            eff_ack = bool(args.acknowledge_baseline_risks) or raw_sc_ack
             if "boards" in scenario:
                 payload = optimize_multi_board_kitting(
                     scenario["boards"],
                     scenario["inventory"],
                     default_attrition_pct=float(args.attrition_pct if args.attrition_pct is not None else scenario.get("default_attrition_pct", 0.0)),
                     default_feeder_loss_qty=int(args.feeder_loss if args.feeder_loss is not None else scenario.get("default_feeder_loss_qty", 0)),
-                    acknowledge_baseline_risks=bool(args.acknowledge_baseline_risks or scenario.get("acknowledge_baseline_risks", False)),
+                    acknowledge_baseline_risks=eff_ack,
                 )
             else:
                 payload = optimize_single_board_kitting(
@@ -870,7 +876,7 @@ def cmd_kit_optimize(args: argparse.Namespace) -> int:
                     board_name=str(scenario.get("board_name") or args.board or "Board1"),
                     default_attrition_pct=float(args.attrition_pct if args.attrition_pct is not None else scenario.get("default_attrition_pct", 0.0)),
                     default_feeder_loss_qty=int(args.feeder_loss if args.feeder_loss is not None else scenario.get("default_feeder_loss_qty", 0)),
-                    acknowledge_baseline_risks=bool(args.acknowledge_baseline_risks or scenario.get("acknowledge_baseline_risks", False)),
+                    acknowledge_baseline_risks=eff_ack,
                 )
         else:
             if not (args.orig_pdf and args.orig_part and args.conditions and args.target_qty is not None):
@@ -901,6 +907,9 @@ def cmd_kit_optimize(args: argparse.Namespace) -> int:
                     orig_eval, _, _ = apply_manual_overrides(orig_sheet, orig_sheet, "ldo", orig_ovs)
                 for item in cond_items:
                     cond_obj = OperatingCondition(**item)
+                    if snap is not None and cond_obj.refdes not in snap.components:
+                        br_map[cond_obj.refdes] = (True, [f"位号 {cond_obj.refdes} 未出现在板上"])
+                        continue
                     ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
                     env = analyze_ldo_envelope(orig_eval, orig_eval, cond_obj, ctx, require_thermal_check=args.require_thermal_check)
                     ob = env.get("original_baseline") or {}
@@ -918,6 +927,8 @@ def cmd_kit_optimize(args: argparse.Namespace) -> int:
                     self_res = evaluate_multi_mosfet(
                         orig_eval, orig_eval, [cond_obj], {cond_obj.refdes: ctx} if ctx else None,
                     )[0]
+                    if snap is not None:
+                        apply_board_provenance_gate(snap, [self_res])
                     if self_res.status != SignOffStatus.PASS:
                         notes = [
                             f"原件 {orig_eval.part_number} 自检 {ck.check_id} ({ck.status.value}): {ck.reason}"

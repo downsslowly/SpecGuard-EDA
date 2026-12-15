@@ -709,6 +709,9 @@ def _kit_optimize(root, body, external=None):
             orig_eval, _, _ = apply_manual_overrides(orig_sheet, orig_sheet, "ldo", orig_ovs)
         for row in rows:
             cond_obj = OperatingCondition(**row)
+            if snap is not None and cond_obj.refdes not in snap.components:
+                br_map[cond_obj.refdes] = (True, [f"位号 {cond_obj.refdes} 未出现在板上"])
+                continue
             ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
             env = analyze_ldo_envelope(orig_eval, orig_eval, cond_obj, ctx, require_thermal_check=bool(args.get("require_thermal_check", False)))
             ob = env.get("original_baseline") or {}
@@ -726,6 +729,8 @@ def _kit_optimize(root, body, external=None):
             self_res = evaluate_multi_mosfet(
                 orig_eval, orig_eval, [cond_obj], {cond_obj.refdes: ctx} if ctx else None,
             )[0]
+            if snap is not None:
+                apply_board_provenance_gate(snap, [self_res])
             if self_res.status != SignOffStatus.PASS:
                 notes = [
                     f"原件 {orig_eval.part_number} 自检 {ck.check_id} ({ck.status.value}): {ck.reason}"
