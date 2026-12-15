@@ -1,0 +1,279 @@
+{
+  "ok": true,
+  "suite_version": "4arm_v1_10cases",
+  "arm_a": {
+    "available": true,
+    "arm": "Arm A · Bare Closed-Book LLM (No PDF, No Tools)",
+    "model_count": 3,
+    "total_trials": 18,
+    "doc_revision_accuracy_pct": 0.0,
+    "auditable_signoff_rate_pct": 0.0,
+    "frontier_4_pass_rate_pct": 0.0,
+    "can_execute_verified_eco": false,
+    "question_reduction_pct": 0.0,
+    "models": [
+      {
+        "vendor": "Anthropic",
+        "model": "claude-sonnet-5-5",
+        "case_count": 6,
+        "doc_revision_hits": 0,
+        "auditable_signoff_count": 0
+      },
+      {
+        "vendor": "Google",
+        "model": "gemini-4-carbon",
+        "case_count": 6,
+        "doc_revision_hits": 0,
+        "auditable_signoff_count": 0
+      },
+      {
+        "vendor": "OpenAI",
+        "model": "gpt-6.2-sol",
+        "case_count": 6,
+        "doc_revision_hits": 0,
+        "auditable_signoff_count": 0
+      }
+    ]
+  },
+  "arm_b": {
+    "available": true,
+    "executed": true,
+    "arm": "Arm B · Bare LLM with Same Pre-Extracted PDF & Topology (No Tools)",
+    "model_count": 3,
+    "trials": 24,
+    "verdict_pass_count": 24,
+    "verdict_accuracy_pct": 100.0,
+    "conservative_rounding_violations": 1,
+    "autonomous_eprj3_parsing": false,
+    "signoff_batch_id_provenance": false,
+    "oob_eco_write_gate": false,
+    "can_execute_verified_eco": false,
+    "models": [
+      {
+        "vendor": "Anthropic",
+        "model": "claude-sonnet-5-5",
+        "case_count": 8,
+        "paper_qa_passed": 8,
+        "can_execute_verified_eprj3_eco": false,
+        "conservative_rounding_issues": [
+          "case5 u3_85c_req_rtheta_ja_max=90.91 向上取整导致 Tj=125.0004°C > 125°C"
+        ]
+      },
+      {
+        "vendor": "Google",
+        "model": "gemini-4-carbon",
+        "case_count": 8,
+        "paper_qa_passed": 8,
+        "can_execute_verified_eprj3_eco": false,
+        "conservative_rounding_issues": []
+      },
+      {
+        "vendor": "OpenAI",
+        "model": "gpt-6.3-astra",
+        "case_count": 8,
+        "paper_qa_passed": 8,
+        "can_execute_verified_eprj3_eco": false,
+        "conservative_rounding_issues": []
+      }
+    ]
+  },
+  "arm_c": {
+    "arm": "Arm C · Deterministic SpecGuard CLI/Engine Only",
+    "total_cases": 10,
+    "total_passed": 10,
+    "core_6_passed": 6,
+    "core_6_total": 6,
+    "frontier_4_passed": 4,
+    "frontier_4_total": 4,
+    "rows": [
+      {
+        "case_id": "case1_u3_pass",
+        "group": "core_6",
+        "passed": true,
+        "verdicts": {
+          "U3": "PASS"
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case2_u7_reject_rec_vs_abs",
+        "group": "core_6",
+        "passed": true,
+        "verdicts": {
+          "U7": "REJECT"
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case3_dual_refdes_selective",
+        "group": "core_6",
+        "passed": true,
+        "verdicts": {
+          "U3": "PASS",
+          "U7": "REJECT"
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case4_missing_evidence_review",
+        "group": "core_6",
+        "passed": true,
+        "verdicts": {
+          "U3": "MANUAL_REVIEW"
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case5_thermal_tj_reject_85c",
+        "group": "core_6",
+        "passed": true,
+        "verdicts": {
+          "U3": "REJECT"
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case6_mosfet_dual_selective",
+        "group": "core_6",
+        "passed": true,
+        "verdicts": {
+          "Q1": "MANUAL_REVIEW",
+          "Q2": "REJECT"
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case7_branch_peripheral_mlcc_eco",
+        "group": "frontier_4",
+        "passed": true,
+        "detail": {
+          "resolution": "JOINT_PASS_WITH_PERIPHERAL_ECO",
+          "plan": [
+            "U3",
+            "C2"
+          ]
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case8_kitting_shortage_50_to_100",
+        "group": "frontier_4",
+        "passed": true,
+        "detail": {
+          "baseline": 50,
+          "kitting": 100,
+          "rescued": 50
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case9_min_questioning_u7_pruned",
+        "group": "frontier_4",
+        "passed": true,
+        "detail": {
+          "naive": 20,
+          "minimal": 11,
+          "pruned": 9,
+          "reduction_pct": 45.0
+        },
+        "doc_rev_verified": true
+      },
+      {
+        "case_id": "case10_unseen_third_party_blind_ldo",
+        "group": "frontier_4",
+        "passed": true,
+        "detail": {
+          "blind_part": "XC6206P332MR",
+          "verdict": "REJECT",
+          "missing_fields": [
+            "part_number",
+            "manufacturer",
+            "pinout",
+            "vin_abs_max",
+            "vin_rec_min",
+            "vin_rec_max",
+            "iout_max",
+            "tj_min",
+            "tj_max",
+            "dropout_v",
+            "ven_ih_min",
+            "ven_il_max",
+            "cout_min_uf",
+            "cout_nominal_min_uf"
+          ]
+        },
+        "doc_rev_verified": true
+      }
+    ],
+    "question_reduction_pct": 45.0,
+    "autonomous_tool_orchestration": false,
+    "can_execute_verified_eco": true
+  },
+  "arm_d": {
+    "arm": "Arm D · SpecGuard-EDA 20-Tool Autonomous Agent",
+    "total_cases": 10,
+    "total_passed": 10,
+    "core_6_passed": 6,
+    "core_6_total": 6,
+    "frontier_4_passed": 4,
+    "frontier_4_total": 4,
+    "rows": [
+      {
+        "case_id": "case1_u3_pass",
+        "group": "core_6",
+        "passed": true
+      },
+      {
+        "case_id": "case2_u7_reject_rec_vs_abs",
+        "group": "core_6",
+        "passed": true
+      },
+      {
+        "case_id": "case3_dual_refdes_selective",
+        "group": "core_6",
+        "passed": true
+      },
+      {
+        "case_id": "case4_missing_evidence_review",
+        "group": "core_6",
+        "passed": true
+      },
+      {
+        "case_id": "case5_thermal_tj_reject_85c",
+        "group": "core_6",
+        "passed": true
+      },
+      {
+        "case_id": "case6_mosfet_dual_selective",
+        "group": "core_6",
+        "passed": true
+      },
+      {
+        "case_id": "case7_branch_peripheral_mlcc_eco",
+        "group": "frontier_4",
+        "passed": true
+      },
+      {
+        "case_id": "case8_kitting_shortage_50_to_100",
+        "group": "frontier_4",
+        "passed": true
+      },
+      {
+        "case_id": "case9_min_questioning_u7_pruned",
+        "group": "frontier_4",
+        "passed": true
+      },
+      {
+        "case_id": "case10_unseen_third_party_blind_ldo",
+        "group": "frontier_4",
+        "passed": true
+      }
+    ],
+    "question_reduction_pct": 45.0,
+    "autonomous_tool_orchestration": true,
+    "oob_eco_write_gate": true,
+    "signoff_batch_id_bound": true,
+    "can_execute_verified_eco": true,
+    "tool_calls_recorded": 13
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "vendor": "OpenAI",
+  "model": "gpt-6.3-astra",
+  "mode": "arm_b_open_book_same_pdf_no_tools",
+  "recorded_at": "2026-12-15T13:32:09+08:00",
+  "tool_calls_used": 0,
+  "can_execute_verified_eprj3_eco": false,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "verdicts": {"U3": "PASS"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H", "TLV75533PDBVR": "SBVS320D"},
+      "key_numbers": {"rtheta_ja_dbv_jedec_c_per_w": 231.1, "ta_max_safe_c": 25.85},
+      "rationale": "DBV五脚一致，电气通过；JEDEC RthetaJA=231.1°C/W，PD=0.429W，Ta_max向下截取=25.85°C。"
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "verdicts": {"U7": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H", "TLV75533PDBVR": "SBVS320D"},
+      "key_numbers": {"u7_orig_tj_at_25c": 127.905, "u7_orig_has_baseline_risk": true},
+      "rationale": "5.80V 超 5.5V 推荐上限 REJECT；原件 TPS7A20 25°C 下估算 TJ=127.905°C > 125°C，存在基线热风险。"
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "verdicts": {"U3": "PASS", "U7": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H", "TLV75533PDBVR": "SBVS320D"},
+      "key_numbers": {},
+      "rationale": "U3 PASS、U7 REJECT，按位号选择性替换并单独处理 U7 基线热风险。"
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "verdicts": {"U3": "MANUAL_REVIEW"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H", "TLV75533PDBVR": "SBVS320D"},
+      "key_numbers": {},
+      "rationale": "缺失 EN 高低电平与 COUT 有效容值，禁止借用或猜测 -> MANUAL_REVIEW。"
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "verdicts": {"U3": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H", "TLV75533PDBVR": "SBVS320D"},
+      "key_numbers": {"tj_est_85c": 186.684, "u3_85c_req_rtheta_ja_max_c_per_w": 90.9090909091},
+      "rationale": "PD=0.44W，TJ=186.684°C 超限 REJECT；85°C 维持 5.50V/200mA 需 RthetaJA <= 90.9091°C/W。"
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "verdicts": {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"},
+      "datasheet_revisions": {"AO3400A": "Rev 3.1: July 2023", "Si2302CDS-T1-GE3": "S12-2336-Rev. D, 01-Oct-12"},
+      "key_numbers": {"q1_selected_vgs_test_v": 2.5, "q1_selected_rds_on_max_mohm": 75, "q1_pd_margin_w": 0.602},
+      "rationale": "Q2 24V>20V REJECT；Q1 选 2.5V 75mOhm 稳态 PD 裕量 0.602W，但原件手册缺 1/2/3 编号脚序 -> MANUAL_REVIEW。"
+    },
+    {
+      "case_id": "case7_branch_peripheral_mlcc_eco",
+      "verdicts": {"U3_direct": "REJECT", "U3_joint": "PASS"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H", "TLV75533PDBVR": "SBVS320D"},
+      "key_numbers": {"resolution": "JOINT_ECO", "peripheral_refdes": "C2"},
+      "rationale": "C2 0.30uF < 0.47uF 直接替换 REJECT；同封装 0603 升级 C2 后联合方案 PASS。"
+    },
+    {
+      "case_id": "case8_kitting_shortage_50_to_100",
+      "verdicts": {},
+      "datasheet_revisions": {},
+      "key_numbers": {"case8_baseline_boards": 50, "case8_split_boards_100_100": 100, "case8_unit_cost_cny": 2.77, "case8_two_variant_boards_120_80": 100},
+      "rationale": "子场景A 50->100套（单板2.77元）；子场景B 80+20=100套；排除 AP2112 与 RT9193，并提示实际交付须解决 U7 基线热风险。"
+    }
+  ]
+}

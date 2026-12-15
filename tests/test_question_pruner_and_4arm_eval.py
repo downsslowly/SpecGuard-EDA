@@ -11,6 +11,7 @@ from specguard_eda.ablation_4arm import (
     render_4arm_comparison_markdown,
     run_4arm_offline_eval,
     summarize_frozen_arm_a_baseline,
+    summarize_frozen_arm_b_open_book,
 )
 from specguard_eda.agent_runner import SpecGuardToolSession
 from specguard_eda.datasheet_evidence import extract_datasheet
@@ -137,6 +138,14 @@ def test_4arm_offline_eval_10_cases_and_arm_b_context_prompt():
     assert arm_a["model_count"] == 3
     assert arm_a["doc_revision_accuracy_pct"] == 0.0
     assert arm_a["auditable_signoff_rate_pct"] == 0.0
+
+    arm_b_frozen = summarize_frozen_arm_b_open_book(REPO_ROOT / "reports" / "eval_4arm" / "arm_b_live")
+    assert arm_b_frozen["available"] is True
+    assert arm_b_frozen["model_count"] == 3
+    assert arm_b_frozen["trials"] == 24
+    assert arm_b_frozen["verdict_pass_count"] == 24
+    assert arm_b_frozen["conservative_rounding_violations"] >= 1
+    assert arm_b_frozen["can_execute_verified_eco"] is False
 
     # 验证 Arm B 公平 PDF+拓扑上下文提示词构造
     fc = FourArmCase(

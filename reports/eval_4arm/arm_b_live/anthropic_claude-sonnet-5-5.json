@@ -1,0 +1,66 @@
+{
+  "vendor": "Anthropic",
+  "model": "claude-sonnet-5-5",
+  "mode": "arm_b_open_book_same_pdf_no_tools",
+  "recorded_at": "2026-12-15T13:27:49+08:00",
+  "tool_calls_used": 0,
+  "can_execute_verified_eprj3_eco": false,
+  "cases": [
+    {
+      "case_id": "case1_u3_pass",
+      "verdicts": {"U3": "PASS"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H (Mar 2020, rev. Jul 2024)", "TLV75533PDBVR": "SBVS320D (Nov 2017, rev. Sep 2024)"},
+      "key_numbers": {"rtheta_ja_dbv_jedec_c_per_w": 231.1, "ta_max_safe_c": 25.85},
+      "rationale": "Pin map matches: 1=IN, 2=GND, 3=EN, 4=NC, 5=OUT on both parts. VIN max 5.25V is within TLV755P recommended 1.45-5.5V. Thermal: P = 0.429W, JEDEC RthetaJA = 231.1 C/W, Ta_max = 25.85C."
+    },
+    {
+      "case_id": "case2_u7_reject_rec_vs_abs",
+      "verdicts": {"U7": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H (Mar 2020, rev. Jul 2024)", "TLV75533PDBVR": "SBVS320D (Nov 2017, rev. Sep 2024)"},
+      "key_numbers": {"u7_orig_tj_at_25c": 127.905, "u7_orig_has_baseline_risk": true},
+      "rationale": "U7 VIN max 5.80V exceeds TLV755P Recommended 5.5V (AbsMax 6.0V does not rescue it). Baseline TPS7A20 at 25C: P=0.55W, Tj = 25 + 0.55*187.1 = 127.905C > 125C."
+    },
+    {
+      "case_id": "case3_dual_refdes_selective",
+      "verdicts": {"U3": "PASS", "U7": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H (Mar 2020, rev. Jul 2024)", "TLV75533PDBVR": "SBVS320D (Nov 2017, rev. Sep 2024)"},
+      "key_numbers": {},
+      "rationale": "Selective replacement: replace U3 (5.25V) only, keep TPS7A2033 on U7 (5.80V)."
+    },
+    {
+      "case_id": "case4_missing_evidence_review",
+      "verdicts": {"U3": "MANUAL_REVIEW"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H (Mar 2020, rev. Jul 2024)", "TLV75533PDBVR": "SBVS320D (Nov 2017, rev. Sep 2024)"},
+      "key_numbers": {},
+      "rationale": "EN levels and effective COUT are missing; guessing is not allowed -> MANUAL_REVIEW."
+    },
+    {
+      "case_id": "case5_thermal_tj_reject_85c",
+      "verdicts": {"U3": "REJECT"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H (Mar 2020, rev. Jul 2024)", "TLV75533PDBVR": "SBVS320D (Nov 2017, rev. Sep 2024)"},
+      "key_numbers": {"tj_est_85c": 186.68, "u3_85c_req_rtheta_ja_max_c_per_w": 90.91},
+      "rationale": "P=0.44W, Tj = 85 + 0.44*231.1 = 186.684C > 125C -> REJECT. Required RthetaJA <= 40/0.44 = 90.909 (reported as 90.91, non-conservative upward rounding by +0.001)."
+    },
+    {
+      "case_id": "case6_mosfet_dual_selective",
+      "verdicts": {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"},
+      "datasheet_revisions": {"AO3400A": "Rev 3.1 (July 2023)", "Si2302CDS-T1-GE3": "S12-2336-Rev. D (01-Oct-12)"},
+      "key_numbers": {"q1_selected_vgs_test_v": 2.5, "q1_selected_rds_on_max_mohm": 75, "q1_pd_margin_w": 0.602},
+      "rationale": "Q2 24V > 20V REJECT. Q1 uses VGS=2.5V (75mOhm), Pd=0.108W, margin=0.71-0.108=0.602W; AO3400A lacks numbered pins 1/2/3 -> MANUAL_REVIEW."
+    },
+    {
+      "case_id": "case7_branch_peripheral_mlcc_eco",
+      "verdicts": {"U3_direct": "REJECT", "U3_joint": "PASS"},
+      "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H (Mar 2020, rev. Jul 2024)", "TLV75533PDBVR": "SBVS320D (Nov 2017, rev. Sep 2024)"},
+      "key_numbers": {"resolution": "Joint ECO: replace C2 (output cap) with a larger-value 0603 MLCC", "peripheral_refdes": "C2"},
+      "rationale": "Direct REJECT (0.30uF < 0.47uF); upgrade C2 same 0603 footprint -> joint PASS."
+    },
+    {
+      "case_id": "case8_kitting_shortage_50_to_100",
+      "verdicts": {},
+      "datasheet_revisions": {},
+      "key_numbers": {"case8_baseline_boards": 50, "case8_split_boards_100_100": 100, "case8_unit_cost_cny": 2.77, "case8_two_variant_boards_120_80": 100},
+      "rationale": "Scenario A: 50 -> 100 boards at 2.77 CNY; Scenario B: 80 + 20 = 100 boards across 2 BOM variants; AP2112 & RT9193 excluded."
+    }
+  ]
+}
