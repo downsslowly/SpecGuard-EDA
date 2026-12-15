@@ -51,14 +51,14 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
   }
 }
 ```
-`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`（支持最小信息增益追问剪枝与决策杠杆分级排序）、`apply_manual_attestations`、`analyze_operating_envelope`（含原设计基线风险与联合可行域求解）、`solve_power_branch_eco`（电源支路拓扑提取、同封装输出 MLCC/EN 分压联动求解与多物料原子事务 ECO 规划）、`optimize_board_kitting`（缺料条件下的整板可交付齐套率与多版本 BOM/多板共享库存协同优化，严格服从电气 PASS 硬约束）、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与沙箱 ECO）。所有签核、确认、ECO 与导出交付包绑定唯一 `signoff_batch_id`；默认关闭写盘 ECO（`allow_write_eco=False`），`dry_run=true` 仅复制隔离工作副本并生成预检计划而不修改原工程或调用编辑器写盘，仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认（展示批次号、料号与未核热学风险提示）的多轮审查会话。
+`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`（支持基于约束支配与字段依赖的确定性追问剪枝与决策杠杆分级排序）、`apply_manual_attestations`、`analyze_operating_envelope`（含原设计基线风险与经确定性引擎重验的联合可行域求解）、`solve_power_branch_eco`（电源支路拓扑提取、对照 `jlcpcb.com/partdetail` 核验的同封装输出 MLCC/EN 分压联动求解与必备外围绑定多物料暂存原子 ECO 规划）、`optimize_board_kitting`（缺料条件下的条件齐套上界与多版本 BOM/多板合单共享库存联合优化，严格服从电气 PASS 硬约束并分离基线风险工程放行套数）、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与支持单/多物料的沙箱 ECO）。所有签核、确认、ECO 与导出交付包绑定对完整手册参数及板级布局敏感的唯一 `signoff_batch_id`；默认关闭写盘 ECO（`allow_write_eco=False`），`dry_run=true` 仅复制隔离工作副本并生成预检计划而不修改原工程或调用编辑器写盘，仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认（展示批次号、料号与未核热学风险提示）的多轮审查会话。
 
 ### 方式 A：零额外依赖本地交互式 Web 工作台（推荐）
 ```powershell
 specguard ui --repo-root . --host 127.0.0.1 --port 8765 --open-browser
 specguard ui --project "D:\MyBoard" --project "D:\OtherBoard" --open-browser
 ```
-提供 4 大面板（工程拓扑画布、5 预设交互签核含 `Ta` 实时温度滑块与 PDF `#page=N` 直跳、确认门控沙箱 ECO、归档报告与 12 张 4800px 改前后对比画廊）。
+提供 **5 大面板**（工程拓扑画布与有源/无源降噪雷达、5 预设交互签核含 `Ta` 实时温度滑块与 PDF `#page=N` 直跳、确认门控沙箱 ECO、`#frontier` 前沿联合求解工作台含电源支路外围阻容联动/缺料齐套优化/确定性追问剪枝、归档报告与 12 张 4800px 改前后对比画廊）。
 
 工程路径由启动者逐一授权。HTTP 请求使用 `/api/overview` 返回的工程令牌和手册路径。自有 PDF 可在「原件与候选手册」上传，或将 `application/pdf` 正文发送到 `POST /api/upload-pdf?filename=manual.pdf`。也可发送含 `filename`、`content_base64` 的 JSON。每次上传正文上限 12 MiB。
 
@@ -155,7 +155,7 @@ specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_self
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-本地 `python -m pytest -q` 实测 511 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+本地 `python -m pytest -q` 实测 549 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 最终必须核验保存重开后的全部硬断言为 `PASS`：
 1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；

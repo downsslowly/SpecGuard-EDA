@@ -161,9 +161,18 @@ def test_4arm_offline_eval_10_cases_and_arm_b_context_prompt():
     assert "tlv755p.pdf" in prompt_b
     assert "5.5" in prompt_b
 
-    # 运行完整 10 用例 4-Arm 离线对比（含模拟 Arm B 回调测试接口）
-    def _mock_arm_b(case: FourArmCase, _prompt: str) -> dict:
-        return {"verdicts": dict(case.expected), "eco_verified": False}
+    # 运行完整 10 用例 4-Arm 离线对比（含模拟 Arm B 回调测试接口，严禁通过 case.expected 泄漏答案）
+    mock_answers = {
+        "case1_u3_pass": {"U3": "PASS"},
+        "case2_u7_reject_rec_vs_abs": {"U7": "REJECT"},
+        "case5_thermal_tj_reject_85c": {"U3": "REJECT"},
+    }
+
+    def _mock_arm_b(case: FourArmCase, prompt: str) -> dict:
+        assert case.expected == {}
+        assert "U3 5.25V PASS" not in prompt
+        assert "U7 5.80V REJECT" not in prompt
+        return {"verdicts": dict(mock_answers[case.case_id]), "eco_verified": False}
 
     report = run_4arm_offline_eval(REPO_ROOT, arm_b_runner=_mock_arm_b)
     assert report["ok"] is True
@@ -173,10 +182,12 @@ def test_4arm_offline_eval_10_cases_and_arm_b_context_prompt():
     assert report["arm_d"]["core_6_passed"] == 6
     assert report["arm_d"]["frontier_4_passed"] == 4
     assert report["arm_d"]["total_passed"] == 10
+    assert report["arm_d"]["tool_calls_recorded"] == 16
     assert report["arm_d"]["question_reduction_pct"] >= 38.0
     assert report["arm_b"]["executed"] is True
     assert report["arm_b"]["can_execute_verified_eco"] is False
 
     md = render_4arm_comparison_markdown(report)
-    assert "Arm A" in md and "Arm B" in md and "Arm C" in md and "Arm D" in md
+    assert "Arm A" in md and "Arm B" in md and "Arm C" in md and "Arm D-Scripted" in md
+    assert "`N/A`" in md
     assert "`6/6`" in md and "`4/4`" in md

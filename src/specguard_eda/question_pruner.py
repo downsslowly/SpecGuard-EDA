@@ -1,12 +1,14 @@
-"""最小信息增益追问剪枝与优先级排序引擎（TOP 2 核心模块）。
+"""基于约束支配与字段依赖的确定性追问剪枝与优先级排序引擎（TOP 2 核心模块）。
 
 核心目标：
 在硬件替代料审查的工况起草阶段，杜绝“机械式逐字段盘问”：
-1. 若候选器件对某位号已存在**本征硬冲突**（脚序冲突、标称输出电压不匹配、MOSFET 沟道极性冲突），
-   该位号全部板级工况提问的信息增益均为 0，全部自动剪枝并说明剪枝原因；
+1. 若候选器件对某位号已存在**本征硬冲突**（脚序冲突、原件/候选件自身标称输出电压不匹配、MOSFET 沟道极性冲突），
+   该位号全部板级工况提问均为零决策杠杆，全部自动剪枝并说明剪枝原因；
+   （注：若原件与候选件标称输出电压相同，仅因未确认的板级草案 `vout_expected_v` 与之不符触发 `vout_nom`，
+   则不视作本征冲突，而保留 `vout_expected_v` 高优确认项！）
 2. 若原理图网络名已初推出**硬越限触发项**（如 `VIN_5V80_B -> 5.80V > 5.50V` 或 `VBUS_24V -> 24V > 20V`），
    - 若该触发项尚未经工程师确认 → 仅保留 **1 条高优确认问项**（确认该轨最高压是否属实），
-     其余全部非触发字段（EN 电平、有效电容、负载电流、环境温度等）信息增益为 0，全部自动剪枝；
+     其余全部非触发字段（EN 电平、有效电容、负载电流、环境温度等）受硬越限支配，全部自动剪枝；
    - 若该触发项已由工程师确认 → 该位号剩余提问数量直接降为 **0 条**；
 3. 对仍有通过可能的位号，按决策杠杆对剩余问题分级排序：
    - Tier 1 (`CRITICAL_DECISION_BLOCKER`)：当前导致 `MANUAL_REVIEW` 的必填缺证字段；
@@ -28,10 +30,11 @@ from specguard_eda.models import (
 from specguard_eda.multi_category_signoff import evaluate_mosfet_substitution
 from specguard_eda.signoff_engine import evaluate_ldo_substitution
 
-_INTRINSIC_LDO_CHECKS = frozenset({"pinout_package", "vout_nom"})
+_INTRINSIC_LDO_CHECKS = frozenset({"pinout_package"})
 _INTRINSIC_MOSFET_CHECKS = frozenset({"pinout_package", "channel_polarity"})
 
 _CHECK_TO_TRIGGER_FIELDS: dict[str, tuple[str, ...]] = {
+    "vout_nom": ("vout_expected_v",),
     "vin_rec_max": ("vin_max_v",),
     "vin_rec_min": ("vin_min_v",),
     "iout_max": ("iout_max_ma",),
@@ -143,6 +146,19 @@ def prune_and_rank_follow_up_questions(
                 intrinsic_set = _INTRINSIC_LDO_CHECKS
 
             preview_status = sr.status.value
+            vout_intrinsic_mismatch = False
+            if kind != "mosfet":
+                orig_vout = original_sheet.params.get("vout_nom")
+                cand_vout = candidate_sheet.params.get("vout_nom")
+                if (
+                    orig_vout is not None
+                    and cand_vout is not None
+                    and orig_vout.value is not None
+                    and cand_vout.value is not None
+                    and abs(float(orig_vout.value) - float(cand_vout.value)) > 1e-6
+                ):
+                    vout_intrinsic_mismatch = True
+
             for ck in sr.checks:
                 if ck.status == SignOffStatus.REJECT:
                     rejected_checks.append({
@@ -151,7 +167,7 @@ def prune_and_rank_follow_up_questions(
                         "reason": ck.reason,
                         "formula": ck.formula,
                     })
-                    if ck.check_id in intrinsic_set:
+                    if ck.check_id in intrinsic_set or (ck.check_id == "vout_nom" and vout_intrinsic_mismatch):
                         intrinsic_rejects.append(ck.check_id)
                     else:
                         for tf in _CHECK_TO_TRIGGER_FIELDS.get(ck.check_id, ()):
@@ -245,12 +261,25 @@ def prune_and_rank_follow_up_questions(
 
         minimal_total += len(active_questions)
         pruned_total += len(pruned_questions)
+        if len(active_questions) == 0:
+            if not unconfirmed:
+                zero_reason = "all_fields_confirmed"
+            elif intrinsic_rejects:
+                zero_reason = "intrinsic_reject"
+            elif preview_status == "REJECT":
+                zero_reason = "confirmed_hard_reject"
+            else:
+                zero_reason = "no_pending_questions"
+        else:
+            zero_reason = None
         per_refdes_results.append({
             "refdes": ref,
             "category": kind,
             "supply_net": draft.get("supply_net"),
             "output_net": draft.get("output_net"),
+            "effective_condition": merged_cond,
             "decision_status_preview": preview_status,
+            "zero_question_reason": zero_reason,
             "early_rejected_checks": rejected_checks,
             "ta_max_safe_c_preview": ta_max_safe_c,
             "naive_question_count": len(unconfirmed),

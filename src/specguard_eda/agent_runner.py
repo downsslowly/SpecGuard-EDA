@@ -22,7 +22,12 @@ from specguard_eda.branch_solver import solve_ldo_branch_substitution
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.compare_engine import DEFAULT_LDO_CANDIDATES, DEFAULT_MOSFET_CANDIDATES, compare_candidates
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
-from specguard_eda.eco_transaction import apply_board_provenance_gate, execute_transactional_eco
+from specguard_eda.eco_transaction import (
+    apply_board_provenance_gate,
+    execute_multipart_transactional_eco,
+    execute_transactional_eco,
+    snapshot_fingerprint,
+)
 from specguard_eda.envelope_analyzer import analyze_ldo_envelope, analyze_mosfet_envelope
 from specguard_eda.eprj3_parser import (
     draft_conditions_from_snapshot,
@@ -311,6 +316,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "condition": {"type": "object", "description": "目标位号的运行工况对象（结构同 run_ldo_signoff 单条工况）"},
                     "project_dir": {"type": "string", "description": "关联 .eprj3 工程目录路径（用于解析真实电源支路输入/输出电容与 EN 网络）"},
                     "board_name": {"type": "string", "description": "可选，多 PCB 工程时指定 Board 名称或 UUID"},
+                    "board_uuid": {"type": "string", "description": "可选，目标 Board/PCB 真实 UUID；传入时若求解为 JOINT_PASS_WITH_PERIPHERAL_ECO 将自动登记带外围绑定的联合签核批次 signoff_batch_id"},
+                    "register_signoff": {"type": "boolean", "description": "可选，true 时将 JOINT_PASS_WITH_PERIPHERAL_ECO 的二次签核登记为当前签核批次，供 execute_sandbox_eco(eco_plan_items=...) 联用"},
                     "candidate_lcsc": {"type": "string", "description": "可选，指定候选器件立创编号（如 C404027）"},
                     "require_thermal_check": {"type": "boolean", "description": "是否强制要求结温热裕量核验（默认 false）"},
                     "peripheral_catalog_path": {"type": "string", "description": "可选，工程师自定义原厂 MLCC/电阻目录 JSON 路径（覆盖保守参考目录）"},
@@ -565,6 +572,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "dry_run": {"type": "boolean", "description": "true 表示在 sandbox_root 下复制整目录工作副本并执行预检与改版规划（不调用编辑器修改文件，原工程绝不改动）；false 表示调用嘉立创EDA CLI 真实写入工作副本并重开复验"},
                     "user_confirmed": {"type": "boolean", "description": "仅当用户明确确认执行改版时设为 true；当 dry_run=false 且 user_confirmed=false 时将拦截写盘并返回待确认计划"},
                     "signoff_batch_id": {"type": "string", "description": "可选，传入最近签核返回的 signoff_batch_id（如 sgb_...），用于防跨轮次误操作校验"},
+                    "eco_plan_items": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": "可选，传入 solve_power_branch_eco 生成的 multi_part_eco_plan（主器件 + 同封装外围阻容联动），自动走全有或全无多物料事务 ECO 与暂存目录原子提升",
+                    },
                     "report_dir": {"type": "string", "description": "可选，输出 Markdown 和 HTML 报告的目录"},
                 },
                 "required": ["project_dir", "candidate_lcsc_or_name", "sandbox_root"],
@@ -656,6 +668,7 @@ class SpecGuardToolSession:
         self.sheets: dict[str, DeviceSpecSheet] = {}
         self.signoff_by_key: dict[SignoffKey, RefdesSignOffResult] = {}
         self._last_signoff_keys: list[SignoffKey] = []
+        self._last_signoff_failed: bool = False
         self.last_signoff_batch_id: Optional[str] = None
         self._last_signoff_meta: dict[str, Any] = {}
         self._library_mpns = {lcsc: part.upper() for _, part, lcsc in (*DEFAULT_LDO_CANDIDATES, *DEFAULT_MOSFET_CANDIDATES)
@@ -750,6 +763,7 @@ class SpecGuardToolSession:
             else:
                 if tool_name in {"run_ldo_signoff", "run_mosfet_signoff", "run_generic_signoff"}:
                     self._last_signoff_keys = []
+                    self._last_signoff_failed = True
                     self.last_signoff_batch_id = None
                     self._last_signoff_meta = {}
                 result = handler_map[tool_name](arguments or {})
@@ -875,10 +889,18 @@ class SpecGuardToolSession:
                 "questions": q_items,
             })
 
-        orig_part_arg = args.get("original_part")
-        cand_part_arg = args.get("candidate_part")
-        orig_sheet = (self.sheets.get(orig_part_arg) or self.sheets.get("original")) if orig_part_arg else None
-        cand_sheet = (self.sheets.get(cand_part_arg) or self.sheets.get("candidate")) if cand_part_arg else None
+        orig_part_arg = str(args.get("original_part") or "").strip()
+        cand_part_arg = str(args.get("candidate_part") or "").strip()
+        orig_sheet = (
+            self.sheets.get(orig_part_arg)
+            or self.sheets.get(orig_part_arg.upper())
+            or self.sheets.get("original")
+        ) if orig_part_arg else None
+        cand_sheet = (
+            self.sheets.get(cand_part_arg)
+            or self.sheets.get(cand_part_arg.upper())
+            or self.sheets.get("candidate")
+        ) if cand_part_arg else None
 
         contexts_by_ref = {
             ref: locate_refdes_context(snap, ref)
@@ -1255,8 +1277,18 @@ class SpecGuardToolSession:
         return analyze_mosfet_envelope(orig_sheet, cand_sheet, cond_m, ctx)
 
     def _tool_solve_power_branch_eco(self, args: dict[str, Any]) -> dict[str, Any]:
-        orig_sheet = self.sheets.get(args["original_part"]) or self.sheets.get("original")
-        cand_sheet = self.sheets.get(args["candidate_part"]) or self.sheets.get("candidate")
+        orig_arg = str(args.get("original_part") or "").strip()
+        cand_arg = str(args.get("candidate_part") or "").strip()
+        orig_sheet = (
+            self.sheets.get(orig_arg)
+            or self.sheets.get(orig_arg.upper())
+            or self.sheets.get("original")
+        )
+        cand_sheet = (
+            self.sheets.get(cand_arg)
+            or self.sheets.get(cand_arg.upper())
+            or self.sheets.get("candidate")
+        )
         if not orig_sheet or not cand_sheet:
             return {"ok": False, "error": "请先调用 extract_datasheet_specs 抽取原件和候选件手册规格"}
 
@@ -1302,12 +1334,39 @@ class SpecGuardToolSession:
         )
         if audit_warnings:
             out["warnings"] = [*out.get("warnings", []), *audit_warnings]
+
+        # 若带 board_uuid 或显式 register_signoff=True 且联合求解通过，登记为正式签核批次供多物料 ECO 复用
+        want_register = bool(args.get("register_signoff", False)) or bool(args.get("board_uuid"))
+        if want_register and out.get("resolution") == "JOINT_PASS_WITH_PERIPHERAL_ECO" and out.get("post_eco_signoff"):
+            post_sr = RefdesSignOffResult(**out["post_eco_signoff"])
+            reg = self._record_signoff_results(
+                [post_sr],
+                snap,
+                args.get("board_uuid") or snap.pcb_uuid,
+                category="ldo_branch_joint",
+                conditions_payload=[post_sr.condition.model_dump(mode="json")],
+                orig_sheet=orig_u,
+                cand_sheet=cand_u,
+                applied_overrides=overrides,
+                policy={
+                    "require_thermal_check": req_thermal,
+                    "joint_plan_digest": out.get("joint_plan_digest"),
+                    "required_peripheral_refdes": out.get("required_peripheral_refdes") or [],
+                },
+            )
+            out["signoff_batch_id"] = reg["signoff_batch_id"]
         return out
 
     def _tool_optimize_board_kitting(self, args: dict[str, Any]) -> dict[str, Any]:
         attr_pct = float(args.get("default_attrition_pct", 0.0) or 0.0)
         feeder_loss = int(args.get("default_feeder_loss_qty", 0) or 0)
-        ack_br = bool(args.get("acknowledge_baseline_risks", False))
+        raw_ack = args.get("acknowledge_baseline_risks", False)
+        if type(raw_ack) is not bool:
+            return {
+                "ok": False,
+                "error": f"acknowledge_baseline_risks 必须为严格布尔类型（true/false），禁止传入 {raw_ack!r}",
+            }
+        ack_br = raw_ack
 
         # 模式 1：多板共享库存池联合优化
         if args.get("boards"):
@@ -1378,21 +1437,48 @@ class SpecGuardToolSession:
             pricing_path=args.get("pricing_path"),
         )
 
-        # 对 LDO 额外核验原设计基线风险（保证齐套上界与工程放行上界诚实分离）
+        # 对 LDO / MOSFET 均核验原设计基线风险（含原件 REJECT 与 MANUAL_REVIEW 未核验项，保证齐套上界与工程放行上界诚实分离）
         baseline_risk_map: dict[str, tuple[bool, list[str]]] = {}
+        snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name")) if args.get("project_dir") else None
         if args["category"] == "ldo":
             orig_sheet = extract_datasheet(args["orig_pdf"], args["orig_part"])
-            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name")) if args.get("project_dir") else None
+            orig_only_ov = self._collect_overrides_for_pair(orig_sheet, orig_sheet, combined_overrides)
+            orig_eval_sheet = orig_sheet
+            if orig_only_ov:
+                orig_eval_sheet, _, _ = apply_manual_overrides(
+                    orig_sheet, orig_sheet, "ldo", [o for o in orig_only_ov if o.get("target") == "original"],
+                )
             for cond_raw in args["conditions"]:
                 cond_obj = OperatingCondition(**cond_raw)
                 ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
                 env = analyze_ldo_envelope(
-                    orig_sheet, orig_sheet, cond_obj, ctx,
+                    orig_eval_sheet, orig_eval_sheet, cond_obj, ctx,
                     require_thermal_check=bool(args.get("require_thermal_check", False)),
                 )
                 ob = env.get("original_baseline") or {}
                 if ob.get("has_baseline_risk"):
                     baseline_risk_map[cond_obj.refdes] = (True, list(ob.get("baseline_risk_notes") or []))
+        elif args["category"] == "mosfet":
+            orig_sheet = extract_mosfet_datasheet(args["orig_pdf"], args["orig_part"])
+            orig_only_ov = self._collect_overrides_for_pair(orig_sheet, orig_sheet, combined_overrides)
+            orig_eval_sheet = orig_sheet
+            if orig_only_ov:
+                orig_eval_sheet, _, _ = apply_manual_overrides(
+                    orig_sheet, orig_sheet, "mosfet", [o for o in orig_only_ov if o.get("target") == "original"],
+                )
+            for cond_raw in args["conditions"]:
+                cond_obj = MosfetOperatingCondition(**cond_raw)
+                ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+                self_res = evaluate_multi_mosfet(
+                    orig_eval_sheet, orig_eval_sheet, [cond_obj], {cond_obj.refdes: ctx} if ctx else None,
+                )[0]
+                if self_res.status != SignOffStatus.PASS:
+                    notes = [
+                        f"原件 {orig_eval_sheet.part_number} 自检 {ck.check_id} ({ck.status.value}): {ck.reason}"
+                        for ck in self_res.checks
+                        if ck.status != SignOffStatus.PASS
+                    ]
+                    baseline_risk_map[cond_obj.refdes] = (True, notes or [self_res.summary])
 
         placements = build_kitting_placements_from_compare_report(
             cmp_report, baseline_risk_by_refdes=baseline_risk_map,
@@ -1477,9 +1563,14 @@ class SpecGuardToolSession:
         return payload
 
     def _tool_export_signoff_deliverables(self, args: dict[str, Any]) -> dict[str, Any]:
-        results = self.last_signoff_results or list(self.signoff_by_key.values())
-        if not results:
-            return {"ok": False, "error": "当前会话尚无签核结果，请先完成签核再导出交付包"}
+        if self._last_signoff_failed:
+            return {
+                "ok": False,
+                "error": "最近一次签核失败或未完成，已拒绝回退导出陈旧历史签核结果；请修复参数并重新签核后再导出。",
+            }
+        results = self.last_signoff_results
+        if not results or not self.last_signoff_batch_id:
+            return {"ok": False, "error": "当前会话尚无有效签核批次，请先完成签核再导出交付包"}
         out_dir = self._check_path_allowed(args["out_dir"]) or Path(args["out_dir"]).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1666,19 +1757,13 @@ class SpecGuardToolSession:
         def _sheet_fp(sheet: Optional[DeviceSpecSheet]) -> Optional[dict[str, Any]]:
             if sheet is None:
                 return None
-            return {
-                "part_number": sheet.part_number,
-                "doc_revision": sheet.doc_revision,
-                "package": sheet.package,
-                "pinout": sheet.pinout,
-                "missing_fields": sorted(sheet.missing_fields),
-                "param_keys": sorted(sheet.params.keys()),
-            }
+            return sheet.model_dump(mode="json")
 
         batch_material = {
             "category": category,
             "project_path": str(project) if project is not None else None,
             "pcb_uuid": pcb_uuid,
+            "board_snapshot_fingerprint": snapshot_fingerprint(snap) if snap is not None else None,
             "conditions": conditions_payload or [],
             "original_sheet": _sheet_fp(orig_sheet),
             "candidate_sheet": _sheet_fp(cand_sheet),
@@ -1691,6 +1776,7 @@ class SpecGuardToolSession:
                     "candidate_part": r.candidate_part,
                     "status": r.status.value,
                     "signoff_scope": r.signoff_scope,
+                    "condition": r.condition.model_dump(mode="json") if r.condition else None,
                 }
                 for r in results
             ],
@@ -1698,6 +1784,7 @@ class SpecGuardToolSession:
         digest = hashlib.sha256(
             json.dumps(batch_material, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()[:16]
+        self._last_signoff_failed = False
         self.last_signoff_batch_id = f"sgb_{digest}"
         self._last_signoff_meta = {
             "signoff_batch_id": self.last_signoff_batch_id,
@@ -1760,6 +1847,8 @@ class SpecGuardToolSession:
 
         dry_run = bool(args.get("dry_run", True))
         user_confirmed = bool(args.get("user_confirmed", False))
+        eco_plan_items = args.get("eco_plan_items")
+        is_multipart = isinstance(eco_plan_items, list) and len(eco_plan_items) > 0
         pass_results = [r for r in self.last_signoff_results if r.status.value == "PASS"]
         pass_refs = [r.refdes for r in pass_results]
         keep_refs = [r.refdes for r in self.last_signoff_results if r.status.value != "PASS"]
@@ -1774,7 +1863,10 @@ class SpecGuardToolSession:
                 "ambient_derated_25c_rdson_unverified",
             }
         ]
-        execution_mode = "sandbox_copy_preview_dry_run" if dry_run else "live_editor_write_sandbox_eco"
+        if is_multipart:
+            execution_mode = "multipart_sandbox_preview_dry_run" if dry_run else "multipart_live_editor_write_sandbox_eco"
+        else:
+            execution_mode = "sandbox_copy_preview_dry_run" if dry_run else "live_editor_write_sandbox_eco"
         plan_summary = {
             "signoff_batch_id": self.last_signoff_batch_id,
             "execution_mode": execution_mode,
@@ -1787,6 +1879,7 @@ class SpecGuardToolSession:
             "sandbox_root": str(args["sandbox_root"]),
             "pass_refdes": pass_refs,
             "preserve_refdes": keep_refs,
+            "eco_plan_items": eco_plan_items if is_multipart else None,
             "signoff_scopes": {r.refdes: r.signoff_scope for r in self.last_signoff_results},
             "thermal_unverified_refdes": thermal_unverified,
         }
@@ -1826,14 +1919,25 @@ class SpecGuardToolSession:
                     "manual_rework_guidance": build_manual_rework_guidance(self.last_signoff_results),
                 }
 
-        report = execute_transactional_eco(
-            original_project_dir=snap.project_dir,
-            signoff_results=self.last_signoff_results,
-            candidate_lcsc_or_name=args["candidate_lcsc_or_name"],
-            sandbox_root=args["sandbox_root"],
-            board_name=snap.pcb_uuid,
-            dry_run=dry_run, require_bound_snapshot=True,
-        )
+        if is_multipart:
+            report = execute_multipart_transactional_eco(
+                original_project_dir=snap.project_dir,
+                signoff_results=self.last_signoff_results,
+                eco_plan_items=eco_plan_items,
+                sandbox_root=args["sandbox_root"],
+                board_name=snap.pcb_uuid,
+                dry_run=dry_run,
+                require_bound_snapshot=True,
+            )
+        else:
+            report = execute_transactional_eco(
+                original_project_dir=snap.project_dir,
+                signoff_results=self.last_signoff_results,
+                candidate_lcsc_or_name=args["candidate_lcsc_or_name"],
+                sandbox_root=args["sandbox_root"],
+                board_name=snap.pcb_uuid,
+                dry_run=dry_run, require_bound_snapshot=True,
+            )
         dump = report.model_dump(mode="json")
         self.last_eco_report = dump
         self._last_eco_report_obj = report

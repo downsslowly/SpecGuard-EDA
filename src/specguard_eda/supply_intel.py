@@ -89,6 +89,11 @@ def parse_pricing_payload(data: dict[str, Any] | list[dict[str, Any]] | str) -> 
             )
             stock = norm.get("stock_qty") or norm.get("stock") or norm.get("库存")
             moq = norm.get("moq") or norm.get("起订量")
+            order_mult = (
+                norm.get("order_multiple")
+                or norm.get("pack_multiple")
+                or norm.get("包装倍数")
+            )
             if not part and not lcsc:
                 continue
             rows.append({
@@ -98,6 +103,7 @@ def parse_pricing_payload(data: dict[str, Any] | list[dict[str, Any]] | str) -> 
                 "unit_price_cny": _finite_nonneg(price),
                 "stock_qty": _finite_nonneg(stock, integer=True),
                 "moq": _finite_nonneg(moq, integer=True),
+                "order_multiple": _finite_nonneg(order_mult, integer=True),
                 "note": norm.get("note") or norm.get("备注") or "",
             })
         source = "user_csv_quotes"
@@ -126,7 +132,22 @@ def parse_pricing_payload(data: dict[str, Any] | list[dict[str, Any]] | str) -> 
         price = _finite_nonneg(row.get("unit_price_cny", row.get("unit_price")))
         stock = _finite_nonneg(row.get("stock_qty", row.get("stock")), integer=True)
         moq = _finite_nonneg(row.get("moq"), integer=True)
+        order_multiple = _finite_nonneg(row.get("order_multiple"), integer=True)
         tier_qty = _finite_nonneg(row.get("tier_qty"), integer=True)
+        parsed_breaks: list[dict[str, Any]] = []
+        raw_breaks = row.get("price_breaks")
+        if isinstance(raw_breaks, list):
+            for br in raw_breaks:
+                if not isinstance(br, dict):
+                    continue
+                b_cur = str(br.get("currency", currency)).strip().upper()
+                if b_cur != "CNY":
+                    raise ValueError("阶梯报价仅支持 CNY，禁止将其他币种写入人民币阶梯价")
+                mq = _finite_nonneg(br.get("min_qty", br.get("qty")), integer=True)
+                up = _finite_nonneg(br.get("unit_price_cny", br.get("unit_price")))
+                if mq is not None and mq >= 1 and up is not None:
+                    parsed_breaks.append({"min_qty": int(mq), "unit_price_cny": float(up)})
+            parsed_breaks.sort(key=lambda item: item["min_qty"])
         if not part and not lcsc:
             continue
         entry = {
@@ -135,7 +156,9 @@ def parse_pricing_payload(data: dict[str, Any] | list[dict[str, Any]] | str) -> 
             "unit_price_cny": price,
             "stock_qty": stock,
             "moq": moq,
+            "order_multiple": order_multiple,
             "tier_qty": tier_qty,
+            "price_breaks": parsed_breaks,
             "currency": currency,
             "snapshot_date": snapshot_date,
             "source": source,

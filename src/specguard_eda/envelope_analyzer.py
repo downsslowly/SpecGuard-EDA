@@ -189,7 +189,7 @@ def analyze_ldo_envelope(
     vin_rec_min = _param_min_in(candidate, "vin_rec_min", "V")
     vin_abs_max = _param_in(candidate, "vin_abs_max", "V")
     iout_rated_ma = _param_in(candidate, "iout_max", "mA")
-    vdo_v = _param_in(candidate, "vdo_max", "V")
+    vdo_v = _param_in(candidate, "dropout_v", "V")
     cout_min_uf = _param_min_in(candidate, "cout_min_uf", "uF")
     ven_ih_min = _param_min_in(candidate, "ven_ih_min", "V")
     ven_il_max = _param_in(candidate, "ven_il_max", "V")
@@ -296,7 +296,7 @@ def analyze_ldo_envelope(
                     _floor2(d_delta_t / d_pd) if d_delta_t > 0 else 0.0
                 )
 
-    # 无量纲利用率（用于跨单位比较最紧物理瓶颈）
+    # 无量纲利用率（统一使用 signoff_engine 真实 check_id，且热利用率采用与温标零点无关的温升比值）
     utilization_by_check: dict[str, float] = {}
     if vin is not None and vin_rec_max and vin_rec_max > 0:
         utilization_by_check["vin_rec_max"] = round((vin / vin_rec_max) * 100.0, 2)
@@ -307,20 +307,29 @@ def analyze_ldo_envelope(
     if iout is not None and iout_rated_ma and iout_rated_ma > 0:
         utilization_by_check["iout_max"] = round((iout / iout_rated_ma) * 100.0, 2)
     if vin_min is not None and vin_min > 0 and vout is not None and vdo_v is not None:
-        utilization_by_check["dropout_headroom"] = round(((vout + vdo_v) / vin_min) * 100.0, 2)
+        utilization_by_check["dropout"] = round(((vout + vdo_v) / vin_min) * 100.0, 2)
     if condition.cout_effective_uf is not None and condition.cout_effective_uf > 0 and cout_min_uf is not None:
-        utilization_by_check["cout_min"] = round((cout_min_uf / condition.cout_effective_uf) * 100.0, 2)
+        utilization_by_check["cout_stability"] = round((cout_min_uf / condition.cout_effective_uf) * 100.0, 2)
+    elif condition.cout_effective_uf == 0 and cout_min_uf is not None and cout_min_uf > 0:
+        utilization_by_check["cout_stability"] = 999.99
     en_utils: list[float] = []
-    if condition.en_high_min_v is not None and condition.en_high_min_v > 0 and ven_ih_min is not None:
-        en_utils.append((ven_ih_min / condition.en_high_min_v) * 100.0)
+    if condition.en_high_min_v is not None and ven_ih_min is not None and ven_ih_min > 0:
+        if condition.en_high_min_v > 0:
+            en_utils.append((ven_ih_min / condition.en_high_min_v) * 100.0)
+        else:
+            en_utils.append(999.99)
     if condition.en_low_max_v is not None and ven_il_max and ven_il_max > 0:
         en_utils.append((condition.en_low_max_v / ven_il_max) * 100.0)
     if en_utils:
-        utilization_by_check["en_thresholds"] = round(max(en_utils), 2)
-    if "thermal_tj" in checks_by_id and cand_tj_est_at_board is not None and tj_max and tj_max > 0:
-        utilization_by_check["thermal_tj"] = round((cand_tj_est_at_board / tj_max) * 100.0, 2)
+        utilization_by_check["en_threshold"] = round(max(en_utils), 2)
+    if "thermal_tj" in checks_by_id and cand_tj_est_at_board is not None and tj_max is not None and ambient is not None:
+        allowed_rise = tj_max - ambient
+        actual_rise = max(0.0, cand_tj_est_at_board - ambient)
+        utilization_by_check["thermal_tj"] = (
+            round((actual_rise / allowed_rise) * 100.0, 2) if allowed_rise > 0 else 999.99
+        )
 
-    # 联合可行域约束求解（避免建议低于 vin_min_v / Vout+Vdo 的不可行降压方案）
+    # 联合可行域约束求解（所有单变量调整建议必须经完整签核引擎二次复算通过才允许宣称 True！）
     vin_floor_candidates: list[tuple[float, str]] = []
     if vin_min is not None:
         vin_floor_candidates.append((vin_min, f"condition.vin_min_v={vin_min:g} V"))
@@ -342,16 +351,33 @@ def analyze_ldo_envelope(
                 f"热学输入上限 {vin_max_combined_at_board_ta_v:g} V < 最低输入下限 {vin_floor_v:g} V（来自 {vin_floor_source}），单靠降输入电压可行域为空"
             )
         else:
-            feasible_by_lowering_vin_only = True
+            trial_vin_cond = condition.model_copy(update={"vin_max_v": vin_max_combined_at_board_ta_v})
+            trial_vin_sr = evaluate_ldo_substitution(
+                original, candidate, trial_vin_cond, context, require_thermal_check=require_thermal_check,
+            )
+            feasible_by_lowering_vin_only = trial_vin_sr.status == SignOffStatus.PASS
+            if not feasible_by_lowering_vin_only:
+                rem = [ck.check_id for ck in trial_vin_sr.checks if ck.status != SignOffStatus.PASS]
+                conflicting_constraints.append(
+                    f"即使将输入上限降至 {vin_max_combined_at_board_ta_v:g} V，仍有未通过项（{', '.join(rem)}），单靠降压不可行"
+                )
 
-    vin_electrical_ok = (vin is None or vin_rec_max is None or vin <= vin_rec_max)
     feasible_by_lowering_iout_only: Optional[bool] = None
     if iout_max_combined_at_board_ta_ma is not None and ambient is not None:
-        feasible_by_lowering_iout_only = bool(iout_max_combined_at_board_ta_ma > 0 and vin_electrical_ok)
-        if not vin_electrical_ok:
-            conflicting_constraints.append(
-                f"输入上限 {vin:g} V 已超过候选推荐输入上限 {vin_rec_max:g} V，单靠降低负载电流仍无法消除过压越限"
+        if iout_max_combined_at_board_ta_ma <= 0:
+            feasible_by_lowering_iout_only = False
+            conflicting_constraints.append("当前环温下热学允许电流已降至 0 mA，单靠限流不可行")
+        else:
+            trial_iout_cond = condition.model_copy(update={"iout_max_ma": iout_max_combined_at_board_ta_ma})
+            trial_iout_sr = evaluate_ldo_substitution(
+                original, candidate, trial_iout_cond, context, require_thermal_check=require_thermal_check,
             )
+            feasible_by_lowering_iout_only = trial_iout_sr.status == SignOffStatus.PASS
+            if not feasible_by_lowering_iout_only:
+                rem = [ck.check_id for ck in trial_iout_sr.checks if ck.status != SignOffStatus.PASS]
+                conflicting_constraints.append(
+                    f"即使将负载电流降至 {iout_max_combined_at_board_ta_ma:g} mA，仍有未通过项（{', '.join(rem)}），单靠限流不可行"
+                )
 
     joint_feasibility = {
         "feasible_at_current_condition": signoff.status == SignOffStatus.PASS,
@@ -363,13 +389,18 @@ def analyze_ldo_envelope(
         "conflicting_constraints": conflicting_constraints,
     }
 
-    # 原设计基线风险与替换净变化
+    # 原设计基线风险与替换净变化（同时捕获原件自身 REJECT 与 MANUAL_REVIEW 缺证）
     orig_rejects = sorted({c.check_id for c in orig_signoff.checks if c.status == SignOffStatus.REJECT})
+    orig_reviews = sorted({c.check_id for c in orig_signoff.checks if c.status == SignOffStatus.MANUAL_REVIEW})
     cand_rejects = sorted({c.check_id for c in signoff.checks if c.status == SignOffStatus.REJECT})
     baseline_risk_notes: list[str] = []
     if orig_rejects:
         baseline_risk_notes.append(
             f"原件 {original.part_number} 在当前工况下自身存在越限项：{', '.join(orig_rejects)}。"
+        )
+    if orig_reviews:
+        baseline_risk_notes.append(
+            f"原件 {original.part_number} 基线签核存在未补齐缺证（MANUAL_REVIEW：{', '.join(orig_reviews)}），补齐前不可视作已放行基线。"
         )
     if (
         orig_ta_max_safe_c is not None
@@ -389,11 +420,12 @@ def analyze_ldo_envelope(
         "verdict": orig_signoff.status.value,
         "signoff_scope": orig_signoff.signoff_scope,
         "failed_checks": orig_rejects,
+        "review_checks": orig_reviews,
         "rtheta_ja_c_per_w": orig_rtheta,
         "tj_max_c": orig_tj_max,
         "ta_max_safe_c": orig_ta_max_safe_c,
         "tj_est_at_25c": orig_tj_est_at_25c,
-        "has_baseline_risk": bool(orig_rejects or baseline_risk_notes),
+        "has_baseline_risk": bool(orig_rejects or orig_reviews or baseline_risk_notes),
         "baseline_risk_notes": baseline_risk_notes,
     }
 

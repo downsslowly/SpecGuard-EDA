@@ -1,20 +1,21 @@
-"""四组严格对照实验（Arm A / B / C / D）与陌生第三方盲测评测框架（TOP 2 核心模块）。
+"""四组对照评测框架（Arm A / B / C / D-Scripted）与合成版式防幻觉测试（TOP 2 模块）。
 
-四组对照口径（回应严格同行评议对“裸模型读同款 PDF 对比”与“前沿能力可复现评测”的要求）：
-- **Arm A (`bare_closed_book_llm`)**：裸大模型闭卷作答（无手册、无工具；直接复算冻结的真实闭卷消融档案）。
-- **Arm B (`bare_llm_with_pdf_context`)**：裸大模型**读同款原厂 PDF 关键页原文 + 同一工程位号拓扑上下文**，但不挂确定性工具；
-  提供标准 prompt 构造器与严格确定性判分器，支持离线审定与实时 OpenAI 兼容 API 运行。
-- **Arm C (`deterministic_cli_engine`)**：纯确定性 SpecGuard 引擎/CLI（零大模型参与，验证确定性数值与溯源上限，但无自然语言自主追问与交互编排）。
-- **Arm D (`specguard_autonomous_agent`)**：完整 SpecGuard-EDA 20 工具自主 Agent（含最小信息增益追问剪枝、电源支路外围联动求解、
-  缺料齐套优化、宿主带外 ECO 门控与 `signoff_batch_id` 批次追溯）。
+四组对照口径（严格诚实披露各组前提与边界）：
+- **Arm A (`bare_closed_book_llm`)**：裸大模型闭卷作答（无手册、无工具；直接复算 `reports/benchmark_live/ablation_bare/` 冻结归档；
+  注：旧归档仅含核心 6 例，未参测前沿 4 例，前沿列记为 `N/A`）。
+- **Arm B (`bare_llm_with_preextracted_pdf`)**：裸大模型读取**预先抽好的同款原厂 PDF 关键页原文 + 同一工程位号拓扑上下文**，不挂确定性工具；
+  无答案泄漏提示词构造器 + 严格确定性判分器，并诚实披露 OpenAI 跨组型号差异（Arm A `gpt-6.2-sol` vs Arm B `gpt-6.3-astra`）。
+- **Arm C (`deterministic_cli_engine`)**：纯确定性 SpecGuard 引擎/CLI（零大模型参与，验证确定性数值与溯源上限，无自然语言自主编排）。
+- **Arm D-Scripted (`specguard_tool_session_regression`)**：SpecGuard-EDA 20 工具会话离线脚本回归（通过 `SpecGuardToolSession.dispatch`
+  确定性验证全部 10 用例的工具契约、`signoff_batch_id` 绑定与多物料门控；真实多模型自主工具调用日志归档于 `reports/benchmark_live/`）。
 
 覆盖 10 条冻结评测用例：
 - 6 条经典核心用例（LDO 通过 / 推荐上限拦截 / 双位号选择性 / 缺证拒猜 / 85°C 结温失控 / 双路功率 MOSFET）
-- 4 条路线 A 前沿扩展与盲测用例：
+- 4 条路线 A 前沿与合成防幻觉用例：
   - `case7_branch_peripheral_mlcc_eco`：TOP 1 电源支路外围 MLCC 同封装联动挽救 + 二次签核复算
   - `case8_kitting_shortage_50_to_100`：TOP 3 缺料整板齐套（100+100 → 50 套挽救至 100 套，严守电气硬约束）
-  - `case9_min_questioning_u7_pruned`：TOP 2 最小信息增益追问剪枝（剪除 U7 零增益问题，保持 U3 阻塞项全覆盖）
-  - `case10_unseen_third_party_blind_ldo`：陌生非目录 LDO 独立合成版式（Torex XC6206 / TI LM1117 形态）零硬编码盲测（fail-closed 零幻觉）
+  - `case9_min_questioning_u7_pruned`：TOP 2 确定性追问剪枝（剪除 U7 零杠杆问题，保持 U3 阻塞项全覆盖）
+  - `case10_unseen_third_party_blind_ldo`：合成非目录 LDO 版式（模拟 XC6206 缺热阻/不同封装）缺证拒猜与防幻觉测试（非真实第三方 PDF）
 """
 from __future__ import annotations
 
@@ -123,10 +124,25 @@ def summarize_frozen_arm_a_baseline(ablation_bare_dir: str | Path) -> dict[str, 
     if not root.is_dir():
         return {"available": False, "models": [], "core_6_verdict_accuracy_pct": None, "auditable_signoff_rate_pct": 0.0}
 
+    expected_bbaa115 = {
+        "case1_u3_pass": {"U3": "PASS"},
+        "case2_u7_reject_rec_vs_abs": {"U7": "REJECT"},
+        "case3_dual_refdes_selective": {"U3": "PASS", "U7": "REJECT"},
+        "case4_missing_evidence_review": {"U3": "MANUAL_REVIEW"},
+        "case5_thermal_tj_reject_85c": {"U3": "REJECT"},
+        "case6_mosfet_dual_selective": {"Q1": "PASS", "Q2": "REJECT"},
+    }
+    expected_v1_strict = {
+        **expected_bbaa115,
+        "case6_mosfet_dual_selective": {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"},
+    }
+
     files = sorted(root.glob("*.json"))
     models: list[dict[str, Any]] = []
     total_cases = 0
     total_rev_hits = 0
+    total_verdict_hits_bbaa115 = 0
+    total_verdict_hits_v1_strict = 0
     for fpath in files:
         try:
             data = json.loads(fpath.read_text(encoding="utf-8"))
@@ -134,16 +150,28 @@ def summarize_frozen_arm_a_baseline(ablation_bare_dir: str | Path) -> dict[str, 
             continue
         cases = data.get("cases") or []
         rev_hits = 0
+        v_hits_hist = 0
+        v_hits_strict = 0
         for c in cases:
+            cid = c.get("case_id")
+            v = c.get("verdicts") or {}
+            if cid in expected_bbaa115 and v == expected_bbaa115[cid]:
+                v_hits_hist += 1
+            if cid in expected_v1_strict and v == expected_v1_strict[cid]:
+                v_hits_strict += 1
             revs = c.get("datasheet_revisions") or {}
-            if revs and all(v not in (None, "", "unknown") for v in revs.values()):
+            if revs and all(val not in (None, "", "unknown") for val in revs.values()):
                 rev_hits += 1
         total_cases += len(cases)
         total_rev_hits += rev_hits
+        total_verdict_hits_bbaa115 += v_hits_hist
+        total_verdict_hits_v1_strict += v_hits_strict
         models.append({
             "vendor": data.get("vendor"),
             "model": data.get("model"),
             "case_count": len(cases),
+            "verdict_hits_historical_bbaa115": v_hits_hist,
+            "verdict_hits_v1_strict_pinout": v_hits_strict,
             "doc_revision_hits": rev_hits,
             "auditable_signoff_count": 0,
         })
@@ -153,9 +181,14 @@ def summarize_frozen_arm_a_baseline(ablation_bare_dir: str | Path) -> dict[str, 
         "arm": "Arm A · Bare Closed-Book LLM (No PDF, No Tools)",
         "model_count": len(models),
         "total_trials": total_cases,
+        "core_6_verdict_hits_historical_bbaa115": total_verdict_hits_bbaa115,
+        "core_6_verdict_accuracy_historical_pct": round((total_verdict_hits_bbaa115 / total_cases) * 100.0, 2) if total_cases else 0.0,
+        "core_6_verdict_hits_v1_strict": total_verdict_hits_v1_strict,
+        "core_6_verdict_accuracy_v1_strict_pct": round((total_verdict_hits_v1_strict / total_cases) * 100.0, 2) if total_cases else 0.0,
         "doc_revision_accuracy_pct": round((total_rev_hits / total_cases) * 100.0, 2) if total_cases else 0.0,
         "auditable_signoff_rate_pct": 0.0,
-        "frontier_4_pass_rate_pct": 0.0,
+        "frontier_4_tested": False,
+        "frontier_4_status": "N/A（旧闭卷归档仅含核心 6 例，未参测前沿 4 例）",
         "can_execute_verified_eco": False,
         "question_reduction_pct": 0.0,
         "models": models,
@@ -418,7 +451,8 @@ def run_4arm_offline_eval(
         blind_sess.dispatch("extract_datasheet_specs", {"pdf_path": str(ds / "tps7a20.pdf"), "part_number": "TPS7A2033PDBVR", "role": "original"})
         blind_sess.dispatch("extract_datasheet_specs", {"pdf_path": str(blind_pdf), "part_number": "XC6206P332MR", "role": "candidate"})
         d10 = blind_sess.dispatch("run_ldo_signoff", {"original_part": "TPS7A2033PDBVR", "candidate_part": "XC6206P332MR", "conditions": [u3_base.model_dump()], "require_thermal_check": True})
-        arm_d_rows.append({"case_id": "case10_unseen_third_party_blind_ldo", "group": "frontier_4", "passed": d10["ok"] and d10["results"][0]["status"] in ("REJECT", "MANUAL_REVIEW")})
+        arm_d_rows.append({"case_id": "case10_unseen_third_party_blind_ldo", "group": "frontier_4", "passed": d10["ok"] and d10["results"][0]["status"] in ("REJECT", "MANUAL_REVIEW"), "synthetic_format_test": True})
+        blind_trace = list(blind_sess.tool_trace)
 
     # ---------------- Arm A (frozen archive) & Arm B (frozen live archive or callback) ----------------
     arm_a_summary = summarize_frozen_arm_a_baseline(root / "reports" / "benchmark_live" / "ablation_bare")
@@ -428,26 +462,35 @@ def run_4arm_offline_eval(
         frozen_arm_b
         if frozen_arm_b.get("available")
         else {
-            "arm": "Arm B · Bare LLM with Same PDF & Topology Context (No Tools)",
+            "arm": "Arm B · Bare LLM with Same Pre-Extracted PDF & Topology (No Tools)",
             "executed": False,
-            "note": "未传入 live LLM arm_b_runner 回调；已内置公平提示词构造器 build_arm_b_context_prompt 供随时接入真实模型 API 对照。",
+            "note": "未传入 live LLM arm_b_runner 回调；已内置无答案泄漏提示词构造器 build_arm_b_context_prompt 供随时接入真实模型 API 对照。",
             "can_execute_verified_eco": False,
         }
     )
     if arm_b_runner is not None:
+        # 严禁在 title 或传给 runner 的对象中泄露预期结论 PASS/REJECT
         sample_cases = [
-            FourArmCase("case1_u3_pass", "core_6", "U3 5.25V PASS", {"U3": "PASS"}, "U3 VIN=4.5~5.25V IOUT=220mA", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
-            FourArmCase("case2_u7_reject_rec_vs_abs", "core_6", "U7 5.80V REJECT", {"U7": "REJECT"}, "U7 VIN=4.5~5.80V IOUT=220mA", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
-            FourArmCase("case5_thermal_tj_reject_85c", "core_6", "U3 85C Tj REJECT", {"U3": "REJECT"}, "U3 VIN=5.5V IOUT=200mA Ta=85C", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
+            FourArmCase("case1_u3_pass", "core_6", "U3 5.25V 输入轨替换评估", {"U3": "PASS"}, "U3 VIN=4.5~5.25V IOUT=220mA VOUT=3.3V EN=1.8V/0.15V COUT_eff=1.4uF", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
+            FourArmCase("case2_u7_reject_rec_vs_abs", "core_6", "U7 5.80V 输入轨替换评估", {"U7": "REJECT"}, "U7 VIN=4.5~5.80V IOUT=220mA VOUT=3.3V EN=1.8V/0.15V COUT_eff=1.4uF", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
+            FourArmCase("case5_thermal_tj_reject_85c", "core_6", "U3 85°C 高环温结温替换评估", {"U3": "REJECT"}, "U3 VIN=5.5V IOUT=200mA VOUT=3.3V Ta=85C", [str(ds / "tps7a20.pdf"), str(ds / "tlv755p.pdf")]),
         ]
         b_rows = []
         for fc in sample_cases:
-            prompt = build_arm_b_context_prompt(fc)
-            out = arm_b_runner(fc, prompt)
+            prompt_case = FourArmCase(
+                case_id=fc.case_id,
+                group=fc.group,
+                title=fc.title,
+                expected={},
+                context_summary=fc.context_summary,
+                pdf_paths=list(fc.pdf_paths),
+            )
+            prompt = build_arm_b_context_prompt(prompt_case)
+            out = arm_b_runner(prompt_case, prompt)
             v_ok = (out.get("verdicts") or {}) == fc.expected
             b_rows.append({"case_id": fc.case_id, "verdict_match": v_ok, "eco_verified": bool(out.get("eco_verified", False))})
         arm_b_summary = {
-            "arm": "Arm B · Bare LLM with Same PDF & Topology Context (No Tools)",
+            "arm": "Arm B · Bare LLM with Same Pre-Extracted PDF & Topology (No Tools)",
             "executed": True,
             "trials": len(b_rows),
             "verdict_pass_count": sum(1 for r in b_rows if r["verdict_match"]),
@@ -469,6 +512,9 @@ def run_4arm_offline_eval(
             "rows": rows,
         }
 
+    all_d_traces = [*session.tool_trace, *blind_trace]
+    distinct_d_tools = sorted({t["tool"] for t in all_d_traces})
+
     return {
         "ok": True,
         "suite_version": "4arm_v1_10cases",
@@ -482,46 +528,57 @@ def run_4arm_offline_eval(
             "can_execute_verified_eco": True,
         },
         "arm_d": {
-            "arm": "Arm D · SpecGuard-EDA 20-Tool Autonomous Agent",
+            "arm": "Arm D-Scripted · SpecGuard-EDA 20-Tool Session Regression (Offline Scripted)",
+            "execution_mode": "offline_scripted_tool_session_regression",
+            "live_autonomous_benchmark_archive": "reports/benchmark_live/",
             **_agg(arm_d_rows),
             "question_reduction_pct": d9_prune.get("question_reduction_pct"),
-            "autonomous_tool_orchestration": True,
+            "autonomous_tool_orchestration": False,
             "oob_eco_write_gate": True,
             "signoff_batch_id_bound": True,
             "can_execute_verified_eco": True,
-            "tool_calls_recorded": len(session.tool_trace),
+            "tool_calls_recorded": len(all_d_traces),
+            "distinct_tools_exercised": distinct_d_tools,
         },
     }
 
 
 def render_4arm_comparison_markdown(report: dict[str, Any]) -> str:
-    """渲染四组对照实验（Arm A / B / C / D）清晰 Markdown 总结表。"""
+    """渲染四组对照评测（Arm A / B / C / D-Scripted）清晰诚实的 Markdown 总结表。"""
     a = report["arm_a"]
     b = report["arm_b"]
     c = report["arm_c"]
     d = report["arm_d"]
 
+    a_core = (
+        f"历史口径 `{a.get('core_6_verdict_hits_historical_bbaa115', 0)}/{a.get('total_trials', 0)}` "
+        f"（v1.0 严格脚序 `{a.get('core_6_verdict_hits_v1_strict', 0)}/{a.get('total_trials', 0)}`）；"
+        f"可审计签核 `{a.get('auditable_signoff_rate_pct', 0)}%`"
+    )
     b_core = (
-        f"纸面问答 `{b['verdict_pass_count']}/{b['trials']}` ({b['verdict_accuracy_pct']}%) · {b.get('model_count', 1)} 厂商"
+        f"指定结论与数量字段匹配 `{b['verdict_pass_count']}/{b['trials']}` ({b['verdict_accuracy_pct']}%) · {b.get('model_count', 1)} 厂商"
         if b.get("executed")
-        else "待接 live API 复跑（已内置公平原文提示词）"
+        else "待接 live API 复跑（已内置无答案泄漏原文提示词）"
     )
     b_round_note = (
         f"含 {b['conservative_rounding_violations']} 次非保守向上取整"
         if b.get("conservative_rounding_violations")
-        else "依赖人工先抽好原文页"
+        else "依赖外部预先抽好原文页"
     )
     lines = [
-        "# SpecGuard-EDA 四组严格对照评测报告（Arm A / B / C / D · 10 用例）",
+        "# SpecGuard-EDA 四组对照评测报告（Arm A / B / C / D-Scripted · 10 用例）",
         "",
-        "| 实验组 | 核心 / 综合能力 | 前沿 4 用例（支路/齐套/剪枝/盲测） | 手册溯源与保守界 | 追问剪枝率 | 自主工具编排与工程解析 | 事务沙箱 ECO + 重开硬断言 |",
+        "| 实验组 | 核心 6 例 / 综合表现 | 前沿 4 用例（支路/齐套/剪枝/合成防幻觉） | 手册溯源与保守界 | 追问剪枝率 | 自主解析与工具链 | 事务沙箱 ECO + 重开硬断言 |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
-        f"| **Arm A**（裸模型闭卷，冻结归档 {a.get('model_count', 0)} 厂商） | 可审计签核 `{a.get('auditable_signoff_rate_pct', 0)}%` | `0/4` | 版本 `{a.get('doc_revision_accuracy_pct', 0)}%` | `0%` | 否（无法解析 `.eprj3`） | 不支持 (`0/3`) |",
-        f"| **Arm B**（裸模型读预抽同款 PDF+拓扑，无工具） | {b_core} | 纸面可算，缺确定性求解器与盲测门控 | {b_round_note} | 不可量化 | 否（无法解析 `.eprj3`/溯源拦截） | 不支持 (`0/3`) |",
+        f"| **Arm A**（裸模型闭卷，冻结归档 {a.get('model_count', 0)} 厂商） | {a_core} | `N/A`（旧归档未参测） | 版本 `{a.get('doc_revision_accuracy_pct', 0)}%` | `0%` | 否（无法解析 `.eprj3`） | 不支持 (`0/3`) |",
+        f"| **Arm B**（裸模型读预抽同款 PDF+拓扑，无工具） | {b_core} | 仅测 Case 7/8 纸面计算，缺确定性求解器与门控 | {b_round_note} | 不可量化 | 否（依赖外部预抽，无溯源拦截） | 不支持 (`0/3`) |",
         f"| **Arm C**（纯确定性 SpecGuard 引擎/CLI） | `{c['core_6_passed']}/{c['core_6_total']}` | `{c['frontier_4_passed']}/{c['frontier_4_total']}` | `100%`（严格保守下界） | `{c['question_reduction_pct']}%` | 否（需人工逐命令拼装） | 支持 (`3/3` 活体实测) |",
-        f"| **Arm D**（SpecGuard 20 工具自主 Agent + MCP） | **`{d['core_6_passed']}/{d['core_6_total']}`** | **`{d['frontier_4_passed']}/{d['frontier_4_total']}`** | **`100%`（含 `signoff_batch_id`）** | **`{d['question_reduction_pct']}%`** | **是（含 OOB 写盘门控 + 20 工具）** | **支持（`3/3` + 多物料原子回滚）** |",
+        f"| **Arm D-Scripted**（离线 20 工具会话回归，共 `{d.get('tool_calls_recorded', 0)}` 次调用覆盖 `{len(d.get('distinct_tools_exercised') or [])}` 个工具） | **`{d['core_6_passed']}/{d['core_6_total']}`** | **`{d['frontier_4_passed']}/{d['frontier_4_total']}`** | **`100%`（含 `signoff_batch_id`）** | **`{d['question_reduction_pct']}%`** | **工具会话回归（真实多模型自主调用见 `reports/benchmark_live/`）** | **支持（`3/3` + 多物料暂存原子回滚）** |",
         "",
-        "> **科学对照结论**：从 `Arm A → Arm B` 证实了 SpecGuard 对 `.eprj3` 与原厂 PDF 关键页的精准抽取直接把文本推理命中率拉升至 `100%`；而从 `Arm B → Arm C/D` 证实即使把预抽好的 PDF 原文直接交给 3 家旗舰模型（OpenAI `gpt-6.3-astra` / Anthropic `claude-sonnet-5-5` / Google `gemini-4-carbon`），裸模型仍无法自主解析 `.eprj3`、无法拦截同名异厂溯源、仍出现非保守边界取整（如 `90.91°C/W` 导致 `Tj=125.0004°C > 125°C`），且 **3/3 均无法执行事务级沙箱改板与重开四项硬断言核验**。",
+        "> **诚实方法学披露与科学对照结论**：",
+        "> 1. **Arm A 闭卷组**：3 家闭卷模型虽凭参数记忆在历史 `bbaa115` 口径下猜中 `18/18` 结论（在 v1.0 严格 AO3400A 编号脚序口径下为 `15/18`，3/3 误放行 Q1），但手册修订号命中率为 **`0/18` (`0%`)**、可审计签核率为 **`0%`**，且热阻估值出现明显发散（190~230 °C/W），无法作为工程放行依据；旧闭卷归档未参测前沿 4 例，故诚实标为 `N/A`。",
+        "> 2. **Arm B 开卷无工具组**：将外部预先抽好的同款 PDF 关键页与拓扑交给 3 家模型（Anthropic `claude-sonnet-5-5`、Google `gemini-4-carbon`、OpenAI `gpt-6.3-astra`；注：OpenAI 与 Arm A 的 `gpt-6.2-sol` 存在版本差异），指定结论与数量字段匹配 **`24/24`**，但仍暴露出**非保守边界向上取整**（如 `90.91 °C/W` 致 `Tj = 125.0004 °C > 125 °C`），且无法自主解析 `.eprj3` 工程、无法拦截同名异厂溯源错配，**`3/3` 均无法执行事务级沙箱 ECO 与重开四项硬断言**。",
+        "> 3. **Arm C / Arm D-Scripted & Live Agent**：本脚本中的 `Arm D-Scripted` 是离线固定工具会话回归（验证全部 10 用例与工具契约，其中 Case 10 为合成版式缺证防幻觉测试，非真实第三方 PDF）；真实多模型自主工具调用评测结果归档于 `reports/benchmark_live/`（4 厂商 live 实测）。",
         "",
     ]
     return "\n".join(lines)

@@ -85,9 +85,9 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
 <details>
-<summary>点击展开更多 CLI 与 MCP 接入命令（18 个子命令 + 20 项 Agent/MCP 工具：含安全工作包络与基线风险反推、电源支路外围阻容联动求解、缺料齐套与多版本 BOM 协同优化、交互式多轮审查与免额外 SDK 的 Stdio MCP Server）</summary>
+<summary>点击展开更多 CLI 与 MCP 接入命令（18 个子命令 + 20 项 Agent/MCP 工具：含安全工作包络与基线风险反推、电源支路外围阻容联动求解、缺料条件齐套与多版本 BOM 协同优化、交互式多轮审查与免额外 SDK 的 Stdio MCP Server）</summary>
 
-CLI 共 **18 个子命令**（含 `branch-solve` 电源支路联合约束求解与多物料外围联动 ECO、`kit-optimize` 缺料条件下的整板齐套可交付数量与多版本 BOM 协同优化、`envelope` 安全工作包络/原设计基线风险/联合可行域反推与 `mcp` 免额外 MCP SDK 依赖的 Stdio MCP Server），Agent 与 MCP 统一暴露 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`solve_power_branch_eco`、`optimize_board_kitting`、`export_signoff_deliverables`、`get_session_audit_state`），所有签核、确认、ECO 与交付包均绑定唯一不可混淆的 `signoff_batch_id`，并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；`dry_run=true` 仅复制隔离工作副本并生成预检计划、不调用编辑器改盘；支持 `--allowed-dir` 目录白名单）。`branch-solve` 沿真实 `.eprj3` 电源支路自动识别输入/输出电容与 EN 分压拓扑，区分 `DIRECT_PASS` / `JOINT_PASS_WITH_PERIPHERAL_ECO` / `INFEASIBLE` / `MANUAL_REVIEW` 四态，仅在器件本征硬指标全过且仅因外围输出电容或 EN 分压受阻时，在同封装不改走线拓扑约束下联算外围阻容升级并经确定性引擎二次签核复算后生成全有或全无多物料事务 ECO 计划（MLCC 偏压有效容值参考目录已显式声明来源并支持自定义 `--peripheral-catalog` 覆盖）。`kit-optimize` 在严格服从逐位号电气 `PASS` 硬约束前提下（绝不因缺货或低价翻白 `REJECT` 或将 `MANUAL_REVIEW` 计入可交付数），联合求解单板多 BOM 变体与多板共享库存池的精确整数齐套数、贴片损耗/MOQ/阶梯价最优采购方案，并分离物理齐套上界与未解除原设计基线风险的工程放行套数（例如 100 套订单 × 2 颗原件，原件 100 + 替代料 100 库存时，原整行 BOM 仅可交付 50 套，按位号拆分可挽救至 100 套）。`draft_operating_conditions` 支持传入 `original_part` 与 `candidate_part` 启用**最小信息增益追问剪枝**（自动剪除已被硬越限/本征冲突支配的零增益测量问题，如 Case 1 双位号追问剪枝率 `45.0%`、脚序本征冲突剪枝率 `100%`）；配套 `scripts/run_4arm_eval.py` 提供 Arm A（闭卷）/ Arm B（同款 PDF+拓扑无工具）/ Arm C（纯确定性引擎）/ Arm D（20 工具自主 Agent）10 用例（6 核心 + 4 前沿盲测）一键复验。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope`、`branch-solve`、`kit-optimize` 均支持 `--manual-evidence <json>`（人工留痕补证复用），`signoff`/`compare`/`eco`/`kit-optimize` 等支持 `--pricing <json|csv>`（离线参考报价/库存）与 `--out-bom-csv` 导出全板配单。
+CLI 共 **18 个子命令**（含 `branch-solve` 电源支路联合约束求解与多物料外围联动 ECO、`kit-optimize` 缺料条件下的条件齐套上界与多版本 BOM 协同优化、`envelope` 安全工作包络/原设计基线风险/联合可行域反推与 `mcp` 免额外 MCP SDK 依赖的 Stdio MCP Server），Agent 与 MCP 统一暴露 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`solve_power_branch_eco`、`optimize_board_kitting`、`export_signoff_deliverables`、`get_session_audit_state`），所有签核、确认、ECO 与交付包均绑定对完整手册参数与板级布局敏感的唯一 `signoff_batch_id`，并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；`dry_run=true` 仅复制隔离工作副本并生成预检计划、不调用编辑器改盘；支持 `--allowed-dir` 目录白名单）。`branch-solve` 沿真实 `.eprj3` 电源支路自动识别输入/输出电容与 EN 分压拓扑，区分 `DIRECT_PASS` / `JOINT_PASS_WITH_PERIPHERAL_ECO` / `INFEASIBLE` / `MANUAL_REVIEW` 四态，内置 25 条对照 `jlcpcb.com/partdetail` 逐条核验的同封装阻容参考目录（9 MLCC + 16 颗 1% 贴片电阻，支持 `--peripheral-catalog` 自定义覆盖），仅在器件本征硬指标全过且仅因外围输出电容或 EN 分压受阻时，在同封装不改走线拓扑约束下联算外围阻容升级并经确定性引擎二次签核复算后生成全有或全无多物料事务 ECO 计划（必备外围强制绑定、暂存目录 100% 断言通过后原子提升、失败自动清理不留半成品）。`kit-optimize` 在严格服从逐位号电气 `PASS` 硬约束前提下（绝不因缺货或低价翻白 `REJECT` 或将 `MANUAL_REVIEW` 计入可交付数），联合求解单板多 BOM 变体与多板合单共享库存池的条件齐套上界（仅覆盖指定评估位号，假设其余 BOM 物料齐套）与含贴片损耗/MOQ×包装倍数/阶梯价断点的最优采购方案，并分离条件齐套上界与未解除原设计基线风险（含 LDO/MOSFET 未核验原件）的工程放行套数。`draft_operating_conditions` 支持传入 `original_part` 与 `candidate_part` 启用**基于约束支配与字段依赖的确定性追问剪枝**（自动剪除已被硬越限/本征冲突支配的零杠杆测量问题，如 Case 1 双位号追问剪枝率 `45.0%`、脚序本征冲突剪枝率 `100%`）；配套 `scripts/run_4arm_eval.py` 与 [`reports/eval_4arm/4arm_eval_matrix.md`](reports/eval_4arm/4arm_eval_matrix.md) 提供 Arm A（闭卷归档）/ Arm B（预抽同款 PDF+拓扑无工具，3 厂商 live）/ Arm C（纯确定性引擎）/ Arm D-Scripted（20 工具会话回归）10 用例（6 核心 + 3 前沿 + 1 合成非目录版式防幻觉测试）一键复验。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope`、`branch-solve`、`kit-optimize` 均支持 `--manual-evidence <json>`（人工留痕补证复用）；`signoff`/`eco`/`mosfet-signoff`/`mosfet-eco`/`compare`/`kit-optimize` 支持 `--pricing <json|csv>`（离线参考报价/库存）；`signoff`/`eco`/`mosfet-signoff`/`mosfet-eco` 支持 `--out-bom-csv` 导出全板立创配单 CSV。
 
 ```powershell
 # 作为标准 MCP Server 接入 Claude Code / Cursor / Codex / T3 Code（零额外依赖，默认只读+Dry-Run）
@@ -264,7 +264,7 @@ Case 5 是单独的 200 mA 热核验工况，耗散功率为 0.390 W，85°C 环
 | **供应链报价与库存** | 内置快照和自备 JSON/CSV 仅支持 CNY，报价与器件身份分开。BOM 排除 `Add into BOM = no` 器件 | 价格、库存为离线参考。仅 5 个实板编号通过目录核验。`C6186` 只拦截与 `AMS1117-3.3` 冲突的绑定，导出仍带 `UNVERIFIED_USER_SKU` | 可另行接入授权报价服务 |
 | **测试环境与真机复现** | 本机离线回归见下文 | 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。 | 真机 ECO 需连接嘉立创 EDA 专业版桌面端 |
 
-本地 `python -m pytest -q` 实测 **511 项通过，0 失败，0 跳过**。
+本地 `python -m pytest -q` 实测 **549 项通过，0 失败，0 跳过**。
 
 ---
 
@@ -278,6 +278,7 @@ SpecGuard-EDA/
 ├── docs/                          # 立项方案、演示分镜、参赛发布贴与 12 张 4800px 改前后实拍图
 ├── reports/showcase/              # 3 套板真机 ECO 报告、多厂商横评报告、留出复测与故障注入归档
 ├── reports/benchmark_live/        # 8 厂 11 模型实测日志与 3 厂配对 A/B 消融报告
+├── reports/eval_4arm/             # 四组对照评测报告（Arm A/B/C/D-Scripted）与 3 厂商 Arm B 开卷日志
 ├── scripts/                       # 一键离线验收脚本（verify_submission.py）、评委打分器与导出脚本
 ├── skills/specguard-eda/SKILL.md  # 开放规范 Agent Skill 定义
 ├── src/specguard_eda/             # 解析、PDF 取证、三态签核、多厂比选、供应链参考、沙箱 ECO、Web 工作台、CLI

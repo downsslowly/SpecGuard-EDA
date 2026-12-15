@@ -123,7 +123,8 @@ def _canonical_manufacturer(name: Optional[str]) -> Optional[str]:
 
 
 def snapshot_fingerprint(snapshot: BoardSnapshot) -> str:
-    """Compute a deterministic fingerprint binding sign-off results to one specific board snapshot."""
+    """Compute a deterministic fingerprint binding sign-off results to one specific board snapshot
+    (including schematic component values/MPNs/pins AND PCB placement/rotation/layer/pad_nets)."""
     payload = {
         "project_name": snapshot.project_name,
         "board_name": snapshot.board_name,
@@ -133,6 +134,10 @@ def snapshot_fingerprint(snapshot: BoardSnapshot) -> str:
             (ref, comp.manufacturer_part, comp.device_name, comp.lcsc_part, comp.footprint, comp.value,
              comp.add_into_bom, comp.pin_names, comp.pin_nets, comp.properties.get("Manufacturer"))
             for ref, comp in sorted(snapshot.components.items())
+        ],
+        "pcb_components": [
+            (ref, pc.device_name, pc.footprint, pc.layer, pc.x, pc.y, pc.rotation, pc.pad_nets)
+            for ref, pc in sorted(snapshot.pcb_components.items())
         ],
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -258,7 +263,24 @@ def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, 
     return drifts
 
 
-def create_sandbox_copy(original_dir: str | Path, sandbox_parent: str | Path) -> Path:
+_REQUIRED_PERIPHERALS_RE = re.compile(r"\[required_peripherals=([^\]]+)\]")
+
+
+def _extract_required_peripherals(sr: RefdesSignOffResult) -> list[str]:
+    """解析联合签核（JOINT_PASS_WITH_PERIPHERAL_ECO）绑定的必备外围位号列表。"""
+    note = str((sr.condition.source_note if sr.condition else "") or "")
+    m = _REQUIRED_PERIPHERALS_RE.search(note)
+    if not m:
+        return []
+    return [tok.strip() for tok in m.group(1).split(",") if tok.strip()]
+
+
+def create_sandbox_copy(
+    original_dir: str | Path,
+    sandbox_parent: str | Path,
+    *,
+    prefix: str = "",
+) -> Path:
     """对整个 `.eprj3` 工程目录创建隔离工作副本。"""
     orig = Path(original_dir).resolve()
     if not orig.is_dir():
@@ -266,13 +288,25 @@ def create_sandbox_copy(original_dir: str | Path, sandbox_parent: str | Path) ->
     parent = Path(sandbox_parent).resolve()
     parent.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    sandbox = parent / f"{orig.name}_eco_{ts}"
+    sandbox = parent / f"{prefix}{orig.name}_eco_{ts}"
     idx = 1
     while sandbox.exists():
-        sandbox = parent / f"{orig.name}_eco_{ts}_{idx}"
+        sandbox = parent / f"{prefix}{orig.name}_eco_{ts}_{idx}"
         idx += 1
     shutil.copytree(orig, sandbox)
     return sandbox
+
+
+def _promote_staging_dir(staging_dir: Path, original_name: str, sandbox_parent: Path) -> Path:
+    """将全断言通过的暂存目录原子提升为最终可交付工作副本目录。"""
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    target = sandbox_parent / f"{original_name}_eco_{ts}"
+    idx = 1
+    while target.exists():
+        target = sandbox_parent / f"{original_name}_eco_{ts}_{idx}"
+        idx += 1
+    staging_dir.rename(target)
+    return target
 
 
 def execute_transactional_eco(
@@ -313,6 +347,26 @@ def execute_transactional_eco(
         report.rolled_back = True
         report.warnings.append("无签核通过（PASS）的目标位号，未执行任何工程写入，原工程完整保留。")
         report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
+        return report
+
+    # 1.25 若 PASS 签核绑定了必备外围器件（JOINT_PASS_WITH_PERIPHERAL_ECO），严禁通过单器件 ECO 绕过外围联动
+    joint_bound_refs = {
+        r.refdes: req_p
+        for r in signoff_results
+        if r.status == SignOffStatus.PASS
+        for req_p in [_extract_required_peripherals(r)]
+        if req_p
+    }
+    if joint_bound_refs:
+        report.rolled_back = True
+        report.errors.append(
+            f"预检拦截：位号 {joint_bound_refs} 的签核以联动升级外围器件为前提，"
+            "严禁通过单物料 execute_transactional_eco 省略外围器件单独替换主芯片；请使用 execute_multipart_transactional_eco。"
+        )
+        report.diffs = {
+            "missing_required_peripherals": joint_bound_refs,
+            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
+        }
         return report
 
     # 1.5 预检签核原厂手册与板上实际器件的厂商溯源一致性（杜绝同名异厂错配，如 AOS C20917 vs 华朔 C700953）
@@ -555,9 +609,10 @@ def verify_orthogonal_pad_equivalence(
     orig_rotation_deg: float = 0.0,
     new_rotation_deg: float = 0.0,
 ) -> dict[str, Any]:
-    """受限通用几何等价证明：核验同脚序器件在 0°/90°/180°/270° 正交旋角变化后，
-    所有旧焊盘接点均落在同编号、同网络的新铜焊盘有效区域内（支持 RECT / ROUND / OVAL）。
-    超出正交角或受支持形状范围一律 fail-closed（verified=False）。
+    """受限正交旋角下的同编号同网络旧焊盘中心点包含性验证：
+    核验同脚序器件在 0°/90°/180°/270° 正交旋角变化后，所有旧焊盘中心点均落在同编号、
+    同有效网络的新铜焊盘有效区域内（支持 RECT / ROUND / OVAL / ELLIPSE；注：这是旧焊盘中心点
+    包含性验证，不等价于完整旧铜箔轮廓面积全覆盖）。超出正交角、缺失网络或受支持形状范围一律 fail-closed。
     """
     errors: list[str] = []
     pin_checks: list[dict[str, Any]] = []
@@ -568,7 +623,7 @@ def verify_orthogonal_pad_equivalence(
 
     if not _is_orthogonal(orig_rotation_deg) or not _is_orthogonal(new_rotation_deg):
         errors.append(
-            f"仅支持 0°/90°/180°/270° 正交旋角等价证明，实测原旋角={orig_rotation_deg}°，新旋角={new_rotation_deg}°"
+            f"仅支持 0°/90°/180°/270° 正交旋角验证，实测原旋角={orig_rotation_deg}°，新旋角={new_rotation_deg}°"
         )
     if not before_pads or set(before_pads.keys()) != set(after_pads.keys()):
         errors.append(
@@ -576,11 +631,20 @@ def verify_orthogonal_pad_equivalence(
         )
 
     min_clearance: Optional[float] = None
+    connected_net_count = 0
     if not errors:
         for pin in sorted(before_pads.keys(), key=lambda s: (len(s), s)):
             bp = before_pads[pin]
             ap = after_pads[pin]
-            net_ok = bp.get("net") == ap.get("net")
+            b_has_key = "net" in bp and isinstance(bp.get("net"), str)
+            a_has_key = "net" in ap and isinstance(ap.get("net"), str)
+            b_net = bp["net"].strip() if b_has_key else None
+            a_net = ap["net"].strip() if a_has_key else None
+            # 严禁缺失/None 网络通过；允许明确标注为空串 "" 的 NC 空脚在改前后保持一致（但全器件至少须有一个有效非空网络）
+            net_present = b_net is not None and a_net is not None
+            net_ok = bool(net_present and b_net == a_net)
+            if b_net:
+                connected_net_count += 1
             shape = ap.get("shape")
             if not isinstance(shape, (list, tuple)) or len(shape) < 2:
                 errors.append(f"引脚 {pin} 缺少合法新焊盘形状定义: {shape!r}")
@@ -588,7 +652,7 @@ def verify_orthogonal_pad_equivalence(
                 continue
             kind = str(shape[0]).upper()
             if kind not in ("RECT", "ROUND", "OVAL", "ELLIPSE"):
-                errors.append(f"引脚 {pin} 焊盘形状 {kind!r} 不在受支持几何证明范围内（仅 RECT/ROUND/OVAL/ELLIPSE）")
+                errors.append(f"引脚 {pin} 焊盘形状 {kind!r} 不在受支持几何验证范围内（仅 RECT/ROUND/OVAL/ELLIPSE）")
                 pin_checks.append({"pin": pin, "ok": False, "reason": f"unsupported_shape:{kind}"})
                 continue
             w = float(shape[1])
@@ -599,8 +663,8 @@ def verify_orthogonal_pad_equivalence(
                 continue
 
             pad_rot = float(ap.get("rotation", 0.0) or 0.0)
-            if not _is_orthogonal(pad_rot) and kind == "RECT":
-                errors.append(f"引脚 {pin} 矩形焊盘非正交旋转 {pad_rot}°，转人工复核")
+            if not _is_orthogonal(pad_rot):
+                errors.append(f"引脚 {pin} {kind} 焊盘非正交旋转 {pad_rot}°，超出受限正交验证范围，转人工复核")
                 pin_checks.append({"pin": pin, "ok": False, "reason": "non_orthogonal_pad_rotation"})
                 continue
 
@@ -620,17 +684,21 @@ def verify_orthogonal_pad_equivalence(
                 clearance = min(hw, hh) * (1.0 - math.sqrt(max(0.0, norm2)))
 
             row_ok = bool(net_ok and inside)
-            if not net_ok:
+            if not net_present:
+                errors.append(
+                    f"引脚 {pin} 缺少有效网络标注（改前 {bp.get('net')!r}，改后 {ap.get('net')!r}），拒绝通过几何验证"
+                )
+            elif not net_ok:
                 errors.append(f"引脚 {pin} 网络漂移：改前 {bp.get('net')!r} → 改后 {ap.get('net')!r}")
             elif not inside:
                 errors.append(
-                    f"引脚 {pin} 旧接点 ({bp['x']}, {bp['y']}) 落在新焊盘 {kind}({w}×{h}) 铜区外（偏移 lx={lx:.3f}, ly={ly:.3f}）"
+                    f"引脚 {pin} 旧焊盘中心点 ({bp['x']}, {bp['y']}) 落在新焊盘 {kind}({w}×{h}) 铜区外（偏移 lx={lx:.3f}, ly={ly:.3f}）"
                 )
             if min_clearance is None or clearance < min_clearance:
                 min_clearance = clearance
             pin_checks.append({
                 "pin": pin,
-                "net": bp.get("net"),
+                "net": b_net,
                 "shape": kind,
                 "local_offset": [round(lx, 4), round(ly, 4)],
                 "clearance_mil": round(clearance, 4),
@@ -639,9 +707,13 @@ def verify_orthogonal_pad_equivalence(
                 "ok": row_ok,
             })
 
+        if connected_net_count == 0:
+            errors.append("器件全部焊盘均无有效非空网络连接，拒绝通过几何等价验证")
+
     verified = len(errors) == 0 and len(pin_checks) == len(before_pads) and all(c["ok"] for c in pin_checks)
     return {
         "verified": verified,
+        "proof_scope": "old_pad_center_containment_under_orthogonal_rotation",
         "orig_rotation_deg": orig_rotation_deg,
         "new_rotation_deg": new_rotation_deg,
         "delta_rotation_deg": round((new_rotation_deg - orig_rotation_deg) % 360.0, 4),
@@ -736,11 +808,17 @@ def execute_multipart_transactional_eco(
     dry_run: bool = False,
     cli_bridge: Optional[LcedaCliBridge] = None,
     require_bound_snapshot: bool = False,
+    required_peripheral_refdes: Optional[list[str]] = None,
+    keep_aborted_staging: bool = False,
 ) -> EcoAuditReport:
     """全有或全无（All-or-Nothing）多物料事务级工作副本 ECO（主器件 + 同封装外围阻容联动）。
 
-    任一目标（如第 2 颗外围电容 C2）查找失败、替换被拒或引发 DRC 回归，立即中止并标记 rolled_back=True，
-    绝不交付半成品改板，同时以目录 SHA-256 证明原始工程逐字节零改动。
+    关键原子护栏：
+    - 若主器件签核附带必备外围位号（`[required_peripherals=...]` 或 `required_peripheral_refdes`），
+      但 `eco_plan_items` 缺少任一外围器件，立即在动手前 fail-closed 拦截；
+    - 写盘模式先在临时暂存目录 `_staging_*` 执行全部替换与四项重开硬断言，仅在 100% 通过后
+      原子提升为最终工作副本目录；任一步骤或断言失败立即清理半成品暂存目录、置
+      `sandbox_project_dir=None`、`rolled_back=True`，并以目录 SHA-256 证明原工程逐字节零改动。
     """
     orig_dir = Path(original_project_dir).resolve()
     orig_digest_before = directory_digest(orig_dir)
@@ -806,6 +884,27 @@ def execute_multipart_transactional_eco(
         report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
         return report
 
+    # 必备外围器件绑定校验：JOINT_PASS_WITH_PERIPHERAL_ECO 绝不允许省略外围器件单独替换主芯片
+    plan_peripheral_refs = {it["refdes"] for it in eco_plan_items if it.get("role") != "primary_ic"}
+    required_peripherals: list[str] = []
+    for r in primary_refs:
+        required_peripherals.extend(_extract_required_peripherals(sr_by_ref[r]))
+    if required_peripheral_refdes:
+        required_peripherals.extend(str(r).strip() for r in required_peripheral_refdes if str(r).strip())
+    required_peripherals = list(dict.fromkeys(required_peripherals))
+    missing_req_peripherals = [p for p in required_peripherals if p not in plan_peripheral_refs]
+    if missing_req_peripherals:
+        report.rolled_back = True
+        report.errors.append(
+            f"多物料 ECO 缺少联合签核绑定的必备外围器件 {missing_req_peripherals}，"
+            "严禁省略外围升级单独替换主芯片，已中止并保全原件。"
+        )
+        report.diffs = {
+            "missing_required_peripherals": missing_req_peripherals,
+            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
+        }
+        return report
+
     provenance_mismatches = check_signoff_board_provenance(
         before_snapshot, [sr_by_ref[r] for r in primary_refs],
     )
@@ -832,14 +931,15 @@ def execute_multipart_transactional_eco(
         }
         return report
 
-    sandbox_dir = create_sandbox_copy(orig_dir, sandbox_root)
-    report.sandbox_project_dir = str(sandbox_dir)
     if dry_run:
+        sandbox_dir = create_sandbox_copy(orig_dir, sandbox_root)
+        report.sandbox_project_dir = str(sandbox_dir)
         report.warnings.append("Dry-Run 模式（多物料联动）：已完成整目录副本创建与全计划前置校验，未调用编辑器写入。")
         report.diffs = {
             "planned_replace_refdes": plan_refs,
             "planned_preserve_refdes": preserved_refs,
             "planned_multipart_items": eco_plan_items,
+            "required_peripheral_refdes": required_peripherals,
             "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
         }
         return report
@@ -861,11 +961,25 @@ def execute_multipart_transactional_eco(
         report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
         return report
 
-    eprj3_files = list(sandbox_dir.glob("*.eprj3"))
+    sandbox_parent = Path(sandbox_root).resolve()
+    staging_dir = create_sandbox_copy(orig_dir, sandbox_parent, prefix="_staging_")
+
+    def _cleanup_staging() -> bool:
+        if keep_aborted_staging:
+            return False
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        return not staging_dir.exists()
+
+    eprj3_files = list(staging_dir.glob("*.eprj3"))
     if not eprj3_files:
+        cleaned = _cleanup_staging()
         report.rolled_back = True
-        report.errors.append(f"沙箱副本缺少 .eprj3 索引文件: {sandbox_dir}")
-        report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
+        report.sandbox_project_dir = None
+        report.errors.append(f"沙箱暂存副本缺少 .eprj3 索引文件: {staging_dir}")
+        report.diffs = {
+            "aborted_staging_cleaned": cleaned,
+            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
+        }
         return report
 
     created_sid: Optional[str] = None
@@ -937,10 +1051,10 @@ def execute_multipart_transactional_eco(
 
         validate_results: list[dict[str, Any]] = []
         all_fmt_ok = True
-        for fpath in list(sandbox_dir.rglob("*.esch2")) + list(sandbox_dir.rglob("*.epcb2")):
+        for fpath in list(staging_dir.rglob("*.esch2")) + list(staging_dir.rglob("*.epcb2")):
             vres = bridge.format_validate(fpath)
             v_ok = bool(vres.get("ok") and (vres.get("value") or {}).get("ok"))
-            validate_results.append({"file": str(fpath.relative_to(sandbox_dir)), "ok": v_ok})
+            validate_results.append({"file": str(fpath.relative_to(staging_dir)), "ok": v_ok})
             if not v_ok:
                 all_fmt_ok = False
 
@@ -969,7 +1083,7 @@ def execute_multipart_transactional_eco(
         ):
             drc_ok_all = False
 
-        after_snapshot = load_board_snapshot(sandbox_dir, board_name=before_snapshot.pcb_uuid or board_name)
+        after_snapshot = load_board_snapshot(staging_dir, board_name=before_snapshot.pcb_uuid or board_name)
         expected_after_parts = {}
         for item in eco_plan_items:
             ref = item["refdes"]
@@ -986,42 +1100,73 @@ def execute_multipart_transactional_eco(
             expected_after_parts=expected_after_parts,
         )
 
-        report.target_refdes_replaced = replaced_actual
         report.bom_verified = bool(diff_res["bom_ok"])
         report.pad_net_verified = bool(diff_res["pad_net_ok"])
         report.zero_collateral_drift = bool(diff_res["zero_collateral_drift"])
         report.drc_no_regression = drc_ok_all
         report.format_validate_ok = all_fmt_ok
-        report.diffs = {
-            **diff_res,
-            "multipart_plan": eco_plan_items,
-            "bom_before": before_snapshot.bom_groups,
-            "bom_after": after_snapshot.bom_groups,
-            "cli_steps": cli_steps,
-            "reopen_native_audit": reopen_native_audit,
-            "format_validate": validate_results,
-            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
-        }
+        orig_unchanged = directory_digest(orig_dir) == orig_digest_before
         all_passed = (
             report.bom_verified
             and report.pad_net_verified
             and report.zero_collateral_drift
             and report.drc_no_regression
             and report.format_validate_ok
-            and report.diffs["original_digest_unchanged"]
+            and orig_unchanged
         )
-        report.success = all_passed
-        report.rolled_back = not all_passed
-        if not all_passed:
-            report.errors.append("多物料 ECO 重开四项硬断言未全部通过，已标记事务回滚并保全原工程。")
+        if all_passed:
+            final_sandbox_dir = _promote_staging_dir(staging_dir, orig_dir.name, sandbox_parent)
+            report.sandbox_project_dir = str(final_sandbox_dir)
+            report.target_refdes_replaced = replaced_actual
+            report.success = True
+            report.rolled_back = False
+            report.diffs = {
+                **diff_res,
+                "multipart_plan": eco_plan_items,
+                "required_peripheral_refdes": required_peripherals,
+                "bom_before": before_snapshot.bom_groups,
+                "bom_after": after_snapshot.bom_groups,
+                "cli_steps": cli_steps,
+                "reopen_native_audit": reopen_native_audit,
+                "format_validate": validate_results,
+                "original_digest_unchanged": orig_unchanged,
+            }
+        else:
+            cleaned = _cleanup_staging()
+            report.sandbox_project_dir = None
+            report.target_refdes_replaced = []
+            report.success = False
+            report.rolled_back = True
+            report.errors.append("多物料 ECO 重开四项硬断言未全部通过，已清理半成品暂存副本并保全原工程。")
+            report.diffs = {
+                **diff_res,
+                "multipart_plan": eco_plan_items,
+                "required_peripheral_refdes": required_peripherals,
+                "partial_failure_aborted": True,
+                "completed_before_abort": replaced_actual,
+                "aborted_staging_cleaned": cleaned,
+                "cli_steps": cli_steps,
+                "reopen_native_audit": reopen_native_audit,
+                "format_validate": validate_results,
+                "original_digest_unchanged": orig_unchanged,
+            }
     except Exception as exc:
+        if created_sid:
+            try:
+                bridge.close_session(created_sid, destroy=True)
+            except Exception:
+                pass
+            created_sid = None
+        cleaned = _cleanup_staging()
         report.success = False
         report.rolled_back = True
+        report.sandbox_project_dir = None
         report.target_refdes_replaced = []
-        report.errors.append(f"多物料 ECO 事务中断并回滚: {exc}")
+        report.errors.append(f"多物料 ECO 事务中断并回滚（半成品暂存副本已清理={cleaned}）: {exc}")
         report.diffs = {
             "partial_failure_aborted": True,
             "completed_before_abort": replaced_actual,
+            "aborted_staging_cleaned": cleaned,
             "cli_steps": cli_steps,
             "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
         }

@@ -6,9 +6,14 @@
     "arm": "Arm A · Bare Closed-Book LLM (No PDF, No Tools)",
     "model_count": 3,
     "total_trials": 18,
+    "core_6_verdict_hits_historical_bbaa115": 18,
+    "core_6_verdict_accuracy_historical_pct": 100.0,
+    "core_6_verdict_hits_v1_strict": 15,
+    "core_6_verdict_accuracy_v1_strict_pct": 83.33,
     "doc_revision_accuracy_pct": 0.0,
     "auditable_signoff_rate_pct": 0.0,
-    "frontier_4_pass_rate_pct": 0.0,
+    "frontier_4_tested": false,
+    "frontier_4_status": "N/A（旧闭卷归档仅含核心 6 例，未参测前沿 4 例）",
     "can_execute_verified_eco": false,
     "question_reduction_pct": 0.0,
     "models": [
@@ -16,6 +21,8 @@
         "vendor": "Anthropic",
         "model": "claude-sonnet-5-5",
         "case_count": 6,
+        "verdict_hits_historical_bbaa115": 6,
+        "verdict_hits_v1_strict_pinout": 5,
         "doc_revision_hits": 0,
         "auditable_signoff_count": 0
       },
@@ -23,6 +30,8 @@
         "vendor": "Google",
         "model": "gemini-4-carbon",
         "case_count": 6,
+        "verdict_hits_historical_bbaa115": 6,
+        "verdict_hits_v1_strict_pinout": 5,
         "doc_revision_hits": 0,
         "auditable_signoff_count": 0
       },
@@ -30,6 +39,8 @@
         "vendor": "OpenAI",
         "model": "gpt-6.2-sol",
         "case_count": 6,
+        "verdict_hits_historical_bbaa115": 6,
+        "verdict_hits_v1_strict_pinout": 5,
         "doc_revision_hits": 0,
         "auditable_signoff_count": 0
       }
@@ -210,7 +221,9 @@
     "can_execute_verified_eco": true
   },
   "arm_d": {
-    "arm": "Arm D · SpecGuard-EDA 20-Tool Autonomous Agent",
+    "arm": "Arm D-Scripted · SpecGuard-EDA 20-Tool Session Regression (Offline Scripted)",
+    "execution_mode": "offline_scripted_tool_session_regression",
+    "live_autonomous_benchmark_archive": "reports/benchmark_live/",
     "total_cases": 10,
     "total_passed": 10,
     "core_6_passed": 6,
@@ -266,14 +279,24 @@
       {
         "case_id": "case10_unseen_third_party_blind_ldo",
         "group": "frontier_4",
-        "passed": true
+        "passed": true,
+        "synthetic_format_test": true
       }
     ],
     "question_reduction_pct": 45.0,
-    "autonomous_tool_orchestration": true,
+    "autonomous_tool_orchestration": false,
     "oob_eco_write_gate": true,
     "signoff_batch_id_bound": true,
     "can_execute_verified_eco": true,
-    "tool_calls_recorded": 13
+    "tool_calls_recorded": 16,
+    "distinct_tools_exercised": [
+      "draft_operating_conditions",
+      "extract_datasheet_specs",
+      "extract_mosfet_specs",
+      "optimize_board_kitting",
+      "run_ldo_signoff",
+      "run_mosfet_signoff",
+      "solve_power_branch_eco"
+    ]
   }
 }

@@ -564,9 +564,9 @@ def test_ldo_envelope_joint_feasibility_empty_region_and_dimensionless_bottlenec
     )
     res_25 = analyze_ldo_envelope(orig, cand, u3_25)
     assert res_25["verdict"] == "PASS"
-    # 不得将完全匹配的 vout_nom (0 V) 错判为最紧瓶颈；25°C 下结温利用率 99.31% 才是真正最紧项
+    # 不得将完全匹配的 vout_nom (0 V) 错判为最紧瓶颈；25°C 下按温升比 (Tj_est - Ta)/(Tj_max - Ta) 得 99.14% 才是真正最紧项
     assert res_25["tightest_bottleneck"]["check_id"] == "thermal_tj"
-    assert res_25["tightest_bottleneck"]["utilization_pct"] == pytest.approx(99.31, abs=0.05)
+    assert res_25["tightest_bottleneck"]["utilization_pct"] == pytest.approx(99.14, abs=0.05)
 
     res_85 = analyze_ldo_envelope(orig, cand, u3_25.model_copy(update={"ambient_temp_max_c": 85.0}))
     assert res_85["verdict"] == "REJECT"

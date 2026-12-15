@@ -961,7 +961,8 @@ def diff_board_snapshots(
                 target_match = False
                 target_mismatch_reason = f"改后立创编号不符：期望 {exp_lcsc}，实际 {act_lcsc}"
             elif exp_part and not (
-                exp_part in act_mpn or act_mpn in exp_part or exp_part in act_dev or act_dev in exp_part
+                (act_mpn and (exp_part in act_mpn or act_mpn in exp_part))
+                or (act_dev and (exp_part in act_dev or act_dev in exp_part))
             ):
                 target_match = False
                 target_mismatch_reason = (
@@ -1027,12 +1028,24 @@ def diff_board_snapshots(
         ac = after.components.get(r)
         if bc is None or ac is None:
             collateral_drifts.append({"scope": "SCH", "refdes": r, "reason": "非目标位号意外增删"})
-        elif (bc.device_name, bc.lcsc_part, bc.footprint) != (ac.device_name, ac.lcsc_part, ac.footprint):
+        elif (
+            bc.device_name,
+            bc.manufacturer_part,
+            bc.lcsc_part,
+            bc.footprint,
+            bc.value,
+        ) != (
+            ac.device_name,
+            ac.manufacturer_part,
+            ac.lcsc_part,
+            ac.footprint,
+            ac.value,
+        ):
             collateral_drifts.append({
                 "scope": "SCH",
                 "refdes": r,
-                "before": (bc.device_name, bc.lcsc_part, bc.footprint),
-                "after": (ac.device_name, ac.lcsc_part, ac.footprint),
+                "before": (bc.device_name, bc.manufacturer_part, bc.lcsc_part, bc.footprint, bc.value),
+                "after": (ac.device_name, ac.manufacturer_part, ac.lcsc_part, ac.footprint, ac.value),
             })
 
     for r in all_pcb_refs:

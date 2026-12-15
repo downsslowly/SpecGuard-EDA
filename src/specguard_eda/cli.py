@@ -892,16 +892,39 @@ def cmd_kit_optimize(args: argparse.Namespace) -> int:
                 pricing_path=args.pricing,
             )
             br_map: dict[str, tuple[bool, list[str]]] = {}
+            snap = load_board_snapshot(args.project, board_name=args.board) if args.project else None
             if args.category == "ldo":
                 orig_sheet = _load_sheet(args.orig_pdf, args.orig_part)
-                snap = load_board_snapshot(args.project, board_name=args.board) if args.project else None
+                orig_eval = orig_sheet
+                orig_ovs = [o for o in (overrides or []) if o.get("target") == "original"]
+                if orig_ovs:
+                    orig_eval, _, _ = apply_manual_overrides(orig_sheet, orig_sheet, "ldo", orig_ovs)
                 for item in cond_items:
                     cond_obj = OperatingCondition(**item)
                     ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
-                    env = analyze_ldo_envelope(orig_sheet, orig_sheet, cond_obj, ctx, require_thermal_check=args.require_thermal_check)
+                    env = analyze_ldo_envelope(orig_eval, orig_eval, cond_obj, ctx, require_thermal_check=args.require_thermal_check)
                     ob = env.get("original_baseline") or {}
                     if ob.get("has_baseline_risk"):
                         br_map[cond_obj.refdes] = (True, list(ob.get("baseline_risk_notes") or []))
+            elif args.category == "mosfet":
+                orig_sheet = extract_mosfet_datasheet(args.orig_pdf, args.orig_part)
+                orig_eval = orig_sheet
+                orig_ovs = [o for o in (overrides or []) if o.get("target") == "original"]
+                if orig_ovs:
+                    orig_eval, _, _ = apply_manual_overrides(orig_sheet, orig_sheet, "mosfet", orig_ovs)
+                for item in cond_items:
+                    cond_obj = MosfetOperatingCondition(**item)
+                    ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+                    self_res = evaluate_multi_mosfet(
+                        orig_eval, orig_eval, [cond_obj], {cond_obj.refdes: ctx} if ctx else None,
+                    )[0]
+                    if self_res.status != SignOffStatus.PASS:
+                        notes = [
+                            f"原件 {orig_eval.part_number} 自检 {ck.check_id} ({ck.status.value}): {ck.reason}"
+                            for ck in self_res.checks
+                            if ck.status != SignOffStatus.PASS
+                        ]
+                        br_map[cond_obj.refdes] = (True, notes or [self_res.summary])
             placements = build_kitting_placements_from_compare_report(cmp_report, baseline_risk_by_refdes=br_map)
             stock_ov: dict[str, int] = {}
             for pair in (args.stock_override or []):
@@ -1208,7 +1231,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ko.add_argument("--stock-override", action="append", metavar="PART=QTY",
                       help="覆盖指定料号的可用库存颗数，例如 TPS7A2033PDBVR=100（可重复）")
     p_ko.add_argument("--target-qty", type=int, help="目标生产套数")
-    p_ko.add_argument("--max-bom-variants", type=int, default=2, help="最大允许 BOM 变体数（默认 2）")
+    p_ko.add_argument("--max-bom-variants", type=int, default=None, help="最大允许 BOM 变体数（未传时沿用 --scenario-json 中的设定，默认 2）")
     p_ko.add_argument("--attrition-pct", type=float, default=None, help="贴片损耗百分比（默认 0）")
     p_ko.add_argument("--feeder-loss", type=int, default=None, help="飞达抛料余量颗数（默认 0）")
     p_ko.add_argument("--require-thermal-check", action="store_true", help="仅 LDO：强制要求结温核验")
