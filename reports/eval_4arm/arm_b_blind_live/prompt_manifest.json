@@ -1,0 +1,30 @@
+{
+  "suite": "arm_b_blind_anonymous_8cases_v1",
+  "blind_anonymous": true,
+  "prompt_file": "blind_prompt.txt",
+  "prompt_chars": 32366,
+  "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
+  "eval_case_ids": [
+    "eval_case_01",
+    "eval_case_02",
+    "eval_case_03",
+    "eval_case_04",
+    "eval_case_05",
+    "eval_case_06",
+    "eval_case_07",
+    "eval_case_08"
+  ],
+  "pdfs_included": [
+    "tps7a20.pdf",
+    "tlv755p.pdf",
+    "ao3400a.pdf",
+    "si2302cds.pdf"
+  ],
+  "verified_zero_case_id_leakage": true,
+  "verified_tlv755p_rtheta_ja_231_1_included": true,
+  "models_archived": [
+    "Anthropic__claude-sonnet-5-5.json",
+    "Google__gemini-4-carbon.json",
+    "OpenAI__gpt-6.3-astra.json"
+  ]
+}

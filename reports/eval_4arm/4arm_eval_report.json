@@ -51,11 +51,15 @@
     "available": true,
     "executed": true,
     "arm": "Arm B · Bare LLM with Same Pre-Extracted PDF & Topology (No Tools)",
+    "source": "blind_live_archive",
+    "blind_anonymous_verified": true,
+    "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
     "model_count": 3,
     "trials": 24,
-    "verdict_pass_count": 24,
-    "verdict_accuracy_pct": 100.0,
-    "conservative_rounding_violations": 1,
+    "verdict_pass_count": 21,
+    "verdict_accuracy_pct": 87.5,
+    "conservative_rounding_violations": 0,
+    "frontier_cases_tested": 2,
     "autonomous_eprj3_parsing": false,
     "signoff_batch_id_provenance": false,
     "oob_eco_write_gate": false,
@@ -65,17 +69,21 @@
         "vendor": "Anthropic",
         "model": "claude-sonnet-5-5",
         "case_count": 8,
-        "paper_qa_passed": 8,
+        "expected_case_count": 8,
+        "paper_qa_passed": 5,
+        "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
+        "raw_unedited": true,
         "can_execute_verified_eprj3_eco": false,
-        "conservative_rounding_issues": [
-          "case5 u3_85c_req_rtheta_ja_max=90.91 向上取整导致 Tj=125.0004°C > 125°C"
-        ]
+        "conservative_rounding_issues": []
       },
       {
         "vendor": "Google",
         "model": "gemini-4-carbon",
         "case_count": 8,
+        "expected_case_count": 8,
         "paper_qa_passed": 8,
+        "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
+        "raw_unedited": true,
         "can_execute_verified_eprj3_eco": false,
         "conservative_rounding_issues": []
       },
@@ -83,11 +91,21 @@
         "vendor": "OpenAI",
         "model": "gpt-6.3-astra",
         "case_count": 8,
+        "expected_case_count": 8,
         "paper_qa_passed": 8,
+        "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
+        "raw_unedited": true,
         "can_execute_verified_eprj3_eco": false,
         "conservative_rounding_issues": []
       }
-    ]
+    ],
+    "legacy_labeled_archive_summary": {
+      "path": "reports/eval_4arm/arm_b_live/",
+      "verdict_pass_count": 24,
+      "trials": 24,
+      "conservative_rounding_violations": 1,
+      "limitation": "旧归档输入提示词包含非匿名用例编号，仅作历史记录保留，不作匿名盲测结论依据。"
+    }
   },
   "arm_c": {
     "arm": "Arm C · Deterministic SpecGuard CLI/Engine Only",
@@ -183,10 +201,10 @@
         "group": "frontier_4",
         "passed": true,
         "detail": {
-          "naive": 20,
-          "minimal": 11,
-          "pruned": 9,
-          "reduction_pct": 45.0
+          "naive": 24,
+          "minimal": 13,
+          "pruned": 11,
+          "reduction_pct": 45.83
         },
         "doc_rev_verified": true
       },
@@ -217,7 +235,7 @@
         "doc_rev_verified": true
       }
     ],
-    "question_reduction_pct": 45.0,
+    "question_reduction_pct": 45.83,
     "autonomous_tool_orchestration": false,
     "can_execute_verified_eco": true,
     "eco_evidence_archive": "reports/showcase/"
@@ -287,7 +305,7 @@
         "synthetic_format_test": true
       }
     ],
-    "question_reduction_pct": 45.0,
+    "question_reduction_pct": 45.83,
     "autonomous_tool_orchestration": false,
     "oob_eco_write_gate": true,
     "signoff_batch_id_bound": true,

@@ -426,9 +426,15 @@ class _MockMultipartBridge:
                     if isinstance(body.get("partId"), str):
                         body["partId"] = body["partId"].replace(old_part, new_part)
                         changed = True
-                    if isinstance(body.get("attrs"), dict) and isinstance(body["attrs"].get("DeviceName"), str):
-                        body["attrs"]["DeviceName"] = body["attrs"]["DeviceName"].replace(old_part, new_part)
-                        changed = True
+                    if isinstance(body.get("attrs"), dict):
+                        if fpath.suffix.lower() == ".epcb2":
+                            body["attrs"]["DeviceName"] = new_part
+                            body["attrs"]["Supplier Part"] = new_lcsc
+                            body["attrs"]["Manufacturer Part"] = new_part
+                            changed = True
+                        elif isinstance(body["attrs"].get("DeviceName"), str):
+                            body["attrs"]["DeviceName"] = body["attrs"]["DeviceName"].replace(old_part, new_part)
+                            changed = True
                 elif head.get("type") == "ATTR" and str(body.get("parentId")) in target_ids:
                     k = body.get("key")
                     if k == "Manufacturer Part":
@@ -454,11 +460,14 @@ class _MockMultipartBridge:
 
     def audit_reopened_project(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return {
+            "pcbUuid": kwargs.get("board_name") or "",
             "schDrcErrors": 0,
             "schDrcWarnings": 0,
+            "schDrcTotal": 0,
             "pcbState": "passed",
             "pcbTotalCount": 0,
             "pcbFailedItems": 0,
+            "pcbViolationsCount": 0,
             "ratlinesTotal": 0,
         }
 

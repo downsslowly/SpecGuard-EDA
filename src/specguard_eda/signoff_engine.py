@@ -263,6 +263,25 @@ def _dropout(candidate, condition):
     return c.result("最低输入时的压差裕量满足相应负载、电压及手册保证值")
 
 
+def _parse_board_cap_uf(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(uF|µF|μF|nF|pF|mF)", value, re.I)
+    if not m:
+        return None
+    v = float(m.group(1))
+    u = m.group(2).lower()
+    if u in ("uf", "µf", "μf"):
+        return v
+    if u == "nf":
+        return v / 1000.0
+    if u == "pf":
+        return v / 1_000_000.0
+    if u == "mf":
+        return v * 1000.0
+    return None
+
+
 def _enable(candidate, condition):
     c = _Check("en_threshold", "使能高低电平", "V")
     if not candidate.pinout or "pinout" in candidate.missing_fields:
@@ -274,12 +293,33 @@ def _enable(candidate, condition):
         return c.result("候选引脚表中没有使能控制脚")
     high = c.board(condition, "en_high_min_v")
     low = c.board(condition, "en_low_max_v")
+    high_max = None
+    if condition.en_high_max_v is not None:
+        if not math.isfinite(condition.en_high_max_v):
+            c.gaps["condition.en_high_max_v"] = "工况 en_high_max_v 不是有效有限数值"
+        else:
+            high_max = float(condition.en_high_max_v)
+    low_min = None
+    if condition.en_low_min_v is not None:
+        if not math.isfinite(condition.en_low_min_v):
+            c.gaps["condition.en_low_min_v"] = "工况 en_low_min_v 不是有效有限数值"
+        else:
+            low_min = float(condition.en_low_min_v)
+    if high is not None and high_max is not None and high > high_max:
+        c.failures.append(f"EN 高电平范围无效：en_high_min_v ({high:g} V) > en_high_max_v ({high_max:g} V)")
+    if low_min is not None and low is not None and low_min > low:
+        c.failures.append(f"EN 低电平范围无效：en_low_min_v ({low_min:g} V) > en_low_max_v ({low:g} V)")
+
     vih = c.spec(candidate, "candidate", "ven_ih_min", _MIN, "V")
     vil = c.spec(candidate, "candidate", "ven_il_max", _MAX, "V")
     c.compare(high, vih, "EN_high_min - VIH_min", "使能驱动高电平不足")
     c.compare(vil, low, "VIL_max - EN_low_max", "使能驱动低电平过高")
-    # 核验 EN 高电平不超过推荐上限与绝对最大额定值（杜绝 EN=5.6V/6.1V/12V 误放行 PASS）
-    if high is not None:
+
+    # 核验 EN 高电平（含可选 en_high_max_v）不超过推荐上限与绝对最大额定值
+    high_vals = [v for v in (high, high_max) if v is not None]
+    if high_vals:
+        eff_high = max(high_vals)
+        high_lbl = "EN_high_max" if (high_max is not None and eff_high == high_max) else "EN_high_min"
         ven_abs_p = candidate.params.get("ven_abs_max")
         ven_rec_p = candidate.params.get("ven_rec_max")
         ven_abs = (
@@ -290,12 +330,12 @@ def _enable(candidate, condition):
             quantity_in(ven_rec_p.max_value if ven_rec_p.max_value is not None else ven_rec_p.value, ven_rec_p.unit, "V")
             if ven_rec_p and "ven_rec_max" not in candidate.missing_fields else None
         )
-        if ven_abs is not None and high > ven_abs:
+        if ven_abs is not None and eff_high > ven_abs:
             c.cite(ven_abs_p.evidence)
-            c.compare(ven_abs, high, "VEN_abs_max - EN_high_min", f"使能高电平 {high:g} V 超出绝对最大额定值 {ven_abs:g} V")
-        elif ven_rec is not None and high > ven_rec:
+            c.compare(ven_abs, eff_high, f"VEN_abs_max - {high_lbl}", f"使能高电平 {eff_high:g} V 超出绝对最大额定值 {ven_abs:g} V")
+        elif ven_rec is not None and eff_high > ven_rec:
             c.cite(ven_rec_p.evidence)
-            c.compare(ven_rec, high, "VEN_rec_max - EN_high_min", f"使能高电平 {high:g} V 超出推荐工作上限 {ven_rec:g} V")
+            c.compare(ven_rec, eff_high, f"VEN_rec_max - {high_lbl}", f"使能高电平 {eff_high:g} V 超出推荐工作上限 {ven_rec:g} V")
             if ven_abs is not None:
                 c.cite(ven_abs_p.evidence)
                 c.failures.append(f"虽未超 EN 绝对最大值（{ven_abs:g} V），但已违反推荐工作上限（{ven_rec:g} V）")
@@ -305,13 +345,41 @@ def _enable(candidate, condition):
                 quantity_in(vin_abs_p.max_value if vin_abs_p.max_value is not None else vin_abs_p.value, vin_abs_p.unit, "V")
                 if vin_abs_p and "vin_abs_max" not in candidate.missing_fields else None
             )
-            if vin_abs is not None and high > vin_abs:
+            if vin_abs is not None and eff_high > vin_abs:
                 c.cite(vin_abs_p.evidence)
-                c.compare(vin_abs, high, "VIN_abs_max - EN_high_min", f"使能高电平 {high:g} V 超出输入绝对最大额定值 {vin_abs:g} V")
+                c.compare(vin_abs, eff_high, f"VIN_abs_max - {high_lbl}", f"使能高电平 {eff_high:g} V 超出输入绝对最大额定值 {vin_abs:g} V")
+
+    # 核验 EN 低电平（含可选 en_low_min_v）不低于推荐下限与绝对最小额定值（拦截负压越限如 -0.31V/-1.0V）
+    low_vals = [v for v in (low, low_min) if v is not None]
+    if low_vals:
+        eff_low = min(low_vals)
+        low_lbl = "EN_low_min" if (low_min is not None and eff_low == low_min) else "EN_low_max"
+        ven_abs_min_p = candidate.params.get("ven_abs_min")
+        ven_rec_min_p = candidate.params.get("ven_rec_min")
+        ven_abs_min = (
+            quantity_in(ven_abs_min_p.min_value if ven_abs_min_p.min_value is not None else ven_abs_min_p.value, ven_abs_min_p.unit, "V")
+            if ven_abs_min_p and "ven_abs_min" not in candidate.missing_fields else None
+        )
+        ven_rec_min = (
+            quantity_in(ven_rec_min_p.min_value if ven_rec_min_p.min_value is not None else ven_rec_min_p.value, ven_rec_min_p.unit, "V")
+            if ven_rec_min_p and "ven_rec_min" not in candidate.missing_fields else None
+        )
+        if ven_abs_min is not None and eff_low < ven_abs_min:
+            c.cite(ven_abs_min_p.evidence)
+            c.compare(eff_low, ven_abs_min, f"{low_lbl} - VEN_abs_min", f"使能低电平 {eff_low:g} V 低于绝对最小额定值 {ven_abs_min:g} V")
+        elif ven_rec_min is not None and eff_low < ven_rec_min:
+            c.cite(ven_rec_min_p.evidence)
+            c.compare(eff_low, ven_rec_min, f"{low_lbl} - VEN_rec_min", f"使能低电平 {eff_low:g} V 低于推荐工作下限 {ven_rec_min:g} V")
+            if ven_abs_min is not None:
+                c.cite(ven_abs_min_p.evidence)
+                c.failures.append(f"虽未超 EN 绝对最小额定值（{ven_abs_min:g} V），但已低于推荐工作下限（{ven_rec_min:g} V）")
+        elif ven_abs_min is None and ven_rec_min is None and eff_low < 0.0:
+            c.compare(eff_low, 0.0, f"{low_lbl} - 0", f"使能低电平 {eff_low:g} V 为负压，但手册未提供允许负压驱动的额定证据")
+
     return c.result("使能高、低两种驱动电平均满足手册阈值")
 
 
-def _capacitor(candidate, condition):
+def _capacitor(candidate, condition, context=None):
     c = _Check("cout_stability", "输出电容稳定性下限", "uF")
     effective = c.board(condition, "cout_effective_uf", nonnegative=True)
     minimum = c.spec(candidate, "candidate", "cout_min_uf", _MIN, "uF")
@@ -347,6 +415,50 @@ def _capacitor(candidate, condition):
             if effective is not None and effective > cout_max:
                 c.cite(cout_max_p.evidence)
                 c.compare(cout_max, effective, "COUT_max - COUT_effective", f"有效输出电容 {effective:g} uF 超出手册推荐上限 {cout_max:g} uF")
+    # 当关联真实工程位号拓扑时，同步核验输入侧去耦电容回流地网与手册 CIN 下限，确保普通签核/支路求解/齐套口径完全一致
+    cin_min_p = candidate.params.get("cin_min_uf")
+    if (
+        context is not None
+        and context.refdes == condition.refdes
+        and context.schematic_component is not None
+        and context.supply_net
+        and context.gnd_net
+        and cin_min_p is not None
+        and "cin_min_uf" not in candidate.missing_fields
+    ):
+        cin_min = quantity_in(
+            cin_min_p.min_value if cin_min_p.min_value is not None else cin_min_p.value,
+            cin_min_p.unit,
+            "uF",
+        )
+        if cin_min is not None:
+            gnd_cf = context.gnd_net.strip().casefold()
+            in_caps = [
+                cap for cap in (context.associated_caps or [])
+                if context.supply_net in (cap.get("shared_nets") or [])
+                and cap.get("add_into_bom", True) is not False
+                and any(str(n).strip().casefold() == gnd_cf for n in (cap.get("other_nets") or []))
+            ]
+            if not in_caps:
+                c.cite(cin_min_p.evidence)
+                c.compare(
+                    0.0,
+                    cin_min,
+                    "CIN_board - CIN_min",
+                    f"输入轨 {context.supply_net} 未检测到回流至同地网 {context.gnd_net} 且入 BOM 的输入去耦电容，低于手册下限 CIN ≥ {cin_min:g} uF",
+                )
+            else:
+                vals = [_parse_board_cap_uf(cap.get("value")) for cap in in_caps]
+                if all(v is not None for v in vals):
+                    in_total = round(sum(float(v) for v in vals), 6)
+                    if in_total < cin_min - 1e-9:
+                        c.cite(cin_min_p.evidence)
+                        c.compare(
+                            in_total,
+                            cin_min,
+                            "CIN_board - CIN_min",
+                            f"板上输入去耦电容标称合计 {in_total:g} uF，低于手册推荐下限 CIN ≥ {cin_min:g} uF",
+                        )
     return c.result("有效输出电容满足手册稳定性下限")
 
 
@@ -411,7 +523,7 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
         _operating_limit(candidate, condition, "vin_rec_max", "vin_max_v", "推荐输入电压上限", "V", True),
         _operating_limit(candidate, condition, "vin_rec_min", "vin_min_v", "推荐输入电压下限", "V", False),
         _operating_limit(candidate, condition, "iout_max", "iout_max_ma", "推荐输出电流上限", "mA", True),
-        _dropout(candidate, condition), _enable(candidate, condition), _capacitor(candidate, condition),
+        _dropout(candidate, condition), _enable(candidate, condition), _capacitor(candidate, condition, context),
         _sources(original, candidate, condition, context),
     ]
     thermal, safe_ambient = _thermal_tj(candidate, condition)

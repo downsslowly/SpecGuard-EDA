@@ -674,10 +674,9 @@ def _kit_optimize(root, body, external=None):
         raise _RequestError("max_bom_variants 需要 1~4 的整数")
     attr_pct = float(body.get("default_attrition_pct", 0.0) or 0.0)
     feeder_loss = int(body.get("default_feeder_loss_qty", 0) or 0)
-    raw_ack = body.get("acknowledge_baseline_risks", False)
-    if type(raw_ack) is not bool:
+    if "acknowledge_baseline_risks" in body and type(body["acknowledge_baseline_risks"]) is not bool:
         raise _RequestError("acknowledge_baseline_risks 必须为 JSON 布尔值（true/false）")
-    ack_br = raw_ack
+    ack_br = bool(body.get("acknowledge_baseline_risks", False))
 
     if isinstance(body.get("placements"), list) and isinstance(body.get("inventory"), dict):
         return optimize_single_board_kitting(
@@ -696,6 +695,7 @@ def _kit_optimize(root, body, external=None):
     category = _category(args.get("category", "ldo"))
     rows = _condition_rows(root, args.get("conditions"))
     br_map = {}
+    prov_blocked = set()
     project_name = body.get("project", body.get("project_dir", args.get("project")))
     snap = load_board_snapshot(_project(root, project_name, external), board_name=args.get("board", args.get("board_name"))) if project_name else None
     orig_pdf = _pdf_file(root, args.get("orig_pdf"))
@@ -709,14 +709,18 @@ def _kit_optimize(root, body, external=None):
             orig_eval, _, _ = apply_manual_overrides(orig_sheet, orig_sheet, "ldo", orig_ovs)
         for row in rows:
             cond_obj = OperatingCondition(**row)
-            if snap is not None and cond_obj.refdes not in snap.components:
-                br_map[cond_obj.refdes] = (True, [f"位号 {cond_obj.refdes} 未出现在板上"])
+            ref_s = cond_obj.refdes.strip()
+            if snap is not None and ref_s not in snap.components:
+                br_map[ref_s] = (True, [f"位号 {ref_s} 未出现在板上"])
+                prov_blocked.add(ref_s)
                 continue
-            ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+            ctx = locate_refdes_context(snap, ref_s) if (snap and ref_s in snap.components) else None
             env = analyze_ldo_envelope(orig_eval, orig_eval, cond_obj, ctx, require_thermal_check=bool(args.get("require_thermal_check", False)))
             ob = env.get("original_baseline") or {}
+            if "board_provenance" in (ob.get("failed_checks") or []):
+                prov_blocked.add(ref_s)
             if ob.get("has_baseline_risk"):
-                br_map[cond_obj.refdes] = (True, list(ob.get("baseline_risk_notes") or []))
+                br_map[ref_s] = (True, list(ob.get("baseline_risk_notes") or []))
     elif category == "mosfet":
         with _PDF_LOCK:
             orig_sheet = extract_mosfet_datasheet(orig_pdf, orig_part)
@@ -725,21 +729,32 @@ def _kit_optimize(root, body, external=None):
             orig_eval, _, _ = apply_manual_overrides(orig_sheet, orig_sheet, "mosfet", orig_ovs)
         for row in rows:
             cond_obj = MosfetOperatingCondition(**row)
-            ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+            ref_s = cond_obj.refdes.strip()
+            if snap is not None and ref_s not in snap.components:
+                br_map[ref_s] = (True, [f"位号 {ref_s} 未出现在板上"])
+                prov_blocked.add(ref_s)
+                continue
+            ctx = locate_refdes_context(snap, ref_s) if (snap and ref_s in snap.components) else None
             self_res = evaluate_multi_mosfet(
-                orig_eval, orig_eval, [cond_obj], {cond_obj.refdes: ctx} if ctx else None,
+                orig_eval, orig_eval, [cond_obj], {ref_s: ctx} if ctx else None,
             )[0]
             if snap is not None:
                 apply_board_provenance_gate(snap, [self_res])
+            if any(ck.check_id == "board_provenance" and ck.status == SignOffStatus.REJECT for ck in self_res.checks):
+                prov_blocked.add(ref_s)
             if self_res.status != SignOffStatus.PASS:
                 notes = [
                     f"原件 {orig_eval.part_number} 自检 {ck.check_id} ({ck.status.value}): {ck.reason}"
                     for ck in self_res.checks
                     if ck.status != SignOffStatus.PASS
                 ]
-                br_map[cond_obj.refdes] = (True, notes or [self_res.summary])
+                br_map[ref_s] = (True, notes or [self_res.summary])
 
-    placements = build_kitting_placements_from_compare_report(cmp_report, baseline_risk_by_refdes=br_map)
+    placements = build_kitting_placements_from_compare_report(
+        cmp_report,
+        baseline_risk_by_refdes=br_map,
+        provenance_blocked_refdes=prov_blocked,
+    )
     pricing_mode_raw = str(body.get("pricing_mode", args.get("pricing_mode", "")) or "").strip().lower()
     explicit_no_pricing = pricing_mode_raw == "none" or ("pricing" in body and body["pricing"] is None)
     pricing_catalog = None if explicit_no_pricing else _pricing_catalog(root, args)

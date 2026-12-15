@@ -241,13 +241,18 @@ def _evaluate_usage_against_inventory(
     }
 
 
-def _require_strict_bool(value: Any, field_name: str, *, default: bool) -> bool:
-    """严格布尔校验：仅允许真实 bool（或 None 取默认值），严禁字符串 'false'/'true' 或整数蒙混。"""
-    if value is None:
-        return default
+def _require_strict_bool(value: Any, field_name: str) -> bool:
+    """严格布尔校验：仅允许真实 bool，严禁 None/字符串 'false'/整数蒙混。"""
     if type(value) is not bool:
         raise ValueError(f"{field_name} 必须为严格布尔类型（true/false），禁止传入 {value!r}")
     return value
+
+
+def _require_strict_bool_field(container: dict[str, Any], key: str, field_name: str, *, default: bool) -> bool:
+    """字典字段严格布尔校验：键缺省时取 default；键显式存在时必须为真实 bool（禁止显式 null/None 或字符串）。"""
+    if key not in container:
+        return default
+    return _require_strict_bool(container[key], field_name)
 
 
 def _extract_admissible_options(
@@ -258,20 +263,25 @@ def _extract_admissible_options(
     list[dict[str, Any]],
     list[dict[str, Any]],
 ]:
-    """对每个位号执行电气硬约束门控：剔除 REJECT 与 MANUAL_REVIEW，仅保留已 PASS 选项。"""
+    """对每个位号执行电气硬约束门控：校验物理主位号唯一性，剔除 REJECT 与 MANUAL_REVIEW，仅保留已 PASS 选项。"""
     cleaned: list[dict[str, Any]] = []
     excluded_reject: list[dict[str, Any]] = []
     blocked_manual: list[dict[str, Any]] = []
     baseline_risk_placements: list[dict[str, Any]] = []
+    seen_primary_refs: set[str] = set()
 
     for pl in placements:
-        ref = str(pl["refdes"]).strip()
+        ref = str(pl.get("refdes") or "").strip()
+        ref_key = ref.upper()
+        if not ref_key or ref_key in seen_primary_refs:
+            raise ValueError(f"placements 包含空位号或重复物理主位号（忽略大小写）: {pl.get('refdes')!r}")
+        seen_primary_refs.add(ref_key)
         orig_part = str(pl["original_part"]).strip()
-        orig_allowed = _require_strict_bool(
-            pl.get("original_allowed"), f"placements[{ref}].original_allowed", default=True,
+        orig_allowed = _require_strict_bool_field(
+            pl, "original_allowed", f"placements[{ref}].original_allowed", default=True,
         )
-        has_baseline_risk = _require_strict_bool(
-            pl.get("original_baseline_risk"), f"placements[{ref}].original_baseline_risk", default=False,
+        has_baseline_risk = _require_strict_bool_field(
+            pl, "original_baseline_risk", f"placements[{ref}].original_baseline_risk", default=False,
         )
         baseline_notes = list(pl.get("original_baseline_notes") or [])
         if has_baseline_risk:
@@ -483,10 +493,19 @@ def _build_unique_variant_profiles(
             ):
                 best_by_sig[sig] = cand_entry
     else:
-        # 按完整选项签名（含原件标志、结论、配套外围位号+料号清单及原件基线风险）分组，绝不合并不同外围需求的位号
+        # 按完整选项签名分组，且任何被其他位号作为外围引用的物理位号单独保留身份绝不合并，避免顺序依赖与伪无解
+        referenced_periph_refs = {
+            r.upper()
+            for pl in cleaned_placements
+            for opt in pl["options"]
+            for r, _ in (opt.get("peripheral_assignments") or [])
+            if r
+        }
         groups: dict[Any, list[dict[str, Any]]] = {}
         for pl in cleaned_placements:
+            ref_u = pl["refdes"].upper()
             gkey = (
+                ref_u if ref_u in referenced_periph_refs else None,
                 bool(pl["original_baseline_risk"]),
                 tuple(
                     (
@@ -649,6 +668,27 @@ def _min_raw_for_purchase_threshold(sku_info: dict[str, Any], target_pur_qty: in
     return lo
 
 
+def _max_raw_for_purchase_cap(sku_info: dict[str, Any], pur_cap: int) -> int:
+    """反求在采购量不超过 pur_cap（如 MOQ=100 或整包台阶）前提下可吃满的最大净需求量 raw_qty。"""
+    if pur_cap <= 0:
+        return 0
+    lo, hi = 0, int(pur_cap)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        _, pur_q = compute_required_and_purchase_qty(
+            mid,
+            attrition_pct=sku_info["attrition_pct"],
+            feeder_loss_qty=sku_info["feeder_loss_qty"],
+            moq=sku_info["moq"],
+            order_multiple=sku_info["order_multiple"],
+        )
+        if pur_q <= pur_cap:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
 def _solve_pair_exact(
     p1: dict[str, Any],
     p2: dict[str, Any],
@@ -661,11 +701,11 @@ def _solve_pair_exact(
 ) -> tuple[Optional[dict[str, Any]], bool]:
     """在二维整数可行多边形上对双 BOM 变体 (p1, p2) 执行精确顶点与阶梯价/MOQ/包装倍数临界点搜索。
 
-    返回 `(best_scored, is_proven_exact)`；仅当全区间扫描或全部离散台阶均被精确覆盖时才声明精确最优。
+    返回 `(best_scored, is_proven_exact)`；仅当全区间扫描或全部离散台阶（含 MOQ 吃满上沿）均被精确覆盖时才声明精确最优。
     """
     b1_max = _max_boards_for_profile(p1, max_raw, target_qty, inv)
     skus = sorted(set(p1["demand"].keys()) | set(p2["demand"].keys()))
-    candidate_b1: set[int] = {0, b1_max, target_qty}
+    candidate_b1: set[int] = {0, 1, b1_max - 1, b1_max, target_qty - 1, target_qty}
 
     full_scanned = bool(allow_full_scan and b1_max <= 2000)
     all_steps_covered = True
@@ -713,8 +753,9 @@ def _solve_pair_exact(
                                         thresholds.add((k0 + dk) * mult)
                                         thresholds.add((k0 + dk) * mult + 1)
                     for thr in sorted(thresholds):
-                        raw_thr = _min_raw_for_purchase_threshold(info, thr)
-                        for r_val in (raw_thr - 1, raw_thr):
+                        r_min = _min_raw_for_purchase_threshold(info, thr)
+                        r_max = _max_raw_for_purchase_cap(info, thr)
+                        for r_val in {r_min - 1, r_min, r_max, r_max + 1}:
                             if 0 < r_val <= cap + max(a1, a2):
                                 lines.append((a1, a2, r_val))
                                 if a1 > 0:
@@ -967,7 +1008,7 @@ def optimize_single_board_kitting(
 ) -> dict[str, Any]:
     """求解单块板卡在有限库存与电气硬约束下的齐套最大可交付数量与最低成本多版本 BOM 方案。"""
     acknowledge_baseline_risks = _require_strict_bool(
-        acknowledge_baseline_risks, "acknowledge_baseline_risks", default=False,
+        acknowledge_baseline_risks, "acknowledge_baseline_risks",
     )
     if target_qty < 0:
         raise ValueError("target_qty 必须为非负整数")
@@ -1248,7 +1289,7 @@ def optimize_multi_board_kitting(
     在确保全局库存严格守恒前提下，以最大总齐套套数为首要目标、按优先级分配为次目标择优。
     """
     acknowledge_baseline_risks = _require_strict_bool(
-        acknowledge_baseline_risks, "acknowledge_baseline_risks", default=False,
+        acknowledge_baseline_risks, "acknowledge_baseline_risks",
     )
     if not boards:
         raise ValueError("boards 不能为空")
@@ -1268,14 +1309,12 @@ def optimize_multi_board_kitting(
         b_name = str(b.get("board_name") or b.get("board_id") or "Board")
         t_qty = int(b.get("target_qty", 0))
         max_v = int(b.get("max_bom_variants", 2))
-        if "acknowledge_baseline_risks" in b:
-            b_ack = _require_strict_bool(
-                b["acknowledge_baseline_risks"],
-                f"boards[{orig_idx}].acknowledge_baseline_risks",
-                default=acknowledge_baseline_risks,
-            )
-        else:
-            b_ack = acknowledge_baseline_risks
+        b_ack = _require_strict_bool_field(
+            b,
+            "acknowledge_baseline_risks",
+            f"boards[{orig_idx}].acknowledge_baseline_risks",
+            default=acknowledge_baseline_risks,
+        )
         cleaned, ex_rej, blk_mr, br_pl = _extract_admissible_options(b["placements"])
         profiles = _build_unique_variant_profiles(cleaned)
         orig_only = [p for p in profiles if p["substitution_count"] == 0]
@@ -1552,18 +1591,25 @@ def build_kitting_placements_from_compare_report(
     compare_report: dict[str, Any],
     *,
     baseline_risk_by_refdes: Optional[dict[str, tuple[bool, list[str]]]] = None,
+    provenance_blocked_refdes: Optional[set[str]] = None,
 ) -> list[dict[str, Any]]:
-    """将 `compare_candidates` 确定性多候选比选报告直接转换为齐套求解器输入 placements。"""
+    """将 `compare_candidates` 确定性多候选比选报告直接转换为齐套求解器输入 placements。
+
+    物理板级身份不成立的位号（`provenance_blocked_refdes`，如电容 C2 冒充 LDO）直接置 `original_allowed=False`，
+    即使显式传 `acknowledge_baseline_risks=True` 也严禁放行。
+    """
     orig_part = str(compare_report["orig_part"])
-    refdes_list = list(compare_report["refdes"])
+    refdes_list = [str(r).strip() for r in list(compare_report["refdes"])]
     ranking = list(compare_report.get("ranking") or [])
-    br_map = baseline_risk_by_refdes or {}
+    br_map = {str(k).strip().upper(): v for k, v in (baseline_risk_by_refdes or {}).items()}
+    prov_blocked = {str(k).strip().upper() for k in (provenance_blocked_refdes or set())}
 
     placements: list[dict[str, Any]] = []
     for ref in refdes_list:
         cands: list[dict[str, Any]] = []
         for row in ranking:
-            cell = (row.get("per_refdes") or {}).get(ref)
+            per_ref = {str(k).strip().upper(): v for k, v in (row.get("per_refdes") or {}).items()}
+            cell = per_ref.get(ref.upper())
             if not cell:
                 continue
             status = str(cell.get("status") or "REJECT").upper()
@@ -1573,11 +1619,13 @@ def build_kitting_placements_from_compare_report(
                 "missing_evidence": list(cell.get("missing_evidence") or []),
                 "reason": cell.get("summary") or "",
             })
-        has_br, br_notes = br_map.get(ref, (False, []))
+        has_br, br_notes = br_map.get(ref.upper(), (False, []))
+        is_prov_bad = ref.upper() in prov_blocked
         placements.append({
             "refdes": ref,
             "original_part": orig_part,
-            "original_baseline_risk": bool(has_br),
+            "original_allowed": not is_prov_bad,
+            "original_baseline_risk": bool(has_br or is_prov_bad),
             "original_baseline_notes": list(br_notes),
             "candidates": cands,
         })

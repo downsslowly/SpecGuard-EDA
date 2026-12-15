@@ -22,10 +22,12 @@ import pytest
 
 from specguard_eda.ablation_4arm import (
     FourArmCase,
+    build_arm_b_blind_cases,
     build_arm_b_context_prompt,
     render_4arm_comparison_markdown,
     run_4arm_offline_eval,
     summarize_frozen_arm_a_baseline,
+    summarize_frozen_arm_b_open_book,
 )
 from specguard_eda.agent_runner import SpecGuardToolSession
 from specguard_eda.branch_solver import (
@@ -39,6 +41,7 @@ from specguard_eda.cli import main as cli_main
 from specguard_eda.datasheet_evidence import extract_datasheet
 from specguard_eda.eco_transaction import (
     apply_board_provenance_gate,
+    check_pending_sch_pcb_sync_drift,
     create_sandbox_copy,
     directory_digest,
     execute_multipart_transactional_eco,
@@ -54,8 +57,20 @@ from specguard_eda.kitting_optimizer import (
     optimize_single_board_kitting,
     resolve_tiered_unit_price,
 )
-from specguard_eda.models import OperatingCondition, RefdesSignOffResult, SignOffStatus
+from specguard_eda.models import (
+    EcoAuditReport,
+    MosfetOperatingCondition,
+    OperatingCondition,
+    RefdesSignOffResult,
+    SignOffStatus,
+)
 from specguard_eda.question_pruner import prune_and_rank_follow_up_questions
+from specguard_eda.reporting import (
+    render_audit_html,
+    render_eco_order_markdown,
+    render_lcsc_bom_csv,
+    render_signoff_markdown,
+)
 from specguard_eda.signoff_engine import evaluate_ldo_substitution
 from specguard_eda.supply_intel import parse_pricing_payload
 from specguard_eda.web_workbench import create_workbench_server
@@ -1270,7 +1285,7 @@ def test_r2_p1_05_4arm_no_case_id_leakage_real_arm_a_rev_and_dynamic_markdown(tm
     arm_a_fake = summarize_frozen_arm_a_baseline(fake_bare)
     assert arm_a_fake["doc_revision_accuracy_pct"] == 0.0
 
-    # 2. Arm B runner 只能看到匿名编号，零 pass/reject 泄漏；0/3 失败时 Markdown 动态反映 0/3 且绝不硬编码 24/24
+    # 2. Arm B runner 只能看到 8 题全匿名编号，零 pass/reject 泄漏；0/8 失败时 Markdown 动态反映 0/8 且绝不硬编码 24/24
     seen_ids: list[str] = []
     seen_prompts: list[str] = []
 
@@ -1280,13 +1295,14 @@ def test_r2_p1_05_4arm_no_case_id_leakage_real_arm_a_rev_and_dynamic_markdown(tm
         return {"verdicts": {}}
 
     rep = run_4arm_offline_eval(REPO_ROOT, arm_b_runner=_zero_runner)
-    assert seen_ids == ["eval_case_01", "eval_case_02", "eval_case_05"]
+    assert seen_ids == [f"eval_case_{i:02d}" for i in range(1, 9)]
     for cid, pr in zip(seen_ids, seen_prompts):
         assert "pass" not in cid.lower() and "reject" not in cid.lower()
-        assert "case1_u3_pass" not in pr.lower() and "reject" not in pr.lower().split("请仅输出严格 json")[0]
+        header = pr.lower().split("原厂 pdf 关键页原文")[0]
+        assert "case1_u3_pass" not in header and "reject" not in header and "pass" not in header
 
     md = render_4arm_comparison_markdown(rep)
-    assert "`0/3`" in md
+    assert "`0/8`" in md
     assert "24/24" not in md
     assert "8 厂商 11 模型" in md
     assert "0` 次 `execute_sandbox_eco`" in md
@@ -1365,3 +1381,643 @@ def test_r2_p1_06_and_p2_units_envelope_mixed_caps_staging_oldpad_and_csv_breaks
     csv_q = parsed_csv["by_part"]["test_csv_sku"]
     assert csv_q["order_multiple"] == 10
     assert csv_q["price_breaks"] == [{"min_qty": 100, "unit_price_cny": 1.8}]
+
+
+# ===================== Round-3 Adversarial Audit Regressions (9 P0 + 7 P1 + 2 P2) =====================
+
+
+def test_r3_p0_01_en_negative_voltage_high_max_and_unknown_field_rejected():
+    """R3 P0-01：EN 负压超限 (-0.31V / -1.0V)、en_high_max_v=12V、以及未知工况字段必须一律拦截。"""
+    from pydantic import ValidationError
+
+    snap = load_board_snapshot(CASE1_DIR)
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+
+    # 1. EN 负压与 en_high_max_v / en_low_min_v 越限 → REJECT & INFEASIBLE
+    for kwargs in (
+        {"en_low_max_v": -0.31},
+        {"en_low_max_v": -1.0},
+        {"en_low_min_v": -0.5, "en_low_max_v": 0.15},
+        {"en_high_min_v": 1.8, "en_high_max_v": 12.0},
+        {"en_high_min_v": 1.8, "en_high_max_v": 5.8},
+    ):
+        cond = _u3_cond(**kwargs, ambient_temp_max_c=25.0)
+        sr = evaluate_ldo_substitution(orig, cand, cond, context=locate_refdes_context(snap, "U3"), require_thermal_check=True)
+        assert sr.status == SignOffStatus.REJECT
+        sol = solve_ldo_branch_substitution(orig, cand, cond, snapshot=snap, require_thermal_check=True)
+        assert sol["resolution"] == "INFEASIBLE"
+
+    # 2. 未知工况字段静默丢弃防护 (extra="forbid")
+    with pytest.raises(ValidationError):
+        OperatingCondition(refdes="U3", vin_max_v=5.25, foo_bar=1)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        OperatingCondition(refdes="U3", vin_max_v=5.25, en_max_v=12.0)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        MosfetOperatingCondition(refdes="Q1", unknown_param=99)  # type: ignore[call-arg]
+
+    # 3. Agent 入口同样拒绝未知字段
+    sess = SpecGuardToolSession(allowed_base_dirs=[REPO_ROOT])
+    sess.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tps7a20.pdf"), "part_number": "TPS7A2033PDBVR", "role": "original"})
+    sess.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tlv755p.pdf"), "part_number": "TLV75533PDBVR", "role": "candidate"})
+    bad_cond = {**_u3_cond().model_dump(), "en_max_v": 12.0}
+    assert sess.dispatch("run_ldo_signoff", {
+        "original_part": "TPS7A2033PDBVR", "candidate_part": "TLV75533PDBVR",
+        "conditions": [bad_cond],
+    })["ok"] is False
+    assert sess.dispatch("solve_power_branch_eco", {
+        "original_part": "TPS7A2033PDBVR", "candidate_part": "TLV75533PDBVR",
+        "project_dir": str(CASE1_DIR), "condition": bad_cond,
+    })["ok"] is False
+
+
+def test_r3_p0_02_tps7a20_cout_max_200uf_preserved_across_all_entries():
+    """R3 P0-02：TPS7A2033PDBVR 不得因表项与脚注同值 200uF 丢失 cout_max_uf；220/207uF 在自检、候选与齐套入口均须 REJECT/0 套。"""
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+    assert "cout_max_uf" not in orig.missing_fields
+    assert orig.params["cout_max_uf"].value == pytest.approx(200.0)
+
+    over_cond = _u3_cond(cout_nominal_uf=220.0, cout_effective_uf=207.0, ambient_temp_max_c=25.0)
+    # 1. TPS7A20 原件自检 & 作为候选件均必须 REJECT
+    assert evaluate_ldo_substitution(orig, orig, over_cond, require_thermal_check=True).status == SignOffStatus.REJECT
+    assert evaluate_ldo_substitution(cand, orig, over_cond, require_thermal_check=True).status == SignOffStatus.REJECT
+
+    # 2. Agent 齐套在 220/207uF 下必须识别原件基线超限，工程放行归零
+    sess = SpecGuardToolSession(allowed_base_dirs=[REPO_ROOT])
+    kit = sess.dispatch("optimize_board_kitting", {
+        "category": "ldo",
+        "orig_pdf": str(DATASHEETS_DIR / "tps7a20.pdf"),
+        "orig_part": "TPS7A2033PDBVR",
+        "project_dir": str(CASE1_DIR),
+        "datasheets_dir": str(DATASHEETS_DIR),
+        "conditions": [over_cond.model_dump()],
+        "target_qty": 10,
+        "inventory": {"TPS7A2033PDBVR": {"available_qty": 20}, "TLV75533PDBVR": {"available_qty": 20}},
+    })
+    assert kit["plans"]["max_buildable_kitting"]["engineering_cleared_boards"] == 0
+
+
+def test_r3_p0_03_cin_isolation_cross_entry_and_0402_eff_cap(tmp_path: Path):
+    """R3 P0-03：(A) C1 接孤立地网 AGND/GND_ISO 阻断直通；(B) C1=100nF 在普通签核/Agent/Web/齐套统一拦截；(C) 0402 100nF 不得错选 0.4046uF<=0.47uF 的 C52923。"""
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+
+    # (A) C1 接 AGND / GND_ISO → 无有效输入电容，必须 INFEASIBLE & 普通签核 REJECT
+    for iso_net in ("AGND", "GND_ISO"):
+        snap_iso = load_board_snapshot(CASE1_DIR)
+        snap_iso.components["C1"].pin_nets["2"] = iso_net
+        snap_iso.pcb_components["C1"].pad_nets["2"] = iso_net
+        sr_iso = evaluate_ldo_substitution(
+            orig, cand, _u3_cond(ambient_temp_max_c=25.0),
+            context=locate_refdes_context(snap_iso, "U3"), require_thermal_check=True,
+        )
+        assert sr_iso.status == SignOffStatus.REJECT
+        sol_iso = solve_ldo_branch_substitution(
+            orig, cand, _u3_cond(ambient_temp_max_c=25.0),
+            snapshot=snap_iso, require_thermal_check=True,
+        )
+        assert sol_iso["resolution"] == "INFEASIBLE"
+
+    # (B) C1 降为 100nF (C1591) → 真实 .eprj3 落盘后，普通签核、Agent、Web 签核与 Web 齐套全部拦截
+    proj_cin = tmp_path / "Case1_C1_100nF"
+    shutil.copytree(CASE1_DIR, proj_cin)
+    for esch in proj_cin.rglob("*.esch2"):
+        lines = esch.read_text(encoding="utf-8").splitlines()
+        new_lines = []
+        for ln in lines:
+            if '"parentId":"0c04757ccb86672a"' in ln and '"key":"Value"' in ln:
+                ln = ln.replace('"value":null', '"value":"100nF"')
+            elif '"parentId":"0c04757ccb86672a"' in ln and '"key":"Supplier Part"' in ln:
+                ln = ln.replace('"value":null', '"value":"C1591"')
+            elif '"parentId":"0c04757ccb86672a"' in ln and '"key":"Manufacturer Part"' in ln:
+                ln = ln.replace('"value":null', '"value":"CL10B104KB8NNNC"')
+            new_lines.append(ln)
+        esch.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    snap_100n = load_board_snapshot(proj_cin)
+    assert snap_100n.components["C1"].value == "100nF"
+    sr_100n = evaluate_ldo_substitution(
+        orig, cand, _u3_cond(ambient_temp_max_c=25.0),
+        context=locate_refdes_context(snap_100n, "U3"), require_thermal_check=True,
+    )
+    assert sr_100n.status == SignOffStatus.REJECT
+    sess_cin = SpecGuardToolSession(allowed_base_dirs=[REPO_ROOT, tmp_path])
+    sess_cin.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tps7a20.pdf"), "part_number": "TPS7A2033PDBVR", "role": "original"})
+    sess_cin.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tlv755p.pdf"), "part_number": "TLV75533PDBVR", "role": "candidate"})
+    ag_cin = sess_cin.dispatch("run_ldo_signoff", {
+        "original_part": "TPS7A2033PDBVR", "candidate_part": "TLV75533PDBVR",
+        "project_dir": str(proj_cin), "require_thermal_check": True,
+        "conditions": [_u3_cond(ambient_temp_max_c=25.0).model_dump()],
+    })
+    assert ag_cin["results"][0]["status"] == "REJECT"
+    ag_kit_cin = sess_cin.dispatch("optimize_board_kitting", {
+        "category": "ldo", "orig_pdf": str(DATASHEETS_DIR / "tps7a20.pdf"), "orig_part": "TPS7A2033PDBVR",
+        "project_dir": str(proj_cin), "datasheets_dir": str(DATASHEETS_DIR),
+        "conditions": [_u3_cond(ambient_temp_max_c=25.0).model_dump()], "target_qty": 10,
+        "inventory": {"TPS7A2033PDBVR": {"available_qty": 0}, "TLV75533PDBVR": {"available_qty": 20}},
+    })
+    assert ag_kit_cin["plans"]["max_buildable_kitting"]["kitting_upper_bound_boards"] == 0
+    assert ag_kit_cin["plans"]["max_buildable_kitting"]["engineering_cleared_boards"] == 0
+
+    # (C) C1 改为 0402 100nF → 禁止选用 C52923 (5.25V 下有效仅 0.4046uF <= 0.47uF)；仅给 C52923 时必须 INFEASIBLE，默认目录必须跳过 C52923 选 C23733 (1.1923uF > 0.47uF)
+    snap_0402 = load_board_snapshot(CASE1_DIR)
+    snap_0402.components["C1"].value = "100nF"
+    snap_0402.components["C1"].footprint = "C0402"
+    snap_0402.components["C1"].manufacturer_part = "CL05B104KO5NNNC"
+    snap_0402.components["C1"].lcsc_part = "C1525"
+    only_c52923 = [m for m in DEFAULT_MLCC_CATALOG if m["lcsc"] == "C52923"]
+    sol_0402_bad = solve_ldo_branch_substitution(
+        orig, cand, _u3_cond(ambient_temp_max_c=25.0),
+        snapshot=snap_0402, require_thermal_check=True,
+        peripheral_catalog={"mlcc": only_c52923},
+    )
+    assert sol_0402_bad["resolution"] == "INFEASIBLE"
+    sol_0402_ok = solve_ldo_branch_substitution(
+        orig, cand, _u3_cond(ambient_temp_max_c=25.0),
+        snapshot=snap_0402, require_thermal_check=True,
+    )
+    assert sol_0402_ok["resolution"] == "JOINT_PASS_WITH_PERIPHERAL_ECO"
+    c1_ch = next(ch for ch in sol_0402_ok["peripheral_changes"] if ch["refdes"] == "C1")
+    assert c1_ch["to_lcsc"] != "C52923"
+    assert c1_ch["new_cap_effective_uf_at_vin"] > 0.47
+
+
+def test_r3_p0_04_missing_lcsc_same_mpn_noop_blocked():
+    """R3 P0-04：C2 缺少 lcsc_part 且 device_name 泛型但 manufacturer_part 为 CL10A225KO8NNNC 时，禁止自换 C23630。"""
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+    snap = load_board_snapshot(CASE1_DIR)
+    snap.components["C2"].device_name = "Capacitor"
+    snap.components["C2"].manufacturer_part = "CL10A225KO8NNNC"
+    snap.components["C2"].lcsc_part = ""
+    only_c23630 = [m for m in DEFAULT_MLCC_CATALOG if m["lcsc"] == "C23630"]
+    sol = solve_ldo_branch_substitution(
+        orig, cand, _u3_cond(cout_nominal_uf=2.2, cout_effective_uf=0.30, ambient_temp_max_c=25.0),
+        snapshot=snap, require_thermal_check=True, peripheral_catalog={"mlcc": only_c23630},
+    )
+    assert sol["resolution"] == "INFEASIBLE"
+
+
+def test_r3_p0_05_multipart_eco_no_caller_expansion_or_primary_tamper(tmp_path: Path):
+    """R3 P0-05：调用方不得通过 required_peripheral_refdes 扩权塞入 C4；主料 to_lcsc/to_part/role 篡改与错号查库必须全拒。"""
+    proj = tmp_path / "Case1_R3P05"
+    shutil.copytree(CASE1_DIR, proj)
+    snap = load_board_snapshot(proj)
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+    sol = solve_ldo_branch_substitution(
+        orig, cand, _u3_cond(cout_nominal_uf=2.2, cout_effective_uf=0.30, ambient_temp_max_c=25.0),
+        snapshot=snap, require_thermal_check=True,
+    )
+    post_sr = RefdesSignOffResult(**sol["post_eco_signoff"])
+
+    # 1. 调用方传 required_peripheral_refdes=["C4"] 企图扩权 → 必须拦截
+    plan_with_c4 = [
+        *sol["multi_part_eco_plan"],
+        {"refdes": "C4", "role": "output_capacitor", "to_part": "CL10A105KB8NNNC", "to_lcsc": "C15849"},
+    ]
+    r_exp = execute_multipart_transactional_eco(
+        proj, [post_sr], plan_with_c4, tmp_path / "sb_exp",
+        required_peripheral_refdes=["C4"], strict_peripheral_plan=True,
+        dry_run=True, require_bound_snapshot=True, expected_primary_lcsc="C404027",
+    )
+    assert r_exp.rolled_back is True and r_exp.errors
+
+    # 2. 主料 U3 to_lcsc 篡改为 C1591（与顶层 C404027 不一致）→ 必须拦截
+    bad_primary = [
+        {"refdes": "U3", "role": "primary_ic", "to_part": "TLV75533PDBVR", "to_lcsc": "C1591"},
+        sol["multi_part_eco_plan"][1],
+    ]
+    r_prim = execute_multipart_transactional_eco(
+        proj, [post_sr], bad_primary, tmp_path / "sb_prim",
+        dry_run=True, require_bound_snapshot=True, expected_primary_lcsc="C404027",
+    )
+    assert r_prim.rolled_back is True and r_prim.errors
+
+    # 3. 删掉外围 role 或主料 to_part → 必须拦截
+    for mutated in (
+        [sol["multi_part_eco_plan"][0], {"refdes": "C2", "to_part": "CL10A105KB8NNNC", "to_lcsc": "C15849"}],
+        [{"refdes": "U3", "role": "primary_ic", "to_lcsc": "C404027"}, sol["multi_part_eco_plan"][1]],
+    ):
+        r_mut = execute_multipart_transactional_eco(
+            proj, [post_sr], mutated, tmp_path / "sb_mut",
+            dry_run=True, require_bound_snapshot=True, expected_primary_lcsc="C404027",
+        )
+        assert r_mut.rolled_back is True and r_mut.errors
+
+    # 4. 桥接查库 supplierId 与请求料号不符 (C404027 -> C1591) → 单料与多料均必须拦截
+    class _WrongSupplierBridge:
+        def doctor(self):
+            return {"ok": True, "value": {"connected": True}}
+
+        def open_project(self, _p, headless=False):
+            return {"sessionId": "sid-ws"}
+
+        def close_session(self, _sid, destroy=True):
+            return {"ok": True}
+
+        def lookup_lcsc_device(self, _sid, _q):
+            return {"libraryUuid": "sys", "name": "TLV75533PDBVR", "manufacturerPart": "TLV75533PDBVR", "supplierId": "C1591"}
+
+    pass_sr = RefdesSignOffResult(
+        refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="TLV75533PDBVR",
+        original_manufacturer="Texas Instruments", candidate_manufacturer="Texas Instruments",
+        status=SignOffStatus.PASS, summary="PASS", condition=_u3_cond(),
+    )
+    r_ws1 = execute_transactional_eco(
+        proj, [pass_sr], "C404027", tmp_path / "sb_ws1", cli_bridge=_WrongSupplierBridge(),  # type: ignore[arg-type]
+    )
+    assert r_ws1.rolled_back is True and any("立创编号" in e or "supplierId" in e for e in r_ws1.errors)
+    r_ws2 = execute_multipart_transactional_eco(
+        proj, [post_sr], sol["multi_part_eco_plan"], tmp_path / "sb_ws2",
+        cli_bridge=_WrongSupplierBridge(), expected_primary_lcsc="C404027",  # type: ignore[arg-type]
+    )
+    assert r_ws2.rolled_back is True and any("立创编号" in e or "supplierId" in e for e in r_ws2.errors)
+
+
+def test_r3_p0_06_dnp_peripheral_excluded_and_blocks_bom_csv():
+    """R3 P0-06：DNP (add_into_bom=False) 电容不得计入有效输出电容，且 render_lcsc_bom_csv 拒绝静默丢弃含 DNP 替换项的计划。"""
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+    snap_dnp = load_board_snapshot(CASE1_DIR)
+    snap_dnp.components["C2"].add_into_bom = False
+
+    br = extract_power_branch(snap_dnp, "U3")
+    assert all(c["refdes"] != "C2" for c in br["output_caps"])
+    assert any(c["refdes"] == "C2" for c in br["dnp_caps"])
+
+    sol = solve_ldo_branch_substitution(
+        orig, cand, _u3_cond(cout_nominal_uf=2.2, cout_effective_uf=0.30, ambient_temp_max_c=25.0),
+        snapshot=snap_dnp, require_thermal_check=True,
+    )
+    assert sol["resolution"] == "INFEASIBLE"
+
+    sol_ok = solve_ldo_branch_substitution(
+        orig, cand, _u3_cond(cout_nominal_uf=2.2, cout_effective_uf=0.30, ambient_temp_max_c=25.0),
+        snapshot=load_board_snapshot(CASE1_DIR), require_thermal_check=True,
+    )
+    post_sr = RefdesSignOffResult(**sol_ok["post_eco_signoff"])
+    with pytest.raises(ValueError, match="Add into BOM=no"):
+        render_lcsc_bom_csv(
+            snap_dnp, [post_sr], candidate_lcsc="C404027", candidate_part="TLV75533PDBVR",
+        )
+
+
+def test_r3_p0_07_sch_only_update_pcb_stale_rejected_and_pcb_lcsc_drift():
+    """R3 P0-07：仅 SCH 更新而 PCB 停在旧料号或写错料号必须判 bom_ok=False；PCB LCSC 漂移须改变指纹并触发前同步漂移拦截。"""
+    before = load_board_snapshot(CASE1_DIR)
+
+    # 1. SCH 更新 U3+C2，但 PCB 未同步仍留旧料号 → bom_ok=False
+    sch_only = copy.deepcopy(before)
+    sch_only.components["U3"].lcsc_part = "C404027"
+    sch_only.components["U3"].manufacturer_part = "TLV75533PDBVR"
+    sch_only.components["U3"].device_name = "TLV75533PDBVR"
+    sch_only.components["C2"].lcsc_part = "C15849"
+    sch_only.components["C2"].manufacturer_part = "CL10A105KB8NNNC"
+    sch_only.components["C2"].device_name = "CL10A105KB8NNNC"
+    d_stale = diff_board_snapshots(
+        before, sch_only, ["U3", "C2"], ["U7"],
+        expected_after_parts={
+            "U3": {"part": "TLV75533PDBVR", "lcsc": "C404027"},
+            "C2": {"part": "CL10A105KB8NNNC", "lcsc": "C15849"},
+        },
+    )
+    assert d_stale["bom_ok"] is False
+
+    # 2. PCB C2 写错成 C1591 → bom_ok=False
+    pcb_wrong = copy.deepcopy(sch_only)
+    pcb_wrong.pcb_components["U3"].lcsc_part = "C404027"
+    pcb_wrong.pcb_components["U3"].device_name = "TLV75533PDBVR"
+    pcb_wrong.pcb_components["C2"].lcsc_part = "C1591"
+    pcb_wrong.pcb_components["C2"].device_name = "CL10B104KB8NNNC"
+    d_wrong = diff_board_snapshots(
+        before, pcb_wrong, ["U3", "C2"], ["U7"],
+        expected_after_parts={
+            "U3": {"part": "TLV75533PDBVR", "lcsc": "C404027"},
+            "C2": {"part": "CL10A105KB8NNNC", "lcsc": "C15849"},
+        },
+    )
+    assert d_wrong["bom_ok"] is False
+
+    # 3. 目标位号 C2.add_into_bom 被翻成 False → bom_ok=False
+    pcb_dnp = copy.deepcopy(sch_only)
+    pcb_dnp.pcb_components["U3"].lcsc_part = "C404027"
+    pcb_dnp.pcb_components["U3"].device_name = "TLV75533PDBVR"
+    pcb_dnp.pcb_components["C2"].lcsc_part = "C15849"
+    pcb_dnp.pcb_components["C2"].device_name = "CL10A105KB8NNNC"
+    pcb_dnp.components["C2"].add_into_bom = False
+    d_dnp = diff_board_snapshots(
+        before, pcb_dnp, ["U3", "C2"], ["U7"],
+        expected_after_parts={
+            "U3": {"part": "TLV75533PDBVR", "lcsc": "C404027"},
+            "C2": {"part": "CL10A105KB8NNNC", "lcsc": "C15849"},
+        },
+    )
+    assert d_dnp["bom_ok"] is False
+
+    # 4. ECO 前 PCB C2.lcsc_part 漂移 → 指纹变化且 check_pending_sch_pcb_sync_drift 检出 LCSC_MISMATCH_BEFORE_ECO
+    drifted = copy.deepcopy(before)
+    drifted.pcb_components["C2"].lcsc_part = "C1591"
+    assert snapshot_fingerprint(drifted) != snapshot_fingerprint(before)
+    drift_res = check_pending_sch_pcb_sync_drift(drifted)
+    assert any(it.get("kind") == "LCSC_MISMATCH_BEFORE_ECO" and it.get("refdes") == "C2" for it in drift_res)
+
+
+def test_r3_p0_08_whitespace_refdes_and_unwaivable_provenance_in_kitting(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """R3 P0-08：带空格的 ' C2 ' 冒充 LDO 与 ' C1 ' 冒充 MOSFET，即使 acknowledge_baseline_risks=True 仍必须全入口 0 套。"""
+    c2_ws_cond = {**_u3_cond(cout_effective_uf=1.4, ambient_temp_max_c=25.0).model_dump(), "refdes": " C2 "}
+    sess = SpecGuardToolSession(allowed_base_dirs=[REPO_ROOT, tmp_path])
+
+    # 1. Agent 齐套 + acknowledge_baseline_risks=True 仍必须为 0
+    ag_kit = sess.dispatch("optimize_board_kitting", {
+        "category": "ldo",
+        "orig_pdf": str(DATASHEETS_DIR / "tps7a20.pdf"),
+        "orig_part": "TPS7A2033PDBVR",
+        "project_dir": str(CASE1_DIR),
+        "datasheets_dir": str(DATASHEETS_DIR),
+        "conditions": [c2_ws_cond],
+        "target_qty": 10,
+        "acknowledge_baseline_risks": True,
+        "inventory": {"TPS7A2033PDBVR": {"available_qty": 20}, "TLV75533PDBVR": {"available_qty": 20}},
+    })
+    assert ag_kit["plans"]["max_buildable_kitting"]["kitting_upper_bound_boards"] == 0
+    assert ag_kit["plans"]["max_buildable_kitting"]["engineering_cleared_boards"] == 0
+
+    # 2. CLI 齐套 + --acknowledge-baseline-risks 仍必须为 0
+    cond_f = tmp_path / "c2_ws.json"
+    cond_f.write_text(json.dumps([c2_ws_cond]), encoding="utf-8")
+    rc = cli_main([
+        "kit-optimize", "--category", "ldo",
+        "--orig-pdf", str(DATASHEETS_DIR / "tps7a20.pdf"), "--orig-part", "TPS7A2033PDBVR",
+        "--conditions", str(cond_f), "--project", str(CASE1_DIR),
+        "--datasheets-dir", str(DATASHEETS_DIR), "--acknowledge-baseline-risks",
+        "--stock-override", "TPS7A2033PDBVR=20", "--target-qty", "10", "--json",
+    ])
+    assert rc == 0
+    cli_out = json.loads(capsys.readouterr().out)
+    assert cli_out["plans"]["max_buildable_kitting"]["kitting_upper_bound_boards"] == 0
+    assert cli_out["plans"]["max_buildable_kitting"]["engineering_cleared_boards"] == 0
+
+    # 3. Web 齐套（LDO ' C2 ' & MOSFET ' C1 ' + acknowledge_baseline_risks=True）均必须 0 套
+    server = create_workbench_server(REPO_ROOT, host="127.0.0.1", port=0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{server.server_port}", timeout=60.0, trust_env=False) as http:
+            r_ldo = http.post("/api/kit-optimize", json={
+                "category": "ldo", "project": "cases/Case1_Industrial_DualLDO_Board",
+                "orig_pdf": "datasheets/tps7a20.pdf", "orig_part": "TPS7A2033PDBVR",
+                "conditions": [c2_ws_cond], "target_qty": 10, "pricing_mode": "none",
+                "acknowledge_baseline_risks": True, "stock_overrides": {"TPS7A2033PDBVR": 20},
+            })
+            assert r_ldo.status_code == 200
+            assert r_ldo.json()["plans"]["max_buildable_kitting"]["kitting_upper_bound_boards"] == 0
+
+            r_mos = http.post("/api/kit-optimize", json={
+                "category": "mosfet", "project": "cases/Case2_Dual_MOSFET_LoadSwitch_Board",
+                "orig_pdf": "datasheets/ao3400a.pdf", "orig_part": "AO3400A",
+                "conditions": [{"refdes": " C1 ", "channel": "N", "vds_max_v": 12.0, "id_max_a": 1.2, "vgs_drive_min_v": 3.3, "vgs_drive_max_v": 5.0}],
+                "target_qty": 10, "pricing_mode": "none",
+                "acknowledge_baseline_risks": True, "stock_overrides": {"AO3400A": 20},
+            })
+            assert r_mos.status_code == 200
+            assert r_mos.json()["plans"]["max_buildable_kitting"]["kitting_upper_bound_boards"] == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5.0)
+
+
+def test_r3_p0_09_duplicate_primary_refdes_rejected():
+    """R3 P0-09：齐套单板与多板出现重复主位号 (U1+U1 或 U1+u1) 必须抛出 ValueError / HTTP 400 / Agent ok=False。"""
+    for dup in (
+        [{"refdes": "U1", "original_part": "A", "candidates": []}, {"refdes": "U1", "original_part": "A", "candidates": []}],
+        [{"refdes": "U1", "original_part": "A", "candidates": []}, {"refdes": "u1", "original_part": "A", "candidates": []}],
+    ):
+        with pytest.raises(ValueError, match="重复物理主位号"):
+            optimize_single_board_kitting(dup, {"A": {"available_qty": 10}}, target_qty=5)
+        with pytest.raises(ValueError, match="重复物理主位号"):
+            optimize_multi_board_kitting(
+                [{"board_name": "B1", "target_qty": 5, "placements": dup}],
+                {"A": {"available_qty": 10}},
+            )
+
+    sess = SpecGuardToolSession(allowed_base_dirs=[REPO_ROOT])
+    ag = sess.dispatch("optimize_board_kitting", {
+        "placements": [{"refdes": "U1", "original_part": "A", "candidates": []}, {"refdes": "u1", "original_part": "A", "candidates": []}],
+        "inventory": {"A": {"available_qty": 10}}, "target_qty": 5,
+    })
+    assert ag["ok"] is False
+
+
+def test_r3_p1_01_p1_02_kitting_moq_2001_17profiles_and_gt4096_periph_refdes():
+    """R3 P1-01 & P1-02：target=2001 MOQ 下界精确 2011 CNY；17 档案精确 2010 CNY；>4096 外围共享焊位正反序均 1 套。"""
+    # 1. target=2001, A(moq=100, stock=1000, ¥1.0), B(moq=1, stock=1971, ¥1.0) → 100A+1901B = 2011 CNY
+    r_2001 = optimize_single_board_kitting(
+        [{"refdes": "U1", "original_part": "A", "candidates": [{"part_number": "B", "verdict": "PASS"}]}],
+        {
+            "A": {"available_qty": 1000, "moq": 100, "unit_price_cny": 1.0},
+            "B": {"available_qty": 1971, "moq": 1, "unit_price_cny": 1.0},
+        },
+        target_qty=2001, max_bom_variants=2,
+    )
+    lc1 = r_2001["plans"]["lowest_cost_full_order"]
+    assert lc1["kitting_upper_bound_boards"] == 2001
+    assert lc1["total_procurement_cost_cny"] == pytest.approx(2001.0)
+    assert r_2001["optimality_status"] == "EXACT_OPTIMAL"
+
+    # 2. target=2000 + 15 个高价候选（17 档案，A ¥1.10 moq=100 vs B ¥1.00 stock=1970）→ 100A+1900B = 2010 CNY
+    cands_16 = [{"part_number": "B", "verdict": "PASS"}] + [
+        {"part_number": f"P{i}", "verdict": "PASS"} for i in range(1, 16)
+    ]
+    inv_17 = {
+        "A": {"available_qty": 1000, "moq": 100, "unit_price_cny": 1.10},
+        "B": {"available_qty": 1970, "moq": 1, "unit_price_cny": 1.00},
+        **{f"P{i}": {"available_qty": 5000, "moq": 1, "unit_price_cny": 10.0 + i} for i in range(1, 16)},
+    }
+    r_17 = optimize_single_board_kitting(
+        [{"refdes": "U1", "original_part": "A", "candidates": cands_16}],
+        inv_17, target_qty=2000, max_bom_variants=2,
+    )
+    lc2 = r_17["plans"]["lowest_cost_full_order"]
+    assert lc2["kitting_upper_bound_boards"] == 2000
+    assert lc2["total_procurement_cost_cny"] == pytest.approx(2010.0)
+    assert r_17["optimality_status"] == "EXACT_OPTIMAL"
+
+    # 3. >4096 组内共享外围位号 C1：U1->B(C1->Y) + C1..C13(X/Y)，正反序均必须得 1 套
+    pl_u1 = {
+        "refdes": "U1", "original_part": "A", "original_allowed": False,
+        "candidates": [{"part_number": "B", "verdict": "JOINT_PASS_WITH_PERIPHERAL_ECO", "joint_verdict": "PASS",
+                        "peripheral_changes": [{"refdes": "C1", "to_part": "Y"}]}],
+    }
+    pl_caps = [
+        {"refdes": f"C{i}", "original_part": "X", "candidates": [{"part_number": "Y", "verdict": "PASS"}]}
+        for i in range(1, 14)
+    ]
+    inv_c = {"A": {"available_qty": 0}, "B": {"available_qty": 1}, "X": {"available_qty": 12}, "Y": {"available_qty": 1}}
+    res_f = optimize_single_board_kitting([pl_u1, *pl_caps], inv_c, target_qty=1)
+    res_r = optimize_single_board_kitting([*pl_caps, pl_u1], inv_c, target_qty=1)
+    assert res_f["plans"]["max_buildable_kitting"]["kitting_upper_bound_boards"] == 1
+    assert res_r["plans"]["max_buildable_kitting"]["kitting_upper_bound_boards"] == 1
+
+
+def test_r3_p1_03_p1_04_p1_05_reopen_keys_null_bool_and_pre_eco_batch_isolation(tmp_path: Path):
+    """R3 P1-03/04/05：reopen 缺键/错板 UUID 拒放行；null 布尔与 register_signoff='false' 拦截；改前条件进 batch_id；独立 U7 导出无历史 U3 串台。"""
+    proj = tmp_path / "Case1_R3P1"
+    shutil.copytree(CASE1_DIR, proj)
+    snap = load_board_snapshot(proj)
+
+    # 1. P1-03: reopen 缺 schDrcTotal / pcbViolationsCount 或 pcbUuid 错板 → fail-closed
+    for bad_audit in (
+        {"pcbUuid": snap.pcb_uuid, "schDrcErrors": 0, "pcbState": "passed", "pcbTotalCount": 0},
+        {"pcbUuid": "OTHER_BOARD_UUID", "schDrcErrors": 0, "schDrcTotal": 0, "pcbState": "passed", "pcbTotalCount": 0, "pcbViolationsCount": 0},
+    ):
+        class _BadReopenBridge:
+            def doctor(self):
+                return {"ok": True, "value": {"connected": True}}
+
+            def open_project(self, _p, headless=False):
+                return {"sessionId": "sid-br"}
+
+            def lookup_lcsc_device(self, _sid, _q):
+                return {"libraryUuid": "sys", "name": "TLV75533PDBVR", "manufacturerPart": "TLV75533PDBVR", "supplierId": "C404027"}
+
+            def replace_component_and_sync(self, **_kw):
+                return {"replaced": True, "drcBeforeErrors": 0, "drcAfterErrors": 0, "drcBeforeWarnings": 0, "drcAfterWarnings": 0,
+                        "pcbDrcBeforeState": "passed", "pcbDrcAfterState": "passed", "pcbDrcBeforeViolations": 0, "pcbDrcAfterViolations": 0,
+                        "pcbDrcAfterFailedItems": 0, "ratlinesBefore": 0, "ratlinesAfter": 0}
+
+            def close_session(self, _sid, destroy=True):
+                return {"ok": True}
+
+            def format_validate(self, _p):
+                return {"ok": True, "value": {"ok": True}}
+
+            def audit_reopened_project(self, *_a, **_kw):
+                return dict(bad_audit)
+
+        pass_sr = RefdesSignOffResult(
+            refdes="U3", original_part="TPS7A2033PDBVR", candidate_part="TLV75533PDBVR",
+            original_manufacturer="Texas Instruments", candidate_manufacturer="Texas Instruments",
+            status=SignOffStatus.PASS, summary="PASS", condition=_u3_cond(),
+        )
+        rep = execute_transactional_eco(proj, [pass_sr], "C404027", tmp_path / "sb_br", cli_bridge=_BadReopenBridge())  # type: ignore[arg-type]
+        assert rep.drc_no_regression is False and rep.rolled_back is True
+
+    # 2. P1-04: original_allowed=None & register_signoff="false" & acknowledge_baseline_risks=None 必须拒绝
+    with pytest.raises(ValueError):
+        optimize_single_board_kitting(
+            [{"refdes": "U1", "original_part": "A", "original_allowed": None, "candidates": []}],
+            {"A": {"available_qty": 10}}, target_qty=1,
+        )
+
+    sess = SpecGuardToolSession(allowed_base_dirs=[REPO_ROOT, tmp_path])
+    sess.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tps7a20.pdf"), "part_number": "TPS7A2033PDBVR", "role": "original"})
+    sess.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tlv755p.pdf"), "part_number": "TLV75533PDBVR", "role": "candidate"})
+    assert sess.dispatch("solve_power_branch_eco", {
+        "original_part": "TPS7A2033PDBVR", "candidate_part": "TLV75533PDBVR",
+        "project_dir": str(proj), "condition": _u3_cond(cout_effective_uf=0.30).model_dump(),
+        "register_signoff": "false",
+    })["ok"] is False
+    assert sess.dispatch("optimize_board_kitting", {
+        "placements": [{"refdes": "U1", "original_part": "A", "candidates": []}],
+        "inventory": {"A": {"available_qty": 10}}, "target_qty": 1, "acknowledge_baseline_risks": None,
+    })["ok"] is False
+
+    # 3. P1-05 (a): 不同改前 cout 必须生成不同 signoff_batch_id
+    batch_ids = set()
+    for nom, eff in ((0.47, 0.30), (1.0, 0.30), (2.2, 0.30), (2.2, 0.40)):
+        out = sess.dispatch("solve_power_branch_eco", {
+            "original_part": "TPS7A2033PDBVR", "candidate_part": "TLV75533PDBVR",
+            "project_dir": str(proj), "board_uuid": snap.pcb_uuid, "require_thermal_check": True,
+            "condition": _u3_cond(cout_nominal_uf=nom, cout_effective_uf=eff, ambient_temp_max_c=25.0).model_dump(),
+        })
+        assert out["signoff_batch_id"]
+        batch_ids.add(out["signoff_batch_id"])
+    assert len(batch_ids) == 4
+
+    # 4. P1-05 (b): 先对 U3 做 dry-run，再独立签核 U7 并导出 → agent_trace.json 绝不得串台包含 U3 ECO 或 U3 PASS
+    last_plan = out["multi_part_eco_plan"]
+    assert sess.dispatch("execute_sandbox_eco", {
+        "project_dir": str(proj), "candidate_lcsc_or_name": "C404027",
+        "sandbox_root": str(tmp_path / "sb_iso_u3"), "dry_run": True, "eco_plan_items": last_plan,
+    })["ok"] is True
+    sess.dispatch("run_ldo_signoff", {
+        "original_part": "TPS7A2033PDBVR", "candidate_part": "TLV75533PDBVR",
+        "project_dir": str(proj), "board_uuid": snap.pcb_uuid,
+        "conditions": [_u3_cond(refdes="U7", vin_max_v=5.80).model_dump()],
+    })
+    exp_u7 = sess.dispatch("export_signoff_deliverables", {"out_dir": str(tmp_path / "exp_u7_only")})
+    assert exp_u7["ok"] is True
+    trace = json.loads(Path(exp_u7["written_files"]["agent_trace_json"]).read_text(encoding="utf-8"))
+    assert trace["last_eco_report"] is None
+    assert trace["structured_verdicts"] == {"U7": "REJECT"}
+
+
+def test_r3_p1_07_p2_01_4arm_word_boundary_fixed_denom_thermal_prompt_and_joint_reports(tmp_path: Path):
+    """R3 P1-07 & P2-01：修订号词边界防子串；Arm B 固定 8 题分母；eval_case_05 含 231.1；Markdown 动态 ECO 计数；报告显式呈现外围联动与 DRY_RUN 状态。"""
+    # 1. Arm A 词边界匹配：SBVS338H2 / SBVS320D1 必须得 0.0%
+    fake_a = tmp_path / "fake_arm_a_wb"
+    fake_a.mkdir()
+    (fake_a / "m.json").write_text(json.dumps({
+        "vendor": "V", "model": "m",
+        "cases": [{"case_id": "case1_u3_pass", "verdicts": {"U3": "PASS"},
+                   "datasheet_revisions": {"TPS7A2033PDBVR": "SBVS338H2", "TLV75533PDBVR": "SBVS320D1"}}],
+    }), encoding="utf-8")
+    assert summarize_frozen_arm_a_baseline(fake_a)["doc_revision_accuracy_pct"] == 0.0
+
+    # 2. Arm B 截断单题文件必须按固定 8 题分母计 1/8 = 12.5%
+    trunc_b = tmp_path / "trunc_arm_b"
+    trunc_b.mkdir()
+    (trunc_b / "m.json").write_text(json.dumps({
+        "vendor": "V", "model": "m",
+        "cases": [{"case_id": "eval_case_01", "verdicts": {"U3": "PASS"}}],
+    }), encoding="utf-8")
+    sum_b = summarize_frozen_arm_b_open_book(trunc_b)
+    assert sum_b["trials"] == 8
+    assert sum_b["verdict_pass_count"] == 1
+    assert sum_b["verdict_accuracy_pct"] == pytest.approx(12.5)
+
+    # 3. eval_case_05 提示词必须完整包含 DBV JEDEC 231.1 °C/W
+    blind_cases = dict((aid, fc) for aid, _cid, fc in build_arm_b_blind_cases(REPO_ROOT))
+    p5 = build_arm_b_context_prompt(blind_cases["eval_case_05"])
+    assert "231.1" in p5
+
+    # 4. 动态 Markdown 渲染 d_eco_calls=1 与实际 Arm B 前沿题数
+    rep = run_4arm_offline_eval(REPO_ROOT)
+    rep_mod = copy.deepcopy(rep)
+    rep_mod["arm_d"]["eco_calls_in_scripted_regression"] = 1
+    md_mod = render_4arm_comparison_markdown(rep_mod)
+    assert "已执行 `1` 次事务 ECO" in md_mod
+    assert "`1` 次" in md_mod
+    assert "`0` 次 `execute_sandbox_eco`" not in md_mod
+
+    # 4b. 核验真实 3 厂商严格匿名盲测归档 reports/eval_4arm/arm_b_blind_live/
+    blind_arch = summarize_frozen_arm_b_open_book(REPO_ROOT / "reports" / "eval_4arm" / "arm_b_blind_live")
+    assert blind_arch["available"] is True
+    assert blind_arch["blind_anonymous_verified"] is True
+    assert blind_arch["model_count"] == 3
+    assert blind_arch["trials"] == 24
+    assert blind_arch["verdict_pass_count"] == 21
+    assert blind_arch["conservative_rounding_violations"] == 0
+    assert all(m["raw_unedited"] is True for m in blind_arch["models"])
+
+    # 5. P2-01: 联合签核报告必须醒目展示 C2 -> C15849，且 dry-run 报告不得误标 ROLLED_BACK
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+    snap = load_board_snapshot(CASE1_DIR)
+    sol = solve_ldo_branch_substitution(
+        orig, cand, _u3_cond(cout_nominal_uf=2.2, cout_effective_uf=0.30, ambient_temp_max_c=25.0),
+        snapshot=snap, require_thermal_check=True,
+    )
+    post_sr = RefdesSignOffResult(**sol["post_eco_signoff"])
+    md_sr = render_signoff_markdown([post_sr])
+    assert "C15849" in md_sr and "CL10A105KB8NNNC" in md_sr and "联合签核必备外围联动升级清单" in md_sr
+    dry_rep = execute_multipart_transactional_eco(
+        CASE1_DIR, [post_sr], sol["multi_part_eco_plan"], tmp_path / "sb_r3_dry_rep",
+        dry_run=True, require_bound_snapshot=True, expected_primary_lcsc="C404027",
+    )
+    md_dry = render_eco_order_markdown(dry_rep)
+    assert "DRY_RUN_PREVIEW" in md_dry and "ROLLED_BACK" not in md_dry
+    html_dry = render_audit_html([post_sr], eco_report=dry_rep)
+    assert "C15849" in html_dry and "DRY-RUN PREVIEW" in html_dry and "ROLLED BACK" not in html_dry

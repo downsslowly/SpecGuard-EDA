@@ -308,7 +308,14 @@ def compare_candidates(
     result = {
         "category": category, "orig_part": orig_part, "orig_pdf": Path(orig_pdf).as_posix(),
         "project_dir": Path(project_dir).as_posix() if project_dir is not None else None, "board_name": board_name,
-        "refdes": refs, "conditions": [c.model_dump(mode="json") for c in conditions],
+        "refdes": refs,
+        "conditions": [
+            c.model_dump(
+                mode="json",
+                exclude={k for k in ("en_high_max_v", "en_low_min_v") if getattr(c, k, None) is None},
+            )
+            for c in conditions
+        ],
         "ranking": ranking,
         "ranking_rule": f"先按通过数降序、拒绝数升序、待复核数升序，再依次比较 {order}。"
                         "每项取通过位号中有该项数据的最小裕量，裕量大的优先，缺测项排后。"

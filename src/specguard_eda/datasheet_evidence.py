@@ -639,6 +639,13 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
             return
         previous = sheet.params.get(name)
         if previous and (previous.value != param.value or previous.condition != param.condition):
+            # 同一额定上限/下限在正文脚注与表格中重复出现且数值与单位完全一致时，不因条件措辞差异误删
+            if (
+                previous.value == param.value
+                and previous.unit == param.unit
+                and name in ("cout_max_uf", "cin_min_uf", "ven_abs_max", "ven_abs_min", "ven_rec_max", "ven_rec_min")
+            ):
+                return
             # A different voltage grade/test condition cannot overwrite an earlier row.
             ambiguous.add(name)
             del sheet.params[name]
@@ -654,10 +661,12 @@ def _read_row(sheet, n, section, row, drawing, codes, temperature, typical_at, d
         if vin and not re.search(r"\b(?:ENABLE|OUTPUT|VEN|VOUT)\b", label):
             take("MAX", "vin_abs_max", "V")
         elif ven:
+            take("MIN", "ven_abs_min", "V")
             take("MAX", "ven_abs_max", "V")
     elif "operating" in group:
         if re.search(r"\b(?:VEN|ENABLE)\b", label):
             if ven:
+                take("MIN", "ven_rec_min", "V")
                 take("MAX", "ven_rec_max", "V")
             return
         if vin:
@@ -737,6 +746,10 @@ def _effective_cap(sheet, n, text, pin_section):
         if val is not None:
             sheet.params["cout_min_uf"] = _parameter("cout_min_uf", val, "uF", MIN, ev,
                                                      "effective > minimum" if strict else "effective >= minimum")
+            if strict:
+                # 该脚注同时适用于输入与输出有效电容（如 TLV755P 要求引脚处输入/输出有效电容 > 0.47 uF）
+                sheet.params["cin_eff_min_uf"] = _parameter("cin_eff_min_uf", val, "uF", MIN, ev,
+                                                            "effective > minimum")
         if not strict and m.lastindex and m.lastindex >= 4 and m[3] and m[4] and "cout_max_uf" not in sheet.params:
             max_val = quantity_in(float(m[3]), m[4], "uF")
             if max_val is not None:

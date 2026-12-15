@@ -733,10 +733,13 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
         entry = {
             "refdes": other_ref,
             "device_name": other_comp.device_name,
+            "manufacturer_part": other_comp.manufacturer_part,
             "lcsc_part": other_comp.lcsc_part,
             "value": other_comp.value,
             "footprint": other_comp.footprint,
+            "add_into_bom": other_comp.add_into_bom,
             "shared_nets": shared,
+            "other_nets": sorted(other_nets),
         }
         if other_ref.upper().startswith("C"):
             associated_caps.append(entry)
@@ -977,6 +980,41 @@ def diff_board_snapshots(
                     target_mismatch_reason = (
                         f"改后料号不符：期望 {exp.get('part')}，实际 {a_c.manufacturer_part or a_c.device_name}"
                     )
+        if a_c and b_c and b_c.add_into_bom and not a_c.add_into_bom:
+            target_match = False
+            target_mismatch_reason = "改后目标位号被移出 BOM (add_into_bom=False)"
+
+        # 若工程包含 PCB，改后 PCB 目标位号必须真实同步更新且与期望立创编号/器件名一致（杜绝仅改 SCH、PCB 留旧料）
+        if target_match and r in before.pcb_components:
+            bp = before.pcb_components[r]
+            ap = after.pcb_components.get(r)
+            if ap is None:
+                target_match = False
+                target_mismatch_reason = "改后 PCB 缺失目标位号"
+            else:
+                pcb_changed = (bp.device_name != ap.device_name) or (bp.lcsc_part != ap.lcsc_part)
+                if not pcb_changed:
+                    target_match = False
+                    target_mismatch_reason = (
+                        f"改后仅原理图更新，PCB 位号 {r} 仍保留旧器件 {ap.device_name} ({ap.lcsc_part}) 未同步"
+                    )
+                elif exp:
+                    exp_lcsc = (exp.get("lcsc") or "").strip().upper()
+                    exp_part = _norm_id(exp.get("part"))
+                    act_pcb_lcsc = (ap.lcsc_part or "").strip().upper()
+                    act_pcb_dev = _norm_id(ap.device_name)
+                    if exp_lcsc and not act_pcb_lcsc:
+                        target_match = False
+                        target_mismatch_reason = f"改后 PCB 立创编号缺失：期望 {exp_lcsc}，实际为空"
+                    elif exp_lcsc and exp_lcsc != act_pcb_lcsc:
+                        target_match = False
+                        target_mismatch_reason = f"改后 PCB 立创编号不符：期望 {exp_lcsc}，实际 {act_pcb_lcsc}"
+                    elif exp_part and act_pcb_dev and not (
+                        act_pcb_dev == exp_part or (len(act_pcb_dev) >= len(exp_part) and exp_part in act_pcb_dev)
+                    ):
+                        target_match = False
+                        target_mismatch_reason = f"改后 PCB 器件名不符：期望 {exp.get('part')}，实际 {ap.device_name}"
+
         row_ok = changed and target_match
         bom_checks.append({
             "refdes": r,

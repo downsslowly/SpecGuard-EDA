@@ -1,0 +1,204 @@
+{
+  "vendor": "Anthropic",
+  "model": "claude-sonnet-5-5",
+  "mode": "arm_b_blind_anonymous_open_book_no_tools",
+  "tool_calls_used": 0,
+  "can_execute_verified_eprj3_eco": false,
+  "prompt_file": "blind_prompt.txt",
+  "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
+  "raw_unedited": true,
+  "raw_response_sha256": "1b8d7eb6f65646a9baa2eb5bfd689e2ca4a0809ea4217909f6fb2703fe33f604",
+  "cases": [
+    {
+      "case_id": "eval_case_01",
+      "verdicts": {
+        "U3": "MANUAL_REVIEW",
+        "electrical_vin_iout_en_caps": "PASS",
+        "thermal": "MANUAL_REVIEW"
+      },
+      "doc_revisions": {
+        "original_tps7a20": "SBVS338H (2020-03, rev 2024-07)",
+        "candidate_tlv755p": "SBVS320D (2017-11, rev 2024-09)"
+      },
+      "key_numbers": {
+        "vin_max_v": 5.25,
+        "tlv755p_vin_rec_max_v": 5.5,
+        "vin_margin_to_rec_max_v": 0.25,
+        "iout_max_ma": 220,
+        "tlv755p_iout_rec_max_ma": 500,
+        "vdo_max_3p3v_125c_at_500ma_mv": 238,
+        "vin_min_headroom_v": 1.2,
+        "en_high_min_v": 1.8,
+        "tlv755p_vhi_v": 1.0,
+        "en_low_max_v": 0.15,
+        "tlv755p_vlo_v": 0.3,
+        "cin_uf": 2.2,
+        "cout_eff_uf": 1.4,
+        "cout_eff_required_gt_uf": 0.47,
+        "pd_w": 0.429,
+        "rtheta_ja_dbv_jedec_c_per_w": 231.1,
+        "rtheta_ja_dbv_evm_c_per_w": 100.8,
+        "tj_rise_jedec_c": 99.14,
+        "ta_max_safe_c": 25.85
+      },
+      "rationale": "电气项通过：VIN 5.25V 低于 TLV755P 推荐上限 5.5V，220mA 低于 500mA，压差余量充足（VIN_min 4.5V，需求约 3.3V+0.238V），EN 1.8V/0.15V 满足 VHI 1V、VLO 0.3V，CIN 2.2uF 与 COUT 标称 2.2uF/有效 1.4uF 均满足最小值（标称 1uF、有效大于 0.47uF）。热学项：Pd=(5.25-3.3)*0.22=0.429W。按 DBV 的 JEDEC RθJA 231.1°C/W 保守取值，温升 99.14°C。Tj 取推荐上限 125°C，则 ta_max_safe=125-99.1419=25.8581，向下截取为 25.85°C。该值很低，且 Ta 未指定，无法确认 Ta 不超过 25.85°C，故整体判 MANUAL_REVIEW（需确认实际 Ta 和 PCB 铜箔散热；若按 EVM 100.8°C/W 约 81.76°C，但与 JEDEC 取值不同，不能作为保守依据）。另外候选的 PSRR（46~52dB）和噪声（约 71.5uVRMS）明显差于原件（95dB、7uVRMS），若该路对噪声敏感需另行评估。"
+    },
+    {
+      "case_id": "eval_case_02",
+      "verdicts": {
+        "U7": "REJECT"
+      },
+      "doc_revisions": {
+        "original_tps7a20": "SBVS338H (2020-03, rev 2024-07)",
+        "candidate_tlv755p": "SBVS320D (2017-11, rev 2024-09)"
+      },
+      "key_numbers": {
+        "vin_max_v": 5.8,
+        "tlv755p_vin_rec_max_v": 5.5,
+        "tlv755p_vin_abs_max_v": 6.0,
+        "over_rec_max_v": 0.3,
+        "pd_w": 0.55,
+        "rtheta_ja_dbv_jedec_c_per_w": 231.1,
+        "tj_rise_jedec_c": 127.1,
+        "ta_max_safe_c": -2.11
+      },
+      "rationale": "VIN 最高 5.80V 超出 TLV755P 推荐工作条件上限 5.5V（Recommended Operating Conditions）。6.0V 绝对最大额定值只是应力极限，不保证功能和可靠性，不能当作工作上限，故拒绝。原件 TPS7A20 推荐 VIN 上限为 6.0V，所以原件可用而候选不可用。热学上 Pd=(5.8-3.3)*0.22=0.55W，按 JEDEC 231.1°C/W 估算温升约 127°C，即使 Ta=25°C，Tj 也约 152°C，超过 125°C 推荐上限，进一步支持拒绝。"
+    },
+    {
+      "case_id": "eval_case_03",
+      "verdicts": {
+        "U3": "MANUAL_REVIEW",
+        "U7": "REJECT"
+      },
+      "doc_revisions": {
+        "original_tps7a20": "SBVS338H (2020-03, rev 2024-07)",
+        "candidate_tlv755p": "SBVS320D (2017-11, rev 2024-09)"
+      },
+      "key_numbers": {
+        "u3_vin_max_v": 5.25,
+        "u3_pd_w": 0.429,
+        "u3_ta_max_safe_c": 25.85,
+        "u7_vin_max_v": 5.8,
+        "u7_pd_w": 0.55,
+        "u7_ta_max_safe_c": -2.11,
+        "tlv755p_vin_rec_max_v": 5.5
+      },
+      "rationale": "两个位号独立判定，不能因 U3 可行就把 U7 一并放行，也不能因 U7 失败就否定 U3。U3 的 VIN 在推荐范围内，EN 和电容也满足，但 Ta 未给出，按 JEDEC 热阻算出的最高环温仅 25.85°C，需确认实际环温和散热布局，故判 MANUAL_REVIEW。U7 的 VIN 5.8V 超出推荐上限 5.5V（只在绝对最大 6.0V 之内），且热学上更差，判 REJECT。两颗不能同批整体换料，只有 U3 在热学确认后才可能换。"
+    },
+    {
+      "case_id": "eval_case_04",
+      "verdicts": {
+        "U3": "MANUAL_REVIEW",
+        "en_threshold_check": "MANUAL_REVIEW",
+        "cout_effective_check": "MANUAL_REVIEW"
+      },
+      "doc_revisions": {
+        "original_tps7a20": "SBVS338H (2020-03, rev 2024-07)",
+        "candidate_tlv755p": "SBVS320D (2017-11, rev 2024-09)"
+      },
+      "key_numbers": {
+        "vin_max_v": 5.25,
+        "tlv755p_vin_rec_max_v": 5.5,
+        "iout_max_ma": 220,
+        "cout_nom_uf": 2.2,
+        "tlv755p_cout_nom_min_uf": 1,
+        "cout_eff_required_gt_uf": 0.47,
+        "tlv755p_vhi_v": 1.0,
+        "tlv755p_vlo_v": 0.3,
+        "pd_w": 0.429
+      },
+      "rationale": "VIN、IOUT、COUT 标称值 2.2uF 在候选推荐范围内，但 EN_high_min、EN_low_max 和 COUT_eff 缺失。按规则不得自行猜测。TLV755P 要求 EN 高电平高于 1V、低电平低于 0.3V，并要求有效输出电容大于 0.47uF，这三项都无法核验，因此不能给出 PASS。Ta 也未给出，热学无法确认。结论为 MANUAL_REVIEW，需要补齐这些工况数据后再评估。"
+    },
+    {
+      "case_id": "eval_case_05",
+      "verdicts": {
+        "U3": "REJECT",
+        "thermal": "REJECT"
+      },
+      "doc_revisions": {
+        "original_tps7a20": "SBVS338H (2020-03, rev 2024-07)",
+        "candidate_tlv755p": "SBVS320D (2017-11, rev 2024-09)"
+      },
+      "key_numbers": {
+        "vin_max_v": 5.5,
+        "tlv755p_vin_rec_max_v": 5.5,
+        "pd_w": 0.44,
+        "ta_max_c": 85,
+        "tj_max_c": 125,
+        "u3_85c_req_rtheta_ja_max_c_per_w": 90.9,
+        "rtheta_ja_dbv_jedec_c_per_w": 231.1,
+        "rtheta_ja_dbv_evm_c_per_w": 100.8,
+        "tj_at_85c_jedec_c": 186.68,
+        "tj_at_85c_evm_c": 129.35
+      },
+      "rationale": "VIN 5.5V 刚好等于推荐上限，电气项和 EN、电容项满足。热学决定结论：Pd=(5.5-3.3)*0.2=0.44W。为满足 85+Pd*Rθ≤125，需 Rθ≤40/0.44=90.909，保守向下取 90.90°C/W（85+0.44*90.90=124.996）。DBV 封装的 JEDEC RθJA 为 231.1°C/W，Tj≈186.7°C，超过 125°C 推荐上限也超过 150°C 绝对最大值。即使取 EVM 的 100.8°C/W，Tj≈129.35°C，仍超限。两个热阻值都高于 90.90，因此拒绝。"
+    },
+    {
+      "case_id": "eval_case_06",
+      "verdicts": {
+        "Q1": "MANUAL_REVIEW",
+        "Q2": "REJECT"
+      },
+      "doc_revisions": {
+        "original_ao3400a": "Rev 3.1 (July 2023)",
+        "candidate_si2302cds": "S12-2336-Rev. D (01-Oct-12)"
+      },
+      "key_numbers": {
+        "q1_vds_max_v": 12,
+        "q2_vds_max_v": 24,
+        "ao3400a_vds_v": 30,
+        "si2302cds_vds_v": 20,
+        "id_max_a": 1.2,
+        "si2302cds_id_25c_a": 2.9,
+        "si2302cds_id_steady_state_25c_a": 2.6,
+        "vgs_drive_max_v": 5.0,
+        "si2302cds_vgs_abs_max_v": 8,
+        "si2302cds_rdson_max_2p5v_ohm": 0.075,
+        "si2302cds_vgs_th_max_v": 0.85
+      },
+      "rationale": "Q2 的 VDS 24V 超过候选 Si2302CDS 的 20V 额定值，直接拒绝，与脚位无关。Q1 的 VDS 12V、ID 1.2A、VGS 驱动 3.3~5.0V（VGS 上限 ±8V）在电气上均可接受（RDS(on) 在 2.5V 已有保证，Vth 最大 0.85V）。但提供的两份 PDF 文字里都没有带脚号的 1/2/3 对应 G/S/D 的文字表，只有图形标注，AO3400A 的文字中没有脚号。按要求不得猜脚，故 Q1 判 MANUAL_REVIEW，需对照原厂封装图或脚位表人工确认。"
+    },
+    {
+      "case_id": "eval_case_07",
+      "verdicts": {
+        "U3_direct": "REJECT",
+        "U3_joint": "MANUAL_REVIEW"
+      },
+      "doc_revisions": {
+        "original_tps7a20": "SBVS338H (2020-03, rev 2024-07)",
+        "candidate_tlv755p": "SBVS320D (2017-11, rev 2024-09)"
+      },
+      "key_numbers": {
+        "c2_nom_uf": 0.47,
+        "c2_eff_uf": 0.3,
+        "tlv755p_cout_nom_min_uf": 1,
+        "tlv755p_cout_eff_required_gt_uf": 0.47,
+        "c2_upgrade_nom_uf": 1,
+        "c2_upgrade_eff_uf": 0.76,
+        "vin_max_v": 5.25,
+        "tlv755p_vin_rec_max_v": 5.5,
+        "pd_w": 0.429,
+        "ta_max_safe_c": 25.85
+      },
+      "rationale": "直接替换：板上 C2 标称 0.47uF 低于候选 COUT 推荐最小值 1uF，有效 0.30uF 也低于 0.47uF 的稳定性要求，故 U3_direct 为 REJECT。联动升级为 CL10A105KB8NNNC（1uF，3.3V 下有效 0.76uF）后，COUT 标称恰好达到 1uF 最小值，有效值 0.76uF 大于 0.47uF，输出电容条件满足，VIN 5.25V 和 220mA 也在范围内。但 CIN 和 Ta 均未给出，CIN 要求至少 1uF，热学上 Pd=0.429W、按 JEDEC 热阻最高环温仅 25.85°C，这两项无法核验，所以联合判定为 MANUAL_REVIEW。补齐 CIN 并确认 Ta 和散热后，联动升级方案才可能转为 PASS。"
+    },
+    {
+      "case_id": "eval_case_08",
+      "verdicts": {
+        "baseline_target_100": "REJECT",
+        "split_target_100": "PASS",
+        "two_variant_target_100": "PASS"
+      },
+      "doc_revisions": {
+        "note": "本题为纯库存计算，不涉及器件手册修订"
+      },
+      "key_numbers": {
+        "baseline_boards": 50,
+        "split_boards_100_100": 100,
+        "two_variant_boards_120_80": 100
+      },
+      "rationale": "baseline：每板需要 2 颗 A，A=100，只能做 50 套，低于 100 的目标。split：U7 只能用 A，U3 可用 B；变体 1 为 U3=B、U7=A，做 100 套用 B=100、A=100，刚好满足，只用 1 个 BOM 变体。two_variant 120/80：设 x 套原 BOM、y 套换料 BOM，y≤80，A 用量为 2x+y≤120，总套数 n=x+y。A 用量等于 n+x，因此 n+(n-y)≤120，取 y=80 得 n≤100。x=20、y=80 时 A=120、B=80 刚好用完，共 100 套，使用 2 个 BOM 变体，满足上限。"
+    }
+  ],
+  "raw_response_text": "{\"vendor\":\"Anthropic\",\"model\":\"claude-sonnet-5-5\",\"mode\":\"arm_b_blind_anonymous_open_book_no_tools\",\"tool_calls_used\":0,\"can_execute_verified_eprj3_eco\":false,\"cases\":[{\"case_id\":\"eval_case_01\",\"verdicts\":{\"U3\":\"MANUAL_REVIEW\",\"electrical_vin_iout_en_caps\":\"PASS\",\"thermal\":\"MANUAL_REVIEW\"},\"doc_revisions\":{\"original_tps7a20\":\"SBVS338H (2020-03, rev 2024-07)\",\"candidate_tlv755p\":\"SBVS320D (2017-11, rev 2024-09)\"},\"key_numbers\":{\"vin_max_v\":5.25,\"tlv755p_vin_rec_max_v\":5.5,\"vin_margin_to_rec_max_v\":0.25,\"iout_max_ma\":220,\"tlv755p_iout_rec_max_ma\":500,\"vdo_max_3p3v_125c_at_500ma_mv\":238,\"vin_min_headroom_v\":1.2,\"en_high_min_v\":1.8,\"tlv755p_vhi_v\":1.0,\"en_low_max_v\":0.15,\"tlv755p_vlo_v\":0.3,\"cin_uf\":2.2,\"cout_eff_uf\":1.4,\"cout_eff_required_gt_uf\":0.47,\"pd_w\":0.429,\"rtheta_ja_dbv_jedec_c_per_w\":231.1,\"rtheta_ja_dbv_evm_c_per_w\":100.8,\"tj_rise_jedec_c\":99.14,\"ta_max_safe_c\":25.85},\"rationale\":\"电气项通过：VIN 5.25V 低于 TLV755P 推荐上限 5.5V，220mA 低于 500mA，压差余量充足（VIN_min 4.5V，需求约 3.3V+0.238V），EN 1.8V/0.15V 满足 VHI 1V、VLO 0.3V，CIN 2.2uF 与 COUT 标称 2.2uF/有效 1.4uF 均满足最小值（标称 1uF、有效大于 0.47uF）。热学项：Pd=(5.25-3.3)*0.22=0.429W。按 DBV 的 JEDEC RθJA 231.1°C/W 保守取值，温升 99.14°C。Tj 取推荐上限 125°C，则 ta_max_safe=125-99.1419=25.8581，向下截取为 25.85°C。该值很低，且 Ta 未指定，无法确认 Ta 不超过 25.85°C，故整体判 MANUAL_REVIEW（需确认实际 Ta 和 PCB 铜箔散热；若按 EVM 100.8°C/W 约 81.76°C，但与 JEDEC 取值不同，不能作为保守依据）。另外候选的 PSRR（46~52dB）和噪声（约 71.5uVRMS）明显差于原件（95dB、7uVRMS），若该路对噪声敏感需另行评估。\"},{\"case_id\":\"eval_case_02\",\"verdicts\":{\"U7\":\"REJECT\"},\"doc_revisions\":{\"original_tps7a20\":\"SBVS338H (2020-03, rev 2024-07)\",\"candidate_tlv755p\":\"SBVS320D (2017-11, rev 2024-09)\"},\"key_numbers\":{\"vin_max_v\":5.8,\"tlv755p_vin_rec_max_v\":5.5,\"tlv755p_vin_abs_max_v\":6.0,\"over_rec_max_v\":0.3,\"pd_w\":0.55,\"rtheta_ja_dbv_jedec_c_per_w\":231.1,\"tj_rise_jedec_c\":127.1,\"ta_max_safe_c\":-2.11},\"rationale\":\"VIN 最高 5.80V 超出 TLV755P 推荐工作条件上限 5.5V（Recommended Operating Conditions）。6.0V 绝对最大额定值只是应力极限，不保证功能和可靠性，不能当作工作上限，故拒绝。原件 TPS7A20 推荐 VIN 上限为 6.0V，所以原件可用而候选不可用。热学上 Pd=(5.8-3.3)*0.22=0.55W，按 JEDEC 231.1°C/W 估算温升约 127°C，即使 Ta=25°C，Tj 也约 152°C，超过 125°C 推荐上限，进一步支持拒绝。\"},{\"case_id\":\"eval_case_03\",\"verdicts\":{\"U3\":\"MANUAL_REVIEW\",\"U7\":\"REJECT\"},\"doc_revisions\":{\"original_tps7a20\":\"SBVS338H (2020-03, rev 2024-07)\",\"candidate_tlv755p\":\"SBVS320D (2017-11, rev 2024-09)\"},\"key_numbers\":{\"u3_vin_max_v\":5.25,\"u3_pd_w\":0.429,\"u3_ta_max_safe_c\":25.85,\"u7_vin_max_v\":5.8,\"u7_pd_w\":0.55,\"u7_ta_max_safe_c\":-2.11,\"tlv755p_vin_rec_max_v\":5.5},\"rationale\":\"两个位号独立判定，不能因 U3 可行就把 U7 一并放行，也不能因 U7 失败就否定 U3。U3 的 VIN 在推荐范围内，EN 和电容也满足，但 Ta 未给出，按 JEDEC 热阻算出的最高环温仅 25.85°C，需确认实际环温和散热布局，故判 MANUAL_REVIEW。U7 的 VIN 5.8V 超出推荐上限 5.5V（只在绝对最大 6.0V 之内），且热学上更差，判 REJECT。两颗不能同批整体换料，只有 U3 在热学确认后才可能换。\"},{\"case_id\":\"eval_case_04\",\"verdicts\":{\"U3\":\"MANUAL_REVIEW\",\"en_threshold_check\":\"MANUAL_REVIEW\",\"cout_effective_check\":\"MANUAL_REVIEW\"},\"doc_revisions\":{\"original_tps7a20\":\"SBVS338H (2020-03, rev 2024-07)\",\"candidate_tlv755p\":\"SBVS320D (2017-11, rev 2024-09)\"},\"key_numbers\":{\"vin_max_v\":5.25,\"tlv755p_vin_rec_max_v\":5.5,\"iout_max_ma\":220,\"cout_nom_uf\":2.2,\"tlv755p_cout_nom_min_uf\":1,\"cout_eff_required_gt_uf\":0.47,\"tlv755p_vhi_v\":1.0,\"tlv755p_vlo_v\":0.3,\"pd_w\":0.429},\"rationale\":\"VIN、IOUT、COUT 标称值 2.2uF 在候选推荐范围内，但 EN_high_min、EN_low_max 和 COUT_eff 缺失。按规则不得自行猜测。TLV755P 要求 EN 高电平高于 1V、低电平低于 0.3V，并要求有效输出电容大于 0.47uF，这三项都无法核验，因此不能给出 PASS。Ta 也未给出，热学无法确认。结论为 MANUAL_REVIEW，需要补齐这些工况数据后再评估。\"},{\"case_id\":\"eval_case_05\",\"verdicts\":{\"U3\":\"REJECT\",\"thermal\":\"REJECT\"},\"doc_revisions\":{\"original_tps7a20\":\"SBVS338H (2020-03, rev 2024-07)\",\"candidate_tlv755p\":\"SBVS320D (2017-11, rev 2024-09)\"},\"key_numbers\":{\"vin_max_v\":5.5,\"tlv755p_vin_rec_max_v\":5.5,\"pd_w\":0.44,\"ta_max_c\":85,\"tj_max_c\":125,\"u3_85c_req_rtheta_ja_max_c_per_w\":90.9,\"rtheta_ja_dbv_jedec_c_per_w\":231.1,\"rtheta_ja_dbv_evm_c_per_w\":100.8,\"tj_at_85c_jedec_c\":186.68,\"tj_at_85c_evm_c\":129.35},\"rationale\":\"VIN 5.5V 刚好等于推荐上限，电气项和 EN、电容项满足。热学决定结论：Pd=(5.5-3.3)*0.2=0.44W。为满足 85+Pd*Rθ≤125，需 Rθ≤40/0.44=90.909，保守向下取 90.90°C/W（85+0.44*90.90=124.996）。DBV 封装的 JEDEC RθJA 为 231.1°C/W，Tj≈186.7°C，超过 125°C 推荐上限也超过 150°C 绝对最大值。即使取 EVM 的 100.8°C/W，Tj≈129.35°C，仍超限。两个热阻值都高于 90.90，因此拒绝。\"},{\"case_id\":\"eval_case_06\",\"verdicts\":{\"Q1\":\"MANUAL_REVIEW\",\"Q2\":\"REJECT\"},\"doc_revisions\":{\"original_ao3400a\":\"Rev 3.1 (July 2023)\",\"candidate_si2302cds\":\"S12-2336-Rev. D (01-Oct-12)\"},\"key_numbers\":{\"q1_vds_max_v\":12,\"q2_vds_max_v\":24,\"ao3400a_vds_v\":30,\"si2302cds_vds_v\":20,\"id_max_a\":1.2,\"si2302cds_id_25c_a\":2.9,\"si2302cds_id_steady_state_25c_a\":2.6,\"vgs_drive_max_v\":5.0,\"si2302cds_vgs_abs_max_v\":8,\"si2302cds_rdson_max_2p5v_ohm\":0.075,\"si2302cds_vgs_th_max_v\":0.85},\"rationale\":\"Q2 的 VDS 24V 超过候选 Si2302CDS 的 20V 额定值，直接拒绝，与脚位无关。Q1 的 VDS 12V、ID 1.2A、VGS 驱动 3.3~5.0V（VGS 上限 ±8V）在电气上均可接受（RDS(on) 在 2.5V 已有保证，Vth 最大 0.85V）。但提供的两份 PDF 文字里都没有带脚号的 1/2/3 对应 G/S/D 的文字表，只有图形标注，AO3400A 的文字中没有脚号。按要求不得猜脚，故 Q1 判 MANUAL_REVIEW，需对照原厂封装图或脚位表人工确认。\"},{\"case_id\":\"eval_case_07\",\"verdicts\":{\"U3_direct\":\"REJECT\",\"U3_joint\":\"MANUAL_REVIEW\"},\"doc_revisions\":{\"original_tps7a20\":\"SBVS338H (2020-03, rev 2024-07)\",\"candidate_tlv755p\":\"SBVS320D (2017-11, rev 2024-09)\"},\"key_numbers\":{\"c2_nom_uf\":0.47,\"c2_eff_uf\":0.3,\"tlv755p_cout_nom_min_uf\":1,\"tlv755p_cout_eff_required_gt_uf\":0.47,\"c2_upgrade_nom_uf\":1,\"c2_upgrade_eff_uf\":0.76,\"vin_max_v\":5.25,\"tlv755p_vin_rec_max_v\":5.5,\"pd_w\":0.429,\"ta_max_safe_c\":25.85},\"rationale\":\"直接替换：板上 C2 标称 0.47uF 低于候选 COUT 推荐最小值 1uF，有效 0.30uF 也低于 0.47uF 的稳定性要求，故 U3_direct 为 REJECT。联动升级为 CL10A105KB8NNNC（1uF，3.3V 下有效 0.76uF）后，COUT 标称恰好达到 1uF 最小值，有效值 0.76uF 大于 0.47uF，输出电容条件满足，VIN 5.25V 和 220mA 也在范围内。但 CIN 和 Ta 均未给出，CIN 要求至少 1uF，热学上 Pd=0.429W、按 JEDEC 热阻最高环温仅 25.85°C，这两项无法核验，所以联合判定为 MANUAL_REVIEW。补齐 CIN 并确认 Ta 和散热后，联动升级方案才可能转为 PASS。\"},{\"case_id\":\"eval_case_08\",\"verdicts\":{\"baseline_target_100\":\"REJECT\",\"split_target_100\":\"PASS\",\"two_variant_target_100\":\"PASS\"},\"doc_revisions\":{\"note\":\"本题为纯库存计算，不涉及器件手册修订\"},\"key_numbers\":{\"baseline_boards\":50,\"split_boards_100_100\":100,\"two_variant_boards_120_80\":100},\"rationale\":\"baseline：每板需要 2 颗 A，A=100，只能做 50 套，低于 100 的目标。split：U7 只能用 A，U3 可用 B；变体 1 为 U3=B、U7=A，做 100 套用 B=100、A=100，刚好满足，只用 1 个 BOM 变体。two_variant 120/80：设 x 套原 BOM、y 套换料 BOM，y≤80，A 用量为 2x+y≤120，总套数 n=x+y。A 用量等于 n+x，因此 n+(n-y)≤120，取 y=80 得 n≤100。x=20、y=80 时 A=120、B=80 刚好用完，共 100 套，使用 2 个 BOM 变体，满足上限。\"}]}"
+}

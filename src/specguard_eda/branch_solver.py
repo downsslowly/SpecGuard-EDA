@@ -287,20 +287,28 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
     input_caps: list[dict[str, Any]] = []
     output_caps: list[dict[str, Any]] = []
     other_caps: list[dict[str, Any]] = []
+    dnp_caps: list[dict[str, Any]] = []
 
     for cap in ctx.associated_caps:
         c_ref = cap["refdes"]
+        c_comp = snapshot.components[c_ref]
         c_nets = list(dict.fromkeys(_component_nets(snapshot, c_ref).values()))
         nom_uf = _parse_cap_nominal_uf(cap)
         fp_norm = normalize_smd_footprint(cap.get("footprint"))
         to_gnd = any(_is_gnd_net(n, gnd_net) for n in c_nets)
+        in_bom = bool(c_comp.add_into_bom)
         entry = {
             **cap,
+            "manufacturer_part": c_comp.manufacturer_part,
+            "add_into_bom": in_bom,
             "nets": c_nets,
             "nominal_uf": nom_uf,
             "footprint_norm": fp_norm,
             "to_gnd": to_gnd,
         }
+        if not in_bom:
+            dnp_caps.append(entry)
+            continue
         if supply_net and supply_net in c_nets and to_gnd:
             input_caps.append(entry)
         elif output_net and output_net in c_nets and to_gnd:
@@ -392,6 +400,7 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
         "input_caps": input_caps,
         "output_caps": output_caps,
         "other_caps": other_caps,
+        "dnp_caps": dnp_caps,
         "en_network": {
             "topology": en_topology,
             "resistors": en_resistors,
@@ -424,14 +433,19 @@ def _param_v(sheet: DeviceSpecSheet, key: str, *, prefer_min: bool = False) -> O
 
 
 def _is_same_mlcc_part(cap_on_board: dict[str, Any], entry: dict[str, Any]) -> bool:
-    """拒绝“同料号原地假升级”（杜绝 C23630→C23630 或 C15849→C15849 用参考曲线凭空覆盖用户实测偏压值）。"""
+    """拒绝“同料号原地假升级”（杜绝 C23630→C23630、C15849→C15849 或缺 LCSC 时的同 MPN 假升级）。"""
     b_lcsc = str(cap_on_board.get("lcsc_part") or "").strip().upper()
     e_lcsc = str(entry.get("lcsc") or "").strip().upper()
     if b_lcsc and e_lcsc and b_lcsc == e_lcsc:
         return True
-    b_part = str(cap_on_board.get("manufacturer_part") or cap_on_board.get("device_name") or "").strip().casefold()
     e_part = str(entry.get("part_number") or "").strip().casefold()
-    return bool(b_part and e_part and b_part == e_part)
+    if not e_part:
+        return False
+    for k in ("manufacturer_part", "device_name"):
+        b_part = str(cap_on_board.get(k) or "").strip().casefold()
+        if b_part and b_part == e_part:
+            return True
+    return False
 
 
 def _find_output_cap_upgrades(
@@ -536,19 +550,26 @@ def _find_input_cap_upgrades(
     *,
     vin_max_v: float,
     req_nom_uf: float,
+    req_eff_uf: Optional[float] = None,
+    strict_eff: bool = False,
     mlcc_catalog: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """当输入去耦电容低于手册推荐下限 `cin_min_uf` 时，枚举同封装输入电容升级候选（绝不原地同料假升级）。"""
+    """当输入去耦电容低于手册推荐下限 `cin_min_uf`（及有效容值下限 `cin_eff_min_uf`）时，枚举同封装输入电容升级候选。"""
     if not input_caps:
         return []
     min_rated_v = max(vin_max_v / 0.80, vin_max_v * 1.5, 6.3)
-    compatible: list[tuple[float, float, str, dict[str, Any], dict[str, Any], float, float, str]] = []
+    compatible: list[tuple[float, float, str, dict[str, Any], dict[str, Any], float, float, float, str]] = []
     ordered_caps = sorted(input_caps, key=lambda c: (-(c.get("nominal_uf") or 0.0), c["refdes"]))
     for target_cap in ordered_caps:
         fp_norm = target_cap.get("footprint_norm") or normalize_smd_footprint(target_cap.get("footprint"))
         if not fp_norm:
             continue
-        other_nom = sum((c.get("nominal_uf") or 0.0) for c in input_caps if c["refdes"] != target_cap["refdes"])
+        other_caps = [c for c in input_caps if c["refdes"] != target_cap["refdes"]]
+        other_nom = sum((c.get("nominal_uf") or 0.0) for c in other_caps)
+        other_eff = sum(
+            float(c["effective_uf"]) for c in other_caps
+            if c.get("effective_uf") is not None and float(c["effective_uf"]) >= 0.0
+        )
         for entry in mlcc_catalog:
             if normalize_smd_footprint(entry.get("footprint")) != fp_norm:
                 continue
@@ -560,7 +581,11 @@ def _find_input_cap_upgrades(
             if eff is None:
                 continue
             new_total_nom = round(other_nom + float(entry["nominal_uf"]), 4)
-            if new_total_nom >= req_nom_uf:
+            new_total_eff = round(other_eff + eff, 4)
+            eff_ok = True
+            if req_eff_uf is not None:
+                eff_ok = (new_total_eff > req_eff_uf) if strict_eff else (new_total_eff >= req_eff_uf)
+            if new_total_nom >= req_nom_uf and eff_ok:
                 compatible.append((
                     float(entry["nominal_uf"]),
                     -float(entry.get("rated_voltage_v") or 0.0),
@@ -569,15 +594,21 @@ def _find_input_cap_upgrades(
                     entry,
                     eff,
                     new_total_nom,
+                    new_total_eff,
                     fp_norm,
                 ))
     compatible.sort(key=lambda x: (x[0], x[1], x[2], x[4]["part_number"]))
     out: list[dict[str, Any]] = []
-    for _, _, _, target_cap, best, best_eff, new_total_nom, fp_norm in compatible:
+    for _, _, _, target_cap, best, best_eff, new_total_nom, new_total_eff, fp_norm in compatible:
+        eff_clause = (
+            f"、{vin_max_v:g}V 下保守有效容值 {new_total_eff:g} µF（满足 {'>' if strict_eff else '≥'} {req_eff_uf:g} µF）"
+            if req_eff_uf is not None
+            else f"（{vin_max_v:g}V 下保守有效容值 {new_total_eff:g} µF）"
+        )
         out.append({
             "refdes": target_cap["refdes"],
             "role": "input_capacitor",
-            "from_part": target_cap.get("device_name"),
+            "from_part": target_cap.get("manufacturer_part") or target_cap.get("device_name"),
             "from_lcsc": target_cap.get("lcsc_part"),
             "from_value": target_cap.get("value"),
             "footprint": target_cap.get("footprint"),
@@ -588,6 +619,7 @@ def _find_input_cap_upgrades(
             "new_cap_nominal_uf": float(best["nominal_uf"]),
             "new_cap_effective_uf_at_vin": best_eff,
             "new_total_cin_nominal_uf": new_total_nom,
+            "new_total_cin_effective_uf": new_total_eff,
             "basis": best.get("basis", "conservative_mlcc_reference_catalog"),
             "catalog_verified": bool(best.get("catalog_verified", False)),
             "verified_source": best.get("verified_source"),
@@ -595,7 +627,7 @@ def _find_input_cap_upgrades(
             "reason": (
                 f"同封装 {fp_norm} 升级输入去耦电容 {target_cap['refdes']}（{target_cap.get('value') or target_cap.get('device_name')} → "
                 f"{best['part_number']} {best['nominal_uf']:g}µF/{best['rated_voltage_v']:g}V），"
-                f"满足手册推荐输入电容下限 ≥ {req_nom_uf:g} µF（{vin_max_v:g}V 下保守有效容值 {best_eff:g} µF）。"
+                f"满足手册推荐输入电容下限 ≥ {req_nom_uf:g} µF{eff_clause}。"
             ),
         })
     return out
@@ -775,26 +807,37 @@ def solve_ldo_branch_substitution(
     }
 
     # 检查输入侧去耦电容：若候选手册明确给出了推荐输入电容下限 cin_min_uf（如 TLV755P >= 1.0uF），
-    # 且板上已知输入电容合计明显低于下限（如 C1=100nF），则不得直接 DIRECT_PASS，必须纳入同封装联动升级或拦截！
+    # 且板上无回流至同地网的入 BOM 输入电容，或标称合计低于下限，则阻断 DIRECT_PASS 并要求同封装联动升级或拦截！
     input_cap_notes: list[str] = []
     cin_req_uf = _param_min_uf(candidate, "cin_min_uf")
+    cin_eff_req_uf = _param_min_uf(candidate, "cin_eff_min_uf")
+    p_cineff = candidate.params.get("cin_eff_min_uf")
+    cin_eff_basis = ((p_cineff.condition or "") + " " + (p_cineff.evidence.quote if p_cineff and p_cineff.evidence else "")).lower() if p_cineff else ""
+    cin_strict_eff = bool(re.search(r">(?!=)|greater than(?! or equal)|(?<!不)大于(?!等于)", cin_eff_basis))
     cin_blocked = False
-    if branch and branch.get("input_caps"):
-        in_caps = branch["input_caps"]
-        known_in_vals = [c.get("nominal_uf") for c in in_caps]
-        if all(v is not None for v in known_in_vals):
-            in_nom_total = round(sum(float(v) for v in known_in_vals), 6)
-            if cin_req_uf is not None and in_nom_total < cin_req_uf - 1e-9:
+    if branch is not None:
+        in_caps = branch.get("input_caps") or []
+        if in_caps:
+            known_in_vals = [c.get("nominal_uf") for c in in_caps]
+            if all(v is not None for v in known_in_vals):
+                in_nom_total = round(sum(float(v) for v in known_in_vals), 6)
+                if cin_req_uf is not None and in_nom_total < cin_req_uf - 1e-9:
+                    cin_blocked = True
+                    input_cap_notes.append(
+                        f"输入侧电容标称合计仅 {in_nom_total:g} µF，低于候选手册推荐下限 CIN ≥ {cin_req_uf:g} µF，已触发同封装输入电容联动升级要求。"
+                    )
+                elif in_nom_total > 0 and in_nom_total < 1.0:
+                    input_cap_notes.append(
+                        f"输入侧电容标称合计仅 {in_nom_total:g} µF（低于常见 LDO 手册推荐 ≥1.0 µF 输入去耦），建议核对瞬态阻抗。"
+                    )
+        else:
+            if cin_req_uf is not None:
                 cin_blocked = True
                 input_cap_notes.append(
-                    f"输入侧电容标称合计仅 {in_nom_total:g} µF，低于候选手册推荐下限 CIN ≥ {cin_req_uf:g} µF，已触发同封装输入电容联动升级要求。"
+                    f"输入供电轨未检测到回流至主器件地网且入 BOM 的有效输入去耦电容，不满足手册 CIN ≥ {cin_req_uf:g} µF 要求。"
                 )
-            elif in_nom_total > 0 and in_nom_total < 1.0:
-                input_cap_notes.append(
-                    f"输入侧电容标称合计仅 {in_nom_total:g} µF（低于常见 LDO 手册推荐 ≥1.0 µF 输入去耦），建议核对瞬态阻抗。"
-                )
-    elif branch is not None:
-        input_cap_notes.append("未在供电网络检测到对地输入去耦电容，建议核实前级本地退耦。")
+            else:
+                input_cap_notes.append("未在供电网络检测到对地输入去耦电容，建议核实前级本地退耦。")
 
     # Case 1: 直接替换已 PASS 且输入电容未违背手册下限
     if direct_signoff.status == SignOffStatus.PASS and not cin_blocked:
@@ -888,34 +931,43 @@ def solve_ldo_branch_substitution(
     en_candidates: list[Optional[dict[str, Any]]] = [None]
     cin_candidates: list[Optional[dict[str, Any]]] = [None]
 
-    if "cout_stability" in rejected_ids:
-        req_eff = _param_min_uf(candidate, "cout_min_uf")
-        req_nom = _param_min_uf(candidate, "cout_nominal_min_uf")
-        max_cout = None
-        p_cmax = candidate.params.get("cout_max_uf")
-        if p_cmax is not None and "cout_max_uf" not in candidate.missing_fields:
-            max_cout = quantity_in(p_cmax.max_value if p_cmax.max_value is not None else p_cmax.value, p_cmax.unit, "uF")
-        over_cout_max = max_cout is not None and (
-            (condition.cout_nominal_uf is not None and condition.cout_nominal_uf > max_cout)
-            or (condition.cout_effective_uf is not None and condition.cout_effective_uf > max_cout)
-        )
+    # 区分 cout_stability 失败是否来自输出电容本身（还是仅因板上输入电容不足引起）
+    req_eff_out = _param_min_uf(candidate, "cout_min_uf")
+    req_nom_out = _param_min_uf(candidate, "cout_nominal_min_uf")
+    max_cout = None
+    p_cmax = candidate.params.get("cout_max_uf")
+    if p_cmax is not None and "cout_max_uf" not in candidate.missing_fields:
+        max_cout = quantity_in(p_cmax.max_value if p_cmax.max_value is not None else p_cmax.value, p_cmax.unit, "uF")
+    p_cout = candidate.params.get("cout_min_uf")
+    basis_txt = ((p_cout.condition or "") + " " + (p_cout.evidence.quote if p_cout and p_cout.evidence else "")).lower() if p_cout else ""
+    strict_eff = bool(re.search(r">(?!=)|greater than(?! or equal)|(?<!不)大于(?!等于)", basis_txt))
+    over_cout_max = max_cout is not None and (
+        (condition.cout_nominal_uf is not None and condition.cout_nominal_uf > max_cout)
+        or (condition.cout_effective_uf is not None and condition.cout_effective_uf > max_cout)
+    )
+    under_cout_min = (
+        (req_eff_out is not None and condition.cout_effective_uf is not None and (
+            (condition.cout_effective_uf <= req_eff_out) if strict_eff else (condition.cout_effective_uf < req_eff_out)
+        ))
+        or (req_nom_out is not None and condition.cout_nominal_uf is not None and condition.cout_nominal_uf < req_nom_out)
+    )
+    need_cout_solve = ("cout_stability" in rejected_ids) and (over_cout_max or under_cout_min or not cin_blocked)
+
+    if need_cout_solve:
         vout_v = condition.vout_expected_v
-        p_cout = candidate.params.get("cout_min_uf")
-        basis_txt = ((p_cout.condition or "") + " " + (p_cout.evidence.quote if p_cout and p_cout.evidence else "")).lower() if p_cout else ""
-        strict_eff = bool(re.search(r">(?!=)|greater than(?! or equal)|(?<!不)大于(?!等于)", basis_txt))
         if over_cout_max:
             unsolved_reasons.append(
                 f"输出轨电容（标称 {condition.cout_nominal_uf} µF / 有效 {condition.cout_effective_uf} µF）已超出手册推荐上限 {max_cout:g} µF，"
                 "无法通过本地小封装 MLCC 替换消除整轨容值超限，请人工核查并削减输出轨大电容。"
             )
-        elif req_eff is None or vout_v is None:
+        elif req_eff_out is None or vout_v is None:
             unsolved_reasons.append("缺少候选输出电容下限或期望输出电压，无法求解输出电容升级。")
         else:
             found_caps = _find_output_cap_upgrades(
                 branch.get("output_caps") or [],
                 vout_v=vout_v,
-                req_eff_uf=req_eff,
-                req_nom_uf=req_nom,
+                req_eff_uf=req_eff_out,
+                req_nom_uf=req_nom_out,
                 max_cout_uf=max_cout,
                 strict_eff=strict_eff,
                 mlcc_catalog=mlcc_cat,
@@ -923,7 +975,7 @@ def solve_ldo_branch_substitution(
             if not found_caps:
                 unsolved_reasons.append(
                     f"输出侧未找到同封装且与板上原件不同、满足耐压≥{max(vout_v * 2.0, 6.3):g}V、保守有效容值下界"
-                    f"{'>' if strict_eff else '≥'}{req_eff:g}µF 的 MLCC 候选。"
+                    f"{'>' if strict_eff else '≥'}{req_eff_out:g}µF 的 MLCC 候选。"
                 )
             else:
                 cap_candidates = found_caps
@@ -934,11 +986,17 @@ def solve_ldo_branch_substitution(
             branch.get("input_caps") or [],
             vin_max_v=float(vin_ref),
             req_nom_uf=cin_req_uf,
+            req_eff_uf=cin_eff_req_uf,
+            strict_eff=cin_strict_eff,
             mlcc_catalog=mlcc_cat,
         )
         if not found_cin:
+            eff_msg = (
+                f"及 {vin_ref:g}V 下有效容值 {'>' if cin_strict_eff else '≥'} {cin_eff_req_uf:g}µF"
+                if cin_eff_req_uf is not None else ""
+            )
             unsolved_reasons.append(
-                f"输入侧电容低于手册推荐下限 CIN ≥ {cin_req_uf:g}µF，且同封装 MLCC 目录中无满足耐压与容值的升级候选。"
+                f"输入侧电容不满足手册推荐下限 CIN ≥ {cin_req_uf:g}µF{eff_msg}，且板上无有效同地网可升级电容或同封装 MLCC 目录中无满足要求的升级候选。"
             )
         else:
             cin_candidates = found_cin
@@ -1008,14 +1066,27 @@ def solve_ldo_branch_substitution(
                 if not trial_changes:
                     continue
                 trial_cond = condition.model_copy(deep=True)
+                trial_ctx = ctx.model_copy(deep=True) if ctx is not None else None
                 if cap_ch is not None:
                     trial_cond.cout_nominal_uf = cap_ch["new_total_cout_nominal_uf"]
                     trial_cond.cout_effective_uf = cap_ch["new_total_cout_effective_uf"]
+                    if trial_ctx is not None:
+                        for c_item in trial_ctx.associated_caps:
+                            if c_item.get("refdes") == cap_ch["refdes"]:
+                                c_item["value"] = f"{cap_ch['new_cap_nominal_uf']:g}uF"
+                                c_item["manufacturer_part"] = cap_ch["to_part"]
+                                c_item["lcsc_part"] = cap_ch.get("to_lcsc")
+                if cin_ch is not None and trial_ctx is not None:
+                    for c_item in trial_ctx.associated_caps:
+                        if c_item.get("refdes") == cin_ch["refdes"]:
+                            c_item["value"] = f"{cin_ch['new_cap_nominal_uf']:g}uF"
+                            c_item["manufacturer_part"] = cin_ch["to_part"]
+                            c_item["lcsc_part"] = cin_ch.get("to_lcsc")
                 if en_ch is not None:
                     trial_cond.en_high_min_v = en_ch["new_en_high_min_v"]
                 trial_cond.source_note = f"{condition.source_note} + branch_solver_joint_peripheral_upgrade"
                 trial_sr = evaluate_ldo_substitution(
-                    original, candidate, trial_cond, ctx, require_thermal_check=require_thermal_check,
+                    original, candidate, trial_cond, trial_ctx, require_thermal_check=require_thermal_check,
                 )
                 # 将完整结构化外围联动计划写入签核对象本身（彻底摆脱脆弱的备注正则解析！）
                 trial_sr.required_peripheral_plan = [

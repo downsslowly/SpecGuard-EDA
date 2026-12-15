@@ -96,6 +96,12 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
             ]
             if missing_p:
                 raise ValueError(f"联合签核主位号 {r.refdes} 缺少必备外围替换位号: {missing_p}")
+    excluded_from_bom = [ref for ref in sorted(replacements) if not snapshot.components[ref].add_into_bom]
+    if excluded_from_bom:
+        raise ValueError(
+            f"签核或联合方案要求替换的关键位号 {excluded_from_bom} 在工程中标记为不入 BOM（Add into BOM=no），"
+            "导出采购清单将漏买关键物料，已阻断导出；请先在工程中恢复该位号入 BOM 后重新签核。"
+        )
     mismatches = check_signoff_board_provenance(snapshot, [by_ref[r] for r in replacements if r in by_ref])
     if mismatches:
         raise ValueError(f"板上原件与签核来源不一致：{mismatches[0]['refdes']}")
@@ -270,6 +276,14 @@ def render_eco_order_markdown(report: EcoAuditReport) -> str:
     cli_steps = (report.diffs.get("cli_steps") or []) if isinstance(report.diffs, dict) else []
     guidance = build_manual_rework_guidance(report.signoff_results)
 
+    is_dry_preview = (not report.success) and (not report.rolled_back) and (not report.errors)
+    status_label = (
+        "SUCCESS"
+        if report.success
+        else ("DRY_RUN_PREVIEW (预检通过，未写盘)" if is_dry_preview else "ROLLED_BACK / PRESERVED")
+    )
+    planned_items = (report.diffs.get("planned_multipart_items") or []) if isinstance(report.diffs, dict) else []
+    planned_replace = (report.diffs.get("planned_replace_refdes") or []) if isinstance(report.diffs, dict) else []
     lines = [
         "# SpecGuard-EDA 工程变更单（ECO）与重开复验审计报告",
         "",
@@ -278,11 +292,24 @@ def render_eco_order_markdown(report: EcoAuditReport) -> str:
         f"- **生成时间**：`{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}`",
         f"- **原始工程目录（只读保全）**：`{report.original_project_dir}`",
         f"- **事务工作副本目录**：`{report.sandbox_project_dir or '未写入（已拦截保全原件）'}`",
-        f"- **事务最终状态**：`{'SUCCESS' if report.success else 'ROLLED_BACK / PRESERVED'}`",
-        f"- **已替换位号**：`{', '.join(report.target_refdes_replaced) or '无'}`",
+        f"- **事务最终状态**：`{status_label}`",
+        f"- **{'计划替换位号（Dry-Run）' if is_dry_preview else '已替换位号'}**：`{', '.join(planned_replace if is_dry_preview else report.target_refdes_replaced) or '无'}`",
         f"- **保留原件位号**：`{', '.join(report.target_refdes_preserved) or '无'}`",
         "",
     ]
+    if planned_items:
+        lines.extend([
+            "### 多物料联动替换计划明细",
+            "",
+            "| 位号 | 角色 | 目标料号 | 目标立创编号 |",
+            "| :--- | :--- | :--- | :--- |",
+            *(
+                f"| `{it.get('refdes')}` | `{it.get('role') or '-'}` | `{it.get('to_part') or '-'}` | `{it.get('to_lcsc') or '-'}` |"
+                for it in planned_items
+                if isinstance(it, dict)
+            ),
+            "",
+        ])
 
     if cli_steps:
         lines.extend([
@@ -421,6 +448,21 @@ def render_signoff_markdown(
             f"- **关联网络**：供电 `{r.supply_net}` ｜ 输出 `{r.output_net}` ｜ 使能 `{r.en_net}` ｜ 地 `{r.gnd_net}`",
             f"- **关联电容**：`{', '.join(r.associated_caps) or '未识别/未提供工程'}`",
             "",
+        ])
+        if r.required_peripheral_plan:
+            lines.extend([
+                "### 联合签核必备外围联动升级清单",
+                "",
+                "| 外围位号 | 角色 | 原器件 / 编号 | 必备目标料号 | 目标立创编号 | 封装 |",
+                "| :--- | :--- | :--- | :--- | :--- | :--- |",
+                *(
+                    f"| `{it.get('refdes')}` | `{it.get('role') or 'peripheral'}` | `{it.get('from_part') or '-'} ({it.get('from_lcsc') or '-'})` | `{it.get('to_part') or '-'}` | `{it.get('to_lcsc') or '-'}` | `{it.get('footprint') or '-'}` |"
+                    for it in r.required_peripheral_plan
+                    if isinstance(it, dict)
+                ),
+                "",
+            ])
+        lines.extend([
             "| 核验项 | 结论 | 量化公式 / 裕量 | 说明与原厂手册依据 |",
             "| :--- | :---: | :--- | :--- |",
         ])
@@ -457,11 +499,13 @@ def render_audit_html(
     eco_section = ""
     if eco_report is not None:
         orig_ok = bool(eco_report.diffs.get("original_digest_unchanged", True))
-        eco_status_html = _bool_badge_html(
-            eco_report.success,
-            label_ok="ECO SUCCESS",
-            label_fail="ROLLED BACK / PRESERVED",
-        )
+        is_dry_preview = (not eco_report.success) and (not eco_report.rolled_back) and (not eco_report.errors)
+        if eco_report.success:
+            eco_status_html = _bool_badge_html(True, label_ok="ECO SUCCESS")
+        elif is_dry_preview:
+            eco_status_html = '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;color:#055160;background:#cff4fc;border:1px solid #9eeaf9;">DRY-RUN PREVIEW</span>'
+        else:
+            eco_status_html = _bool_badge_html(False, label_fail="ROLLED BACK / PRESERVED")
         err_html = ""
         if eco_report.errors:
             items = "".join(f"<li>{html.escape(e)}</li>" for e in eco_report.errors)
@@ -521,6 +565,23 @@ def render_audit_html(
                 f"<td>{html.escape(ck.reason)}{gaps}{ev_badges}</td>"
                 f"</tr>"
             )
+        periph_html = ""
+        if r.required_peripheral_plan:
+            p_rows = "".join(
+                f"<tr><td><code>{html.escape(str(it.get('refdes') or ''))}</code></td>"
+                f"<td><code>{html.escape(str(it.get('role') or 'peripheral'))}</code></td>"
+                f"<td><code>{html.escape(str(it.get('from_part') or '-'))}</code> ({html.escape(str(it.get('from_lcsc') or '-'))})</td>"
+                f"<td><strong><code>{html.escape(str(it.get('to_part') or '-'))}</code></strong></td>"
+                f"<td><strong><code>{html.escape(str(it.get('to_lcsc') or '-'))}</code></strong></td>"
+                f"<td><code>{html.escape(str(it.get('footprint') or '-'))}</code></td></tr>"
+                for it in r.required_peripheral_plan
+                if isinstance(it, dict)
+            )
+            periph_html = (
+                "<div class='alert alert-warn'><strong>联合签核必备外围联动升级清单（执行 ECO 与采购配单必须同步替换以下位号）：</strong>"
+                "<table><thead><tr><th>外围位号</th><th>角色</th><th>原器件</th><th>必备目标料号</th><th>目标立创编号</th><th>封装</th></tr></thead>"
+                f"<tbody>{p_rows}</tbody></table></div>"
+            )
         cards_html.append(f"""
         <section class="card">
           <div class="card-head">
@@ -529,6 +590,7 @@ def render_audit_html(
           </div>
           <p class="summary">{html.escape(r.summary)}</p>
           {''.join('<p class="gap">' + html.escape(w) + '</p>' for w in r.warnings)}
+          {periph_html}
           <div class="meta-grid">
             <div><span class="label">工况来源</span><code>{html.escape(r.condition.source_note)}</code></div>
             <div><span class="label">供电 / 输出网络</span><code>{html.escape(str(r.supply_net))} / {html.escape(str(r.output_net))}</code></div>

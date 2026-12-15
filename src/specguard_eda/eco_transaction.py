@@ -27,6 +27,7 @@ from specguard_eda.models import (
     RefdesSignOffResult,
     SignOffStatus,
 )
+from specguard_eda.part_catalog import resolve_candidate_lcsc
 
 
 def directory_digest(root: Path) -> str:
@@ -136,7 +137,7 @@ def snapshot_fingerprint(snapshot: BoardSnapshot) -> str:
             for ref, comp in sorted(snapshot.components.items())
         ],
         "pcb_components": [
-            (ref, pc.device_name, pc.footprint, pc.layer, pc.x, pc.y, pc.rotation, pc.pad_nets)
+            (ref, pc.device_name, pc.lcsc_part, pc.footprint, pc.layer, pc.x, pc.y, pc.rotation, pc.pad_nets)
             for ref, pc in sorted(snapshot.pcb_components.items())
         ],
     }
@@ -249,6 +250,17 @@ def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, 
                 "sch_device": sc.device_name,
                 "pcb_device": pc.device_name,
             })
+        if (
+            sc.lcsc_part
+            and pc.lcsc_part
+            and sc.lcsc_part.strip().upper() != pc.lcsc_part.strip().upper()
+        ):
+            drifts.append({
+                "kind": "LCSC_MISMATCH_BEFORE_ECO",
+                "refdes": ref,
+                "sch_lcsc": sc.lcsc_part,
+                "pcb_lcsc": pc.lcsc_part,
+            })
         # 校核原理图已有明确网络与 PCB 焊盘网络是否已提前失配
         for pin_num, sch_net in sc.pin_nets.items():
             pcb_net = pc.pad_nets.get(pin_num)
@@ -298,8 +310,9 @@ def _evaluate_reopen_native_audit(
     baseline_step: dict[str, Any],
     *,
     has_pcb: bool,
+    expected_pcb_uuid: Optional[str] = None,
 ) -> tuple[bool, list[str]]:
-    """对客户端重开复验回执执行 fail-closed 检查：缺失任一关键计数字段或任一指标回归均判失败。"""
+    """对客户端重开复验回执执行严格 fail-closed 检查：缺失任一关键计数字段、板级 UUID 错配或任一指标回归均判失败。"""
     issues: list[str] = []
     if not isinstance(reopen_native_audit, dict):
         return False, ["reopen_native_audit 缺失或非对象结构"]
@@ -316,17 +329,15 @@ def _evaluate_reopen_native_audit(
 
     sch_err = _req_int("schDrcErrors")
     sch_warn = _req_int("schDrcWarnings")
+    sch_total = _req_int("schDrcTotal")
     base_err = int(baseline_step.get("drcBeforeErrors", 0) or 0)
     base_warn = int(baseline_step.get("drcBeforeWarnings", 0) or 0)
     if sch_err is not None and sch_err > base_err:
         issues.append(f"SCH DRC 错误回归: {base_err} -> {sch_err}")
     if sch_warn is not None and sch_warn > base_warn:
         issues.append(f"SCH DRC 警告回归: {base_warn} -> {sch_warn}")
-
-    if "schDrcTotal" in reopen_native_audit and reopen_native_audit["schDrcTotal"] is not None:
-        sch_total = reopen_native_audit["schDrcTotal"]
-        if type(sch_total) is not int or sch_total < 0 or sch_total > base_err + base_warn:
-            issues.append(f"SCH DRC 总数回归: baseline={base_err + base_warn}, after={sch_total!r}")
+    if sch_total is not None and sch_total > base_err + base_warn:
+        issues.append(f"SCH DRC 总数回归: baseline={base_err + base_warn}, after={sch_total}")
 
     if has_pcb:
         reopen_pcb_state = reopen_native_audit.get("pcbState")
@@ -335,8 +346,14 @@ def _evaluate_reopen_native_audit(
         elif baseline_step.get("pcbDrcBeforeState") == "passed" and reopen_pcb_state != "passed":
             issues.append(f"PCB 重开状态回归: passed -> {reopen_pcb_state!r}")
 
+        if expected_pcb_uuid:
+            got_uuid = str(reopen_native_audit.get("pcbUuid") or "").strip()
+            if got_uuid != str(expected_pcb_uuid).strip():
+                issues.append(f"PCB 重开回执板 UUID 不符: 期望 {expected_pcb_uuid!r}, 实际 {got_uuid!r}")
+
         pcb_total = _req_int("pcbTotalCount")
         pcb_failed = _req_int("pcbFailedItems")
+        pcb_viol = _req_int("pcbViolationsCount")
         ratlines = _req_int("ratlinesTotal")
         base_pcb_v = int(baseline_step.get("pcbDrcBeforeViolations", 0) or 0)
         base_rat = int(baseline_step.get("ratlinesBefore", 0) or 0)
@@ -344,12 +361,10 @@ def _evaluate_reopen_native_audit(
             issues.append(f"PCB DRC 违例数回归: {base_pcb_v} -> {pcb_total}")
         if pcb_failed is not None and pcb_failed > 0:
             issues.append(f"PCB 重开存在失败检查项: {pcb_failed}")
+        if pcb_viol is not None and pcb_viol > base_pcb_v:
+            issues.append(f"PCB 违例计数回归: baseline={base_pcb_v}, after={pcb_viol}")
         if ratlines is not None and ratlines > base_rat:
             issues.append(f"PCB 重开飞线数回归: {base_rat} -> {ratlines}")
-        if "pcbViolationsCount" in reopen_native_audit and reopen_native_audit["pcbViolationsCount"] is not None:
-            pv = reopen_native_audit["pcbViolationsCount"]
-            if type(pv) is not int or pv < 0 or pv > base_pcb_v:
-                issues.append(f"PCB 违例计数回归: baseline={base_pcb_v}, after={pv!r}")
 
     return len(issues) == 0, issues
 
@@ -539,6 +554,10 @@ def execute_transactional_eco(
         signed_mpns = {r.candidate_part.strip().upper() for r in signoff_results if r.status == SignOffStatus.PASS}
         if not resolved_mpn or signed_mpns != {resolved_mpn}:
             raise LcedaCliError(f"ECO 库目标料号 {resolved_mpn} 与签核候选料号 {sorted(signed_mpns)} 不一致")
+        req_lcsc = candidate_lcsc_or_name.strip().upper()
+        resolved_lcsc = str(cand_dev.get("supplierId") or "").strip().upper()
+        if re.fullmatch(r"C[1-9][0-9]{3,}", req_lcsc) and resolved_lcsc and resolved_lcsc != req_lcsc:
+            raise LcedaCliError(f"ECO 库立创编号 {resolved_lcsc} 与请求编号 {req_lcsc} 不一致")
 
         drc_ok_all = True
         replaced_actual: list[str] = []
@@ -604,7 +623,10 @@ def execute_transactional_eco(
         )
         baseline_step = cli_steps[0]["result"] if cli_steps else {}
         reopen_ok, _reopen_issues = _evaluate_reopen_native_audit(
-            reopen_native_audit, baseline_step, has_pcb=bool(before_snapshot.pcb_files),
+            reopen_native_audit,
+            baseline_step,
+            has_pcb=bool(before_snapshot.pcb_files),
+            expected_pcb_uuid=before_snapshot.pcb_uuid,
         )
         if not reopen_ok:
             drc_ok_all = False
@@ -890,6 +912,7 @@ def execute_multipart_transactional_eco(
     required_peripheral_refdes: Optional[list[str]] = None,
     keep_aborted_staging: bool = False,
     strict_peripheral_plan: bool = False,
+    expected_primary_lcsc: Optional[str] = None,
 ) -> EcoAuditReport:
     """全有或全无（All-or-Nothing）多物料事务级工作副本 ECO（主器件 + 同封装外围阻容联动）。
 
@@ -983,30 +1006,61 @@ def execute_multipart_transactional_eco(
             else:
                 signed_periph_by_ref[pref] = pitem
 
+    exp_prim_lcsc_norm = (
+        expected_primary_lcsc.strip().upper()
+        if expected_primary_lcsc and re.fullmatch(r"C[1-9][0-9]{3,}", expected_primary_lcsc.strip(), re.I)
+        else ""
+    )
     for it in eco_plan_items:
-        if it.get("role") == "primary_ic":
-            pref = it["refdes"]
-            sub_part = str(it.get("to_part") or "").strip()
+        pref = it["refdes"]
+        sub_role = str(it.get("role") or "").strip()
+        sub_part = str(it.get("to_part") or "").strip()
+        sub_lcsc = str(it.get("to_lcsc") or "").strip().upper()
+        if not sub_role:
+            plan_binding_errors.append(f"位号 {pref} 缺少必填 role 字段，已拒绝执行")
+        if not sub_part:
+            plan_binding_errors.append(f"位号 {pref} 缺少必填目标料号 to_part 字段，已拒绝执行")
+        if sub_role == "primary_ic":
             exp_part = sr_by_ref[pref].candidate_part.strip()
             if sub_part and sub_part.casefold() != exp_part.casefold():
                 plan_binding_errors.append(
                     f"主器件 {pref} 计划目标料号 {sub_part} 与签核候选 {exp_part} 不符"
                 )
+            if exp_prim_lcsc_norm and sub_lcsc and sub_lcsc != exp_prim_lcsc_norm:
+                plan_binding_errors.append(
+                    f"主器件 {pref} 计划立创编号 {sub_lcsc} 与请求目标编号 {exp_prim_lcsc_norm} 不符"
+                )
+            if sub_lcsc:
+                try:
+                    resolve_candidate_lcsc(exp_part, sub_lcsc)
+                except ValueError as exc:
+                    plan_binding_errors.append(f"主器件 {pref} 计划立创编号与目录不符: {exc}")
 
     plan_peripherals = [it for it in eco_plan_items if it.get("role") != "primary_ic"]
     plan_peripheral_by_ref = {it["refdes"]: it for it in plan_peripherals}
-    required_peripherals = list(signed_periph_by_ref.keys())
+    signed_periph_keys = list(signed_periph_by_ref.keys())
+    enforce_exact_set = bool(signed_periph_by_ref) or strict_peripheral_plan
+
+    # 绝不允许调用方传入的 required_peripheral_refdes 扩充已签核授权集合；仅可用于补充必选核对或被越权拦截
+    caller_extra_req: list[str] = []
+    required_peripherals = list(signed_periph_keys)
     if required_peripheral_refdes:
         for rr in required_peripheral_refdes:
             tok = str(rr).strip()
-            if tok and tok not in required_peripherals:
+            if not tok:
+                continue
+            if enforce_exact_set and tok not in signed_periph_by_ref:
+                caller_extra_req.append(tok)
+            elif tok not in required_peripherals:
                 required_peripherals.append(tok)
 
     missing_req_peripherals = [p for p in required_peripherals if p not in plan_peripheral_by_ref]
-    enforce_exact_set = bool(signed_periph_by_ref) or strict_peripheral_plan
-    allowed_periph_refs = set(required_peripherals)
+    allowed_periph_refs = set(signed_periph_keys) if enforce_exact_set else set(required_peripherals)
     extra_peripherals = (
-        [p for p in plan_peripheral_by_ref if p not in allowed_periph_refs]
+        list(dict.fromkeys([
+            *[p for p in plan_peripheral_by_ref if p not in allowed_periph_refs],
+            *caller_extra_req,
+        ]))
         if enforce_exact_set
         else []
     )
@@ -1032,7 +1086,7 @@ def execute_multipart_transactional_eco(
                 "expected": signed["to_lcsc"],
                 "actual": sub_lcsc,
             })
-        if signed["role"] and sub_role and sub_role != signed["role"]:
+        if signed["role"] and sub_role != signed["role"]:
             periph_mismatches.append({
                 "refdes": pref,
                 "field": "role",
@@ -1165,6 +1219,10 @@ def execute_multipart_transactional_eco(
                 expected_mpn = sr_by_ref[ref].candidate_part.strip().upper()
                 if not resolved_mpn or resolved_mpn != expected_mpn:
                     raise LcedaCliError(f"主器件 {ref} 库目标料号 {resolved_mpn} 与签核候选 {expected_mpn} 不一致")
+                resolved_lcsc = str(dev.get("supplierId") or "").strip().upper()
+                expected_lcsc = str(item.get("to_lcsc") or exp_prim_lcsc_norm or "").strip().upper()
+                if expected_lcsc and (not resolved_lcsc or resolved_lcsc != expected_lcsc):
+                    raise LcedaCliError(f"主器件 {ref} 库立创编号 {resolved_lcsc or '空'} 与签核计划 {expected_lcsc} 不一致")
             else:
                 resolved_mpn = (dev.get("manufacturerPart") or dev.get("name") or "").strip().upper()
                 expected_mpn = str(item.get("to_part") or "").strip().upper()
@@ -1172,8 +1230,8 @@ def execute_multipart_transactional_eco(
                     raise LcedaCliError(f"外围器件 {ref} 库目标料号 {resolved_mpn} 与签核计划 {expected_mpn} 不一致")
                 resolved_lcsc = str(dev.get("supplierId") or "").strip().upper()
                 expected_lcsc = str(item.get("to_lcsc") or "").strip().upper()
-                if expected_lcsc and resolved_lcsc and resolved_lcsc != expected_lcsc:
-                    raise LcedaCliError(f"外围器件 {ref} 库立创编号 {resolved_lcsc} 与签核计划 {expected_lcsc} 不一致")
+                if expected_lcsc and (not resolved_lcsc or resolved_lcsc != expected_lcsc):
+                    raise LcedaCliError(f"外围器件 {ref} 库立创编号 {resolved_lcsc or '空'} 与签核计划 {expected_lcsc} 不一致")
             resolved_devices[ref] = dev
 
         drc_ok_all = True
@@ -1236,7 +1294,10 @@ def execute_multipart_transactional_eco(
         )
         baseline_step = cli_steps[0]["result"] if cli_steps else {}
         reopen_ok, _reopen_issues = _evaluate_reopen_native_audit(
-            reopen_native_audit, baseline_step, has_pcb=bool(before_snapshot.pcb_files),
+            reopen_native_audit,
+            baseline_step,
+            has_pcb=bool(before_snapshot.pcb_files),
+            expected_pcb_uuid=before_snapshot.pcb_uuid,
         )
         if not reopen_ok:
             drc_ok_all = False

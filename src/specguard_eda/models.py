@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, field_validator
 
 
 class SignOffStatus(str, Enum):
@@ -122,12 +122,16 @@ class DeviceSpecSheet(BaseModel):
 class OperatingCondition(BaseModel):
     """目标位号在具体板卡上的真实运行工况（须标明来源，缺失项不得静默假设）。"""
 
+    model_config = ConfigDict(extra="forbid")
+
     refdes: str
     vin_min_v: Optional[float] = None
     vin_max_v: Optional[float] = None
     vout_expected_v: Optional[float] = None
     iout_max_ma: Optional[float] = None
     en_high_min_v: Optional[float] = None
+    en_high_max_v: Optional[float] = None
+    en_low_min_v: Optional[float] = None
     en_low_max_v: Optional[float] = None
     cout_nominal_uf: Optional[float] = None
     cout_effective_uf: Optional[float] = None
@@ -135,9 +139,19 @@ class OperatingCondition(BaseModel):
     ambient_temp_max_c: Optional[float] = None
     source_note: str = "user_declared"
 
+    @field_validator("refdes")
+    @classmethod
+    def _strip_refdes(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("refdes 不能为空")
+        return s
+
 
 class MosfetOperatingCondition(BaseModel):
     """功率 MOSFET 位号在具体板卡上的真实运行工况（缺失项须留 None 触发人工复核）。"""
+
+    model_config = ConfigDict(extra="forbid")
 
     refdes: str
     channel: Optional[str] = None  # "N" 或 "P"
@@ -149,6 +163,14 @@ class MosfetOperatingCondition(BaseModel):
     pd_budget_w: Optional[float] = None
     ambient_temp_max_c: Optional[float] = None
     source_note: str = "user_declared"
+
+    @field_validator("refdes")
+    @classmethod
+    def _strip_refdes(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("refdes 不能为空")
+        return s
 
 
 class GenericConstraint(BaseModel):

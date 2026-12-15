@@ -762,9 +762,10 @@ class SpecGuardToolSession:
                 result: dict[str, Any] = {"ok": False, "error": f"未知工具: {tool_name}"}
             else:
                 _raw_args = arguments or {}
+                _reg_flag = _raw_args.get("register_signoff", False)
                 _is_signoff_entry = tool_name in {"run_ldo_signoff", "run_mosfet_signoff", "run_generic_signoff"} or (
                     tool_name == "solve_power_branch_eco"
-                    and bool(_raw_args.get("board_uuid") or _raw_args.get("register_signoff"))
+                    and (bool(_raw_args.get("board_uuid")) or _reg_flag is True)
                 )
                 if _is_signoff_entry:
                     self._last_signoff_keys = []
@@ -1340,8 +1341,13 @@ class SpecGuardToolSession:
         if audit_warnings:
             out["warnings"] = [*out.get("warnings", []), *audit_warnings]
 
+        if "register_signoff" in args and type(args["register_signoff"]) is not bool:
+            return {
+                "ok": False,
+                "error": f"register_signoff 必须为严格布尔类型（true/false），禁止传入 {args['register_signoff']!r}",
+            }
         # 若带 board_uuid 或显式 register_signoff=True 且联合求解通过，登记为正式签核批次供多物料 ECO 复用
-        want_register = bool(args.get("register_signoff", False)) or bool(args.get("board_uuid"))
+        want_register = (args.get("register_signoff") is True) or bool(args.get("board_uuid"))
         if want_register and out.get("resolution") == "JOINT_PASS_WITH_PERIPHERAL_ECO" and out.get("post_eco_signoff"):
             post_sr = RefdesSignOffResult(**out["post_eco_signoff"])
             reg = self._record_signoff_results(
@@ -1355,6 +1361,8 @@ class SpecGuardToolSession:
                 applied_overrides=overrides,
                 policy={
                     "require_thermal_check": req_thermal,
+                    "pre_eco_condition": cond.model_dump(mode="json"),
+                    "original_baseline": out.get("original_baseline"),
                     "joint_plan_digest": out.get("joint_plan_digest"),
                     "required_peripheral_refdes": out.get("required_peripheral_refdes") or [],
                 },
@@ -1365,13 +1373,12 @@ class SpecGuardToolSession:
     def _tool_optimize_board_kitting(self, args: dict[str, Any]) -> dict[str, Any]:
         attr_pct = float(args.get("default_attrition_pct", 0.0) or 0.0)
         feeder_loss = int(args.get("default_feeder_loss_qty", 0) or 0)
-        raw_ack = args.get("acknowledge_baseline_risks", False)
-        if type(raw_ack) is not bool:
+        if "acknowledge_baseline_risks" in args and type(args["acknowledge_baseline_risks"]) is not bool:
             return {
                 "ok": False,
-                "error": f"acknowledge_baseline_risks 必须为严格布尔类型（true/false），禁止传入 {raw_ack!r}",
+                "error": f"acknowledge_baseline_risks 必须为严格布尔类型（true/false），禁止传入 {args['acknowledge_baseline_risks']!r}",
             }
-        ack_br = raw_ack
+        ack_br = bool(args.get("acknowledge_baseline_risks", False))
 
         # 模式 1：多板共享库存池联合优化
         if args.get("boards"):
@@ -1442,8 +1449,9 @@ class SpecGuardToolSession:
             pricing_path=args.get("pricing_path"),
         )
 
-        # 对 LDO / MOSFET 均核验原设计基线风险（含原件 REJECT 与 MANUAL_REVIEW 未核验项，保证齐套上界与工程放行上界诚实分离）
+        # 对 LDO / MOSFET 均核验原设计基线风险与板级身份溯源（物理身份错配直接禁用原件，绝不可通过确认基线风险绕过）
         baseline_risk_map: dict[str, tuple[bool, list[str]]] = {}
+        prov_blocked: set[str] = set()
         snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name")) if args.get("project_dir") else None
         if args["category"] == "ldo":
             orig_sheet = extract_datasheet(args["orig_pdf"], args["orig_part"])
@@ -1455,17 +1463,21 @@ class SpecGuardToolSession:
                 )
             for cond_raw in args["conditions"]:
                 cond_obj = OperatingCondition(**cond_raw)
-                if snap is not None and cond_obj.refdes not in snap.components:
-                    baseline_risk_map[cond_obj.refdes] = (True, [f"位号 {cond_obj.refdes} 未出现在板上"])
+                ref_s = cond_obj.refdes.strip()
+                if snap is not None and ref_s not in snap.components:
+                    baseline_risk_map[ref_s] = (True, [f"位号 {ref_s} 未出现在板上"])
+                    prov_blocked.add(ref_s)
                     continue
-                ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+                ctx = locate_refdes_context(snap, ref_s) if (snap and ref_s in snap.components) else None
                 env = analyze_ldo_envelope(
                     orig_eval_sheet, orig_eval_sheet, cond_obj, ctx,
                     require_thermal_check=bool(args.get("require_thermal_check", False)),
                 )
                 ob = env.get("original_baseline") or {}
+                if "board_provenance" in (ob.get("failed_checks") or []):
+                    prov_blocked.add(ref_s)
                 if ob.get("has_baseline_risk"):
-                    baseline_risk_map[cond_obj.refdes] = (True, list(ob.get("baseline_risk_notes") or []))
+                    baseline_risk_map[ref_s] = (True, list(ob.get("baseline_risk_notes") or []))
         elif args["category"] == "mosfet":
             orig_sheet = extract_mosfet_datasheet(args["orig_pdf"], args["orig_part"])
             orig_only_ov = self._collect_overrides_for_pair(orig_sheet, orig_sheet, combined_overrides)
@@ -1476,22 +1488,31 @@ class SpecGuardToolSession:
                 )
             for cond_raw in args["conditions"]:
                 cond_obj = MosfetOperatingCondition(**cond_raw)
-                ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+                ref_s = cond_obj.refdes.strip()
+                if snap is not None and ref_s not in snap.components:
+                    baseline_risk_map[ref_s] = (True, [f"位号 {ref_s} 未出现在板上"])
+                    prov_blocked.add(ref_s)
+                    continue
+                ctx = locate_refdes_context(snap, ref_s) if (snap and ref_s in snap.components) else None
                 self_res = evaluate_multi_mosfet(
-                    orig_eval_sheet, orig_eval_sheet, [cond_obj], {cond_obj.refdes: ctx} if ctx else None,
+                    orig_eval_sheet, orig_eval_sheet, [cond_obj], {ref_s: ctx} if ctx else None,
                 )[0]
                 if snap is not None:
                     apply_board_provenance_gate(snap, [self_res])
+                if any(ck.check_id == "board_provenance" and ck.status == SignOffStatus.REJECT for ck in self_res.checks):
+                    prov_blocked.add(ref_s)
                 if self_res.status != SignOffStatus.PASS:
                     notes = [
                         f"原件 {orig_eval_sheet.part_number} 自检 {ck.check_id} ({ck.status.value}): {ck.reason}"
                         for ck in self_res.checks
                         if ck.status != SignOffStatus.PASS
                     ]
-                    baseline_risk_map[cond_obj.refdes] = (True, notes or [self_res.summary])
+                    baseline_risk_map[ref_s] = (True, notes or [self_res.summary])
 
         placements = build_kitting_placements_from_compare_report(
-            cmp_report, baseline_risk_by_refdes=baseline_risk_map,
+            cmp_report,
+            baseline_risk_by_refdes=baseline_risk_map,
+            provenance_blocked_refdes=prov_blocked,
         )
         inv_dict: dict[str, dict[str, Any]] = {}
         if isinstance(args.get("inventory"), dict):
@@ -1661,13 +1682,13 @@ class SpecGuardToolSession:
             bundle = {
                 "generated_at": datetime.now().isoformat(timespec="seconds"),
                 "signoff_batch_id": self.last_signoff_batch_id,
-                "eco_batch_id": self._last_eco_batch_id,
+                "eco_batch_id": self._last_eco_batch_id if eco_obj is not None else None,
                 "signoff_batch_meta": self._last_signoff_meta,
                 "loaded_sheets": sorted({s.part_number for s in self.sheets.values()}),
                 "manual_attestations": self.manual_overrides,
-                "structured_verdicts": self.structured_verdicts,
+                "structured_verdicts": {r.refdes: r.status.value for r in results},
                 "signoff_results": [r.model_dump(mode="json") for r in results],
-                "last_eco_report": self.last_eco_report,
+                "last_eco_report": eco_obj.model_dump(mode="json") if eco_obj is not None else None,
                 "tool_trace": self.tool_trace,
             }
             trace_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1965,6 +1986,7 @@ class SpecGuardToolSession:
                 dry_run=dry_run,
                 require_bound_snapshot=True,
                 strict_peripheral_plan=True,
+                expected_primary_lcsc=args.get("candidate_lcsc_or_name"),
             )
         else:
             report = execute_transactional_eco(

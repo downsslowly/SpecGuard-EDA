@@ -28,7 +28,7 @@
 
 1. **① 看懂板子接线 & 有源/无源降噪雷达**：选中 `.eprj3` 工程，风险雷达自动把无源器件折叠，主表直指跨轨高危有源组（如 Case 1 仅 1 行 `U3/U7`）；画布标出每颗芯片的供电网与外围电容，一键生成零幻觉工况草案。
 2. **一键体检、通用 IC 与报价对照**。内置 6 家原厂 9 份 PDF。另用 PyMuPDF 现场生成四类非目录 LDO 版式做回归。通用 IC 提供两个独立预设。按 MPS 与 TI 引脚表转录的 `MP1584EN → TPS54331DR` 因脚序冲突被拒绝。虚构的 `DEMO-BUCK-3A → DEMO-BUCK-3A-ALT` 标记为 `synthetic_demo`，用 `capability_ge` 比较保证下限与板上要求。要求从 `2.5 A` 调至 `3.2 A` 时，`3000 mA` 的裕量由 `+0.5 A` 变为 `−0.2 A`，另有 `500 kHz = 0.5 MHz` 的定值示例。也可导入自己的两份结构化规格，选择手册核对引文。离线 CNY 参考报价独立展示，排序按电气安全性决定。
-3. **③ 人工留痕补证 & 立创配单导出**：黄灯项可填写核对人 `reviewer`、页码与说明（≥6 字符）复算，自动存入浏览器 `localStorage` 并支持 JSON 导出给 CLI `--manual-evidence` 复用（单调门控严禁补证覆盖或消除已有 `REJECT`）。在 Web ECO 沙箱运行 Dry-Run，或在 CLI 的 `signoff` / `eco` / `mosfet-signoff` / `mosfet-eco` 四个命令中使用 `--out-bom-csv`，均可一键导出 UTF-8-SIG 立创配单 CSV（联合签核自动拆出必备外围升级位号，自动过滤 `Add into BOM = no` 器件、拦冲突 SKU 并标注结温未核提示）。
+3. **③ 人工留痕补证 & 立创配单导出**：黄灯项可填写核对人 `reviewer`、页码与说明（≥6 字符）复算，自动存入浏览器 `localStorage` 并支持 JSON 导出给 CLI `--manual-evidence` 复用（单调门控严禁补证覆盖或消除已有 `REJECT`）。在 Web ECO 沙箱运行 Dry-Run，或在 CLI 的 `signoff` / `eco` / `mosfet-signoff` / `mosfet-eco` 四个命令中使用 `--out-bom-csv`，均可一键导出标准单物料替换的 UTF-8-SIG 立创配单 CSV；联合外围升级拆出必备外围位号的配单 CSV 由 Agent `solve_power_branch_eco` → `export_signoff_deliverables` 与 Python API `render_lcsc_bom_csv` 导出（自动排除非目标 `Add into BOM = no` 器件、拒绝替换目标为 DNP、拦冲突 SKU 并标注结温未核提示）。
 4. **④ 勾选确认 → 真机自动改板并复检**：勾选确认后在副本中驱动嘉立创EDA专业版完成替换并重开验收，输出可归档的 Markdown / HTML 报告。
 
 ---
@@ -46,7 +46,7 @@
 
 ### 1. 为什么不能只靠“直接问大模型”？（8 厂 11 模型横评 + 3 厂 A/B 消融 + 4-Arm 对照评测）
 - **3 厂商 A/B 消融实测（每组 18 条）**：直接闭卷问 Anthropic `claude-sonnet-5-5`、OpenAI `gpt-6.2-sol`、Google `gemini-4-carbon`，三家模型的**原厂手册版本号溯源全为 `0/18`**、热阻低估达 `-17.8%`、MOSFET Q1 功耗裕量估值最高（`1.15 W`）竟是最低（`0.59 W`）的 **1.95 倍**；挂载 SpecGuard-EDA 后，可审计签核率从 **`0/18 (0%)` 跃升至 `18/18 (100%)`**（详见 `reports/benchmark_live/ablation_matrix.md`）。
-- **4-Arm 开卷对照补充实验（`reports/eval_4arm/4arm_eval_matrix.md`）**：即使由外部预先抽好同款 PDF 关键页与拓扑直接交给 3 家旗舰模型（Anthropic `claude-sonnet-5-5` / Google `gemini-4-carbon` / OpenAI `gpt-6.3-astra`，Arm B），指定结论与数量字段虽匹配 `24/24`，但仍暴露出**非保守边界向上取整**（如 `90.91 °C/W` 致 `Tj = 125.0004 °C > 125 °C`），且无法自主解析 `.eprj3` 工程、无法拦截同名异厂错配，**`3/3` 均无法执行事务级沙箱改板与重开四项硬断言**。
+- **4-Arm 严格匿名开卷对照实验（`reports/eval_4arm/4arm_eval_matrix.md`）**：即使由外部预先抽好同款 PDF 关键页与工况、以 100% 匿名编号 `eval_case_01..08`（SHA-256 `d740735cf8ad7913...`，原始未编辑回答归档于 `reports/eval_4arm/arm_b_blind_live/`）交给 3 家旗舰模型无工具作答（Arm B：OpenAI `gpt-6.3-astra` 8/8、Google `gemini-4-carbon` 8/8、Anthropic `claude-sonnet-5-5` 5/8），合计匹配 **`21/24` (`87.5%`)**、0 次非保守舍入，但在缺少 `Ta`/`CIN` 的匿名题上即出现 `PASS` vs `MANUAL_REVIEW` 跨厂商放行口径漂移，且全部无法自主解析 `.eprj3` 工程、无法拦截同名异厂错配，**`0/3` 具备事务级沙箱改板与重开四项硬断言能力**（早期含非匿名编号的 `arm_b_live/` 仅作历史记录保留，不作盲测结论依据）。
 - **8 家全球厂商 × 11 款模型同例 6 用例实测**：覆盖 **DeepSeek (`deepseek-v4.1-flash`)、智谱 (`glm-5.4`)、MiniMax (`minimax-m4`)、腾讯混元 (`hy4std`)、Kimi (`kimi-k3.1-pro`)、Anthropic (`claude-sonnet-5-5` / `claude-opus-5-5`)、Google (`gemini-4-neon` / `gemini-4-carbon`)、OpenAI (`gpt-6.2-astra` / `gpt-6.2-sol`)**，全部 **6/6 (100%)** 通过工具链与原厂版本核验（合计 **66/66**，10 款记录于 `bbaa115`，智谱记录于同源码 `46e0304`，原始日志全归档于 `reports/benchmark_live/`）。
 
 ### 2. 超越“单点问答”的三大前沿联合求解能力（Web `#frontier` + CLI + MCP 全面打通）
@@ -58,7 +58,7 @@
 - **6 家原厂 9 份真实 PDF 零配置离线抽取**（6 LDO + 3 MOSFET），支持 **4 家厂商 5 款 LDO 候选、2 家厂商 2 款 MOSFET 候选**一键比选（`U7 → AP2112` 推荐输入 `+0.20V` 通过但因缺 `cout_min_uf`/`tj_min`/`tj_max` 转 `MANUAL_REVIEW`）。
 - **MOSFET 严格物理选档与高温降额**：在 `Q1` 的 `3.3V / 1.2A` 下强制按 `VGS_test ≤ VGS_drive_min` 匹配 **`2.5V` 保证档**（`DMG2302U 120 mΩ / +0.6272 W`、`Si2302CDS 75 mΩ / +0.602 W`；历史 `bbaa115` 同引擎日志按 `4.5V` 档计 `+0.6279 W`），并在 `70°C` 工况下强制匹配高温降额档（`Si2302CDS 70°C → 2.1A / 0.46W`）；彻底禁止盲猜 `1=G, 2=S, 3=D`（原件 AO3400A 本地 PDF 缺编号脚序，当前引擎诚实转 `MANUAL_REVIEW`）并隔离同页多封装编号串扰。 MOSFET 先按环境温度选择连续电流和耗散功率档，再用适用的高温保证电阻计算 `I²R`。缺少高温电阻时按 `25°C` 档初筛并提示温漂。
 - **Generic IC 物理单位归一化 & 多 PCB 跨板防复用**：统一 `mA`/`A`、`mV`/`V` 等物理量纲，禁止空约束或纯机械字段冒充电气约束放行 `PASS`；多 PCB 按板名/标题/UUID 唯一绑定，Agent 签核缓存强绑定 `(project_path, board_uuid, refdes, original_mpn, candidate_mpn)` 杜绝跨板误放行。
-- **质量与可复验性**：本地全量回归 **562 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+- **质量与可复验性**：本地全量回归 **574 项通过，0 失败，0 跳过**，v1.0.0 归档的 GitHub Actions 四矩阵 CI（Ubuntu/Windows × Python 3.11/3.12）**4/4 GREEN**，`python scripts/verify_submission.py` 一键离线核验 3 套工程、9 份 PDF、12 张 4800px 原生图 SHA-256、Case 3 双态、故障注入哈希、66/66 横评与 18/18 消融摘要、Skill 及赛事标签，全部 `ALL PASS`。 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 ---
 
