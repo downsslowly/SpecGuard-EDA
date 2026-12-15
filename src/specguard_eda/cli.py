@@ -1,6 +1,6 @@
 """SpecGuard-EDA 统一命令行入口（`specguard`）。
 
-提供 17 个面向硬件工程师与评委复现的子命令：
+提供 18 个面向硬件工程师与评委复现的子命令：
 - `specguard ui`             ：启动零额外依赖本地交互式 Web Workbench 工作台
 - `specguard doctor`         ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
 - `specguard inspect`        ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
@@ -10,13 +10,14 @@
 - `specguard signoff`        ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
 - `specguard envelope`       ：确定性安全工作包络与边界敏感度反推（LDO 最高环温/降额曲线、MOSFET 电流/RDS(on) 预算）
 - `specguard branch-solve`   ：LDO 电源支路联合约束求解与同封装外围阻容联动多物料 ECO 规划
+- `specguard kit-optimize`   ：缺料条件下的整板可交付数量（齐套率）联合优化与多版本 BOM 协同求解
 - `specguard compare`        ：按位号比较多个厂商的 LDO 或 MOSFET 并生成 BOM 策略与参考报价对照
 - `specguard eco`            ：在整目录隔离工作副本执行 LDO 选择性替代料 ECO 与重开四项硬断言审计
 - `specguard mosfet-signoff` ：执行功率 MOSFET 7 项确定性三态签核并生成报告
 - `specguard mosfet-eco`     ：在整目录隔离工作副本执行功率 MOSFET 选择性 ECO 与重开审计
 - `specguard generic-signoff`：面向任意 IC 品类（DC-DC / 运放 / 电平转换等）的通用三态签核
 - `specguard agent`          ：使用任意 OpenAI 兼容模型运行单轮或多轮交互式工具调用 Agent（含宿主带外 ECO 确认门控）
-- `specguard mcp`            ：启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向 Claude Code/Cursor/Codex/T3 Code 暴露全部 19 项工具）
+- `specguard mcp`            ：启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向 Claude Code/Cursor/Codex/T3 Code 暴露全部 20 项工具）
 - `specguard benchmark`      ：跨多家主流大模型厂商运行 6 用例同版本兼容性横评
 """
 from __future__ import annotations
@@ -45,6 +46,12 @@ from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_js
 from specguard_eda.eco_transaction import apply_board_provenance_gate, execute_transactional_eco, render_eco_markdown
 from specguard_eda.envelope_analyzer import analyze_ldo_envelope, analyze_mosfet_envelope
 from specguard_eda.eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context, scan_board_substitution_risks
+from specguard_eda.kitting_optimizer import (
+    build_inventory_from_pricing_catalog,
+    build_kitting_placements_from_compare_report,
+    optimize_multi_board_kitting,
+    optimize_single_board_kitting,
+)
 from specguard_eda.manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
 from specguard_eda.mcp_server import serve_stdio_mcp
 from specguard_eda.models import DeviceSpecSheet, MosfetOperatingCondition, OperatingCondition, RefdesContext, SignOffStatus
@@ -842,6 +849,121 @@ def cmd_branch_solve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_kit_optimize(args: argparse.Namespace) -> int:
+    try:
+        if args.scenario_json:
+            scenario = json.loads(Path(args.scenario_json).read_text(encoding="utf-8-sig"))
+            if "boards" in scenario:
+                payload = optimize_multi_board_kitting(
+                    scenario["boards"],
+                    scenario["inventory"],
+                    default_attrition_pct=float(args.attrition_pct if args.attrition_pct is not None else scenario.get("default_attrition_pct", 0.0)),
+                    default_feeder_loss_qty=int(args.feeder_loss if args.feeder_loss is not None else scenario.get("default_feeder_loss_qty", 0)),
+                    acknowledge_baseline_risks=bool(args.acknowledge_baseline_risks or scenario.get("acknowledge_baseline_risks", False)),
+                )
+            else:
+                payload = optimize_single_board_kitting(
+                    scenario["placements"],
+                    scenario["inventory"],
+                    target_qty=int(args.target_qty if args.target_qty is not None else scenario["target_qty"]),
+                    max_bom_variants=int(args.max_bom_variants if args.max_bom_variants is not None else scenario.get("max_bom_variants", 2)),
+                    board_name=str(scenario.get("board_name") or args.board or "Board1"),
+                    default_attrition_pct=float(args.attrition_pct if args.attrition_pct is not None else scenario.get("default_attrition_pct", 0.0)),
+                    default_feeder_loss_qty=int(args.feeder_loss if args.feeder_loss is not None else scenario.get("default_feeder_loss_qty", 0)),
+                    acknowledge_baseline_risks=bool(args.acknowledge_baseline_risks or scenario.get("acknowledge_baseline_risks", False)),
+                )
+        else:
+            if not (args.orig_pdf and args.orig_part and args.conditions and args.target_qty is not None):
+                raise ValueError("未传 --scenario-json 时，必须提供 --orig-pdf、--orig-part、--conditions 与 --target-qty")
+            overrides = _load_manual_evidence(getattr(args, "manual_evidence", None))
+            raw_conds = json.loads(Path(args.conditions).read_text(encoding="utf-8-sig"))
+            cond_items = raw_conds.get("conditions") if isinstance(raw_conds, dict) else raw_conds
+            cmp_report = compare_candidates(
+                args.category,
+                args.orig_pdf,
+                args.orig_part,
+                cond_items,
+                candidates=args.candidate,
+                datasheets_dir=args.datasheets_dir,
+                project_dir=args.project,
+                board_name=args.board,
+                require_thermal_check=args.require_thermal_check,
+                manual_overrides=overrides or None,
+                pricing_path=args.pricing,
+            )
+            br_map: dict[str, tuple[bool, list[str]]] = {}
+            if args.category == "ldo":
+                orig_sheet = _load_sheet(args.orig_pdf, args.orig_part)
+                snap = load_board_snapshot(args.project, board_name=args.board) if args.project else None
+                for item in cond_items:
+                    cond_obj = OperatingCondition(**item)
+                    ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+                    env = analyze_ldo_envelope(orig_sheet, orig_sheet, cond_obj, ctx, require_thermal_check=args.require_thermal_check)
+                    ob = env.get("original_baseline") or {}
+                    if ob.get("has_baseline_risk"):
+                        br_map[cond_obj.refdes] = (True, list(ob.get("baseline_risk_notes") or []))
+            placements = build_kitting_placements_from_compare_report(cmp_report, baseline_risk_by_refdes=br_map)
+            stock_ov: dict[str, int] = {}
+            for pair in (args.stock_override or []):
+                if "=" not in pair:
+                    raise ValueError(f"--stock-override 格式应为 PART=QTY，收到: {pair!r}")
+                p_name, q_str = pair.split("=", 1)
+                stock_ov[p_name.strip()] = int(q_str.strip())
+            if args.pricing:
+                pricing_cat = load_pricing_catalog(args.pricing)
+                inv = build_inventory_from_pricing_catalog(pricing_cat, stock_overrides=stock_ov)
+            elif stock_ov:
+                inv = {p: {"part_number": p, "available_qty": q} for p, q in stock_ov.items()}
+            else:
+                raise ValueError("必须提供 --pricing 或 --stock-override PART=QTY 作为库存输入")
+            payload = optimize_single_board_kitting(
+                placements,
+                inv,
+                target_qty=int(args.target_qty),
+                max_bom_variants=int(args.max_bom_variants or 2),
+                board_name=str(args.board or (Path(args.project).name if args.project else "Board1")),
+                default_attrition_pct=float(args.attrition_pct or 0.0),
+                default_feeder_loss_qty=int(args.feeder_loss or 0),
+                acknowledge_baseline_risks=bool(args.acknowledge_baseline_risks),
+            )
+    except (ValueError, OSError, KeyError) as exc:
+        console.print(Text(str(exc), style="red"))
+        return 1
+
+    if args.out_json:
+        out_p = Path(args.out_json)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if "plans" in payload:
+        tbl = Table(title=f"SpecGuard-EDA 缺料齐套与多版本 BOM 优化（目标 {payload['target_qty']} 套）")
+        tbl.add_column("方案", style="bold")
+        tbl.add_column("齐套上界", justify="right")
+        tbl.add_column("工程放行", justify="right")
+        tbl.add_column("缺口", justify="right")
+        tbl.add_column("BOM 变体数", justify="right")
+        tbl.add_column("采购总价 (CNY)", justify="right")
+        for key in ("baseline_original", "max_buildable_kitting", "lowest_cost_full_order"):
+            pl = payload["plans"][key]
+            cost_s = f"{pl['total_procurement_cost_cny']:.2f}" if pl["total_procurement_cost_cny"] is not None else "—"
+            tbl.add_row(
+                key,
+                str(pl["kitting_upper_bound_boards"]),
+                str(pl["engineering_cleared_boards"]),
+                str(pl["shortfall_boards"]),
+                str(pl["bom_variant_count"]),
+                cost_s,
+            )
+        console.print(tbl)
+        console.print(f"[bold cyan]{payload['summary']}[/bold cyan]")
+    else:
+        console.print(f"[bold cyan]{payload['summary']}[/bold cyan]")
+    return 0
+
+
 def cmd_ui(args: argparse.Namespace) -> int:
     from specguard_eda.web_workbench import serve_workbench
 
@@ -1035,7 +1157,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ag.add_argument("--out-log", help="保存完整轨迹 JSON 路径")
     p_ag.set_defaults(func=cmd_agent)
 
-    p_mcp = sub.add_parser("mcp", help="启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向外部 AI IDE/CLI 暴露全部 19 项工具）")
+    p_mcp = sub.add_parser("mcp", help="启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向外部 AI IDE/CLI 暴露全部 20 项工具）")
     p_mcp.add_argument("--allow-write-eco", action="store_true", help="显式允许隔离副本写盘 ECO（默认关闭，仅开放 Dry-Run 与只读审查）")
     p_mcp.add_argument("--allowed-dir", action="append", default=[], metavar="DIR", help="限制 MCP Server 可访问的工作目录白名单（可重复）")
     p_mcp.set_defaults(func=cmd_mcp)
@@ -1070,6 +1192,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_bs.add_argument("--out-json", help="输出结构化支路求解 JSON 路径")
     p_bs.add_argument("--json", action="store_true", help="直接向 stdout 打印结构化 JSON")
     p_bs.set_defaults(func=cmd_branch_solve)
+
+    p_ko = sub.add_parser("kit-optimize", help="缺料条件下的整板可交付数量（齐套率）联合优化与多版本 BOM 协同求解")
+    p_ko.add_argument("--scenario-json", help="直接模式/多板共享库存场景 JSON 路径（可选；省略时走联算模式）")
+    p_ko.add_argument("--category", choices=("ldo", "mosfet"), default="ldo")
+    p_ko.add_argument("--orig-pdf", help="联算模式：原器件 PDF 手册路径")
+    p_ko.add_argument("--orig-part", help="联算模式：原器件完整订货料号")
+    p_ko.add_argument("--conditions", help="联算模式：逐位号工况 JSON 文件路径")
+    p_ko.add_argument("--project", help="联算模式：关联 .eprj3 工程目录")
+    p_ko.add_argument("--board", help="可选，板名、标题或 UUID")
+    p_ko.add_argument("--candidate", action="append", type=_compare_candidate, metavar="PDF::PART[::LCSC]",
+                      help="可重复指定候选 PDF、料号与可选立创编号")
+    p_ko.add_argument("--datasheets-dir", default="datasheets", help="默认候选手册目录")
+    p_ko.add_argument("--pricing", metavar="FILE", help="离线参考报价/库存 JSON 或 CSV 文件路径")
+    p_ko.add_argument("--stock-override", action="append", metavar="PART=QTY",
+                      help="覆盖指定料号的可用库存颗数，例如 TPS7A2033PDBVR=100（可重复）")
+    p_ko.add_argument("--target-qty", type=int, help="目标生产套数")
+    p_ko.add_argument("--max-bom-variants", type=int, default=2, help="最大允许 BOM 变体数（默认 2）")
+    p_ko.add_argument("--attrition-pct", type=float, default=None, help="贴片损耗百分比（默认 0）")
+    p_ko.add_argument("--feeder-loss", type=int, default=None, help="飞达抛料余量颗数（默认 0）")
+    p_ko.add_argument("--require-thermal-check", action="store_true", help="仅 LDO：强制要求结温核验")
+    p_ko.add_argument("--acknowledge-baseline-risks", action="store_true", help="显式确认已处置原设计基线风险")
+    p_ko.add_argument("--manual-evidence", metavar="JSON", help="工程师人工核对补证 JSON 路径")
+    p_ko.add_argument("--out-json", help="输出结构化齐套求解 JSON 路径")
+    p_ko.add_argument("--json", action="store_true", help="直接向 stdout 打印结构化 JSON")
+    p_ko.set_defaults(func=cmd_kit_optimize)
 
     p_ui = sub.add_parser("ui", help="启动零依赖本地交互式 Web Workbench 工作台")
     p_ui.add_argument("--repo-root", default=".", help="SpecGuard-EDA 工程根目录（默认当前目录）")

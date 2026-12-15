@@ -569,7 +569,7 @@ def test_branch_solver_agent_mcp_and_cli_integration(tmp_path: Path, capsys: pyt
     resp = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert resp is not None
     tool_names = [t["name"] for t in resp["result"]["tools"]]
-    assert len(tool_names) == 19
+    assert len(tool_names) == 20
     assert "solve_power_branch_eco" in tool_names
 
     # 3. CLI `specguard branch-solve`

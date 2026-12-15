@@ -63,7 +63,7 @@ def test_ui_cli_forwards_every_authorized_project(monkeypatch):
     assert cli.main(["ui", "--repo-root", str(ROOT), "--project", str(LDO), "--project", str(MOS)]) == 0
     assert called["extra_projects"] == [str(LDO), str(MOS)]
     subcommands = cli.build_parser()._subparsers._group_actions[0].choices
-    assert len(subcommands) == 17 and {"scan", "generic-signoff", "envelope", "branch-solve", "mcp"} <= set(subcommands)
+    assert len(subcommands) == 18 and {"scan", "generic-signoff", "envelope", "branch-solve", "kit-optimize", "mcp"} <= set(subcommands)
 
 
 @pytest.mark.parametrize("part,code", [("TLV75533PDBVR", "C404027"), ("Si2302CDS-T1-GE3", "C10488"),

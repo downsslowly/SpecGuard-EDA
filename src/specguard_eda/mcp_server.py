@@ -1,6 +1,6 @@
 """SpecGuard-EDA 零外部依赖 Stdio JSON-RPC 2.0 MCP Server。
 
-将 SpecGuard-EDA 的全部 19 项确定性硬件审查、安全工作包络反推、电源支路外围联动求解、多厂商比选与事务级沙箱 ECO 工具
+将 SpecGuard-EDA 的全部 20 项确定性硬件审查、安全工作包络反推、电源支路外围联动求解、缺料齐套多版本 BOM 求解、多厂商比选与事务级沙箱 ECO 工具
 以标准 Model Context Protocol (MCP) 形式暴露给任意主流 AI 宿主客户端
 （Claude Code、Cursor、Codex、T3 Code、Cline、Cherry Studio 等）。
 

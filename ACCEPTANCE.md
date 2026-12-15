@@ -12,7 +12,7 @@
 
 **验收口径**
 
-本地 CLI 共 17 个子命令（含 `generic-signoff`、`envelope`、`branch-solve` 与 `mcp`），Agent 与 MCP Server 统一暴露 19 项确定性工具（含电源支路外围阻容联动求解与多物料原子事务 ECO、受限正交旋角 0°/90°/180°/270° 铜区覆盖等价证明、原设计基线风险与联合可行域反推、`signoff_batch_id` 全链批次追踪、宿主带外写盘 ECO 门控与 `--allowed-dir` 目录白名单）。以下路径使用当前工作树与临时工程副本验收。
+本地 CLI 共 18 个子命令（含 `generic-signoff`、`envelope`、`branch-solve`、`kit-optimize` 与 `mcp`），Agent 与 MCP Server 统一暴露 20 项确定性工具（含缺料整板齐套与多版本 BOM/多板共享库存联合优化、电源支路外围阻容联动求解与多物料原子事务 ECO、受限正交旋角 0°/90°/180°/270° 铜区覆盖等价证明、原设计基线风险与联合可行域反推、`signoff_batch_id` 全链批次追踪、宿主带外写盘 ECO 门控与 `--allowed-dir` 目录白名单）。以下路径使用当前工作树与临时工程副本验收。
 
 | 入口 | 核对结果 |
 | --- | --- |

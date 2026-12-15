@@ -30,6 +30,12 @@ from specguard_eda.eprj3_parser import (
     locate_refdes_context,
     scan_board_substitution_risks,
 )
+from specguard_eda.kitting_optimizer import (
+    build_inventory_from_pricing_catalog,
+    build_kitting_placements_from_compare_report,
+    optimize_multi_board_kitting,
+    optimize_single_board_kitting,
+)
 from specguard_eda.manual_evidence import (
     apply_manual_overrides,
     assert_manual_overrides_did_not_clear_reject,
@@ -73,7 +79,8 @@ SYSTEM_PROMPT = """你是 SpecGuard-EDA（板级替代料适配审查与事务�
 2. **绝不凭空假设板卡工况**：每个位号仅传入工程师提供的工况。LDO 的输入范围、输出电压、负载、EN 电平、有效输出电容或 MOSFET 的漏源电压、负载电流、栅极驱动如有缺失，应传 `null`，依据工具列出的缺证项向工程师追问。MOSFET 最高环境温度用于核对 ID 与 PD 的稳态降额档。若给出 LDO 最高环境温度，必须传入 `ambient_temp_max_c`，并依据 `thermal_tj` 核验结温热裕量。
 3. **严格隔离额定值等级与人工补证单调护栏**：绝不将 `Absolute Maximum Ratings`（绝对最大值）当作 `Recommended Operating Conditions`（推荐工作条件）；绝不将 `Typical`（典型值）当作 `Guaranteed Min/Max`（保证边界）。所有定量裕量与三态结论必须以对应签核工具返回值为依据。当且仅当工程师明确提供带核对人（`reviewer`）与核对依据（`note`）的原厂核查结果时，才可通过 `apply_manual_attestations` 补齐 `MANUAL_REVIEW` 缺口；严禁尝试用人工补证消除任何已有 `REJECT`。
 4. **同料不同位号逐个审查、安全包络反推与电源支路外围联动**：板上多个同料号位号（如 `U3` 与 `U7`、`Q1` 与 `Q2`）可能处于不同供电轨与负载工况，必须逐位号独立传入各自工况并分别给出结论；严禁因为 `U3` 通过而把 `U7` 一并放行。当工程师询问"最高能扛几度 / 85°C 最多带多大电流 / 临界裕量在哪 / 为什么不通过怎么改"时，调用 `analyze_operating_envelope` 给出确定性安全工作包络与降额曲线；当 LDO 直接替换仅因外围输出电容（`cout_stability`）或 EN 分压门限（`en_threshold`）受阻时，调用 `solve_power_branch_eco` 沿真实 `.eprj3` 电源支路求解同封装外围阻容联动升级与多物料 ECO 计划（本征硬越限与缺证绝不强行放行）。
-5. **事务级安全 ECO 与一键交付**：取得目标工程的 `board_uuid` 并在签核工具中传入。默认先执行 `execute_sandbox_eco(dry_run=true)` 预检；只有当用户明确要求真实改版且通过宿主带外确认门控（`allow_write_eco` 或终端/客户端带外回调）时，才可执行 `dry_run=false` 沙箱写盘 ECO；对于 `REJECT` 与 `MANUAL_REVIEW` 位号，绝不得改版，必须明确告知保留原件且原工程零改动。需要配单与审计归档时，调用 `export_signoff_deliverables` 导出全板拆分立创 BOM CSV、Markdown/HTML 审计报告与可复现轨迹 JSON；可用 `get_session_audit_state` 查看当前会话取证与待补证进度。
+5. **缺料齐套优化与多版本 BOM 协同**：当工程师询问"手头原件只有 X 颗、替代料有 Y 颗，最多能交付多少套板子 / 怎么拆 BOM 版本最省钱"时，调用 `optimize_board_kitting` 执行严格服从电气 PASS 硬约束的整数齐套求解（`REJECT` 与 `MANUAL_REVIEW` 绝不因缺料或低价计入可交付套数，并严格区分物理齐套上界与未解除原设计基线风险的工程放行套数）。
+6. **事务级安全 ECO 与一键交付**：取得目标工程的 `board_uuid` 并在签核工具中传入。默认先执行 `execute_sandbox_eco(dry_run=true)` 预检；只有当用户明确要求真实改版且通过宿主带外确认门控（`allow_write_eco` 或终端/客户端带外回调）时，才可执行 `dry_run=false` 沙箱写盘 ECO；对于 `REJECT` 与 `MANUAL_REVIEW` 位号，绝不得改版，必须明确告知保留原件且原工程零改动。需要配单与审计归档时，调用 `export_signoff_deliverables` 导出全板拆分立创 BOM CSV、Markdown/HTML 审计报告与可复现轨迹 JSON；可用 `get_session_audit_state` 查看当前会话取证与待补证进度。
 
 回答风格要求：使用简洁、专业、结构化的中文硬件工程表述，清晰列出每个位号的结论（`PASS` / `REJECT` / `MANUAL_REVIEW`）、量化裕量公式、原厂手册章节与页码引用、缺证清单及下一步建议。"""
 
@@ -309,6 +316,38 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     },
                 },
                 "required": ["original_part", "candidate_part", "condition", "project_dir"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "optimize_board_kitting",
+            "description": "缺料条件下的整板可交付数量（齐套率）联合优化与多版本 BOM 协同求解器：严格服从逐位号电气 PASS 硬约束（绝不因缺货或低价放行 REJECT 或计入 MANUAL_REVIEW），支持单板多变体与多板共享库存池、MOQ、包装倍数、贴片损耗与阶梯价，输出原 BOM 基线、最大齐套方案与最低成本方案，并分离物理齐套上界与未解除原设计基线风险的工程放行套数。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_qty": {"type": "integer", "description": "单板模式目标生产套数（多板模式在 boards 每项中提供）"},
+                    "max_bom_variants": {"type": "integer", "description": "允许的最大 BOM 变体数（默认 2）"},
+                    "board_name": {"type": "string", "description": "可选，板名或 UUID"},
+                    "default_attrition_pct": {"type": "number", "description": "可选，默认贴片损耗百分比（如 5 表示 5%）"},
+                    "default_feeder_loss_qty": {"type": "integer", "description": "可选，默认飞达抛料余量颗数"},
+                    "acknowledge_baseline_risks": {"type": "boolean", "description": "是否已获工程师签核确认保留原件的基线热风险（默认 false，未确认时工程放行套数严格为 0）"},
+                    "placements": {"type": "array", "items": {"type": "object"}, "description": "直接模式：单板逐位号电气准入选项列表"},
+                    "boards": {"type": "array", "items": {"type": "object"}, "description": "多板共享库存模式：多块板卡配置列表"},
+                    "inventory": {"type": "object", "description": "直接/多板模式：按料号索引的库存与阶梯价字典"},
+                    "category": {"type": "string", "enum": ["ldo", "mosfet"], "description": "联算模式：自动调用多候选比选的器件品类"},
+                    "orig_pdf": {"type": "string", "description": "联算模式：原件 PDF 路径"},
+                    "orig_part": {"type": "string", "description": "联算模式：原件完整料号"},
+                    "conditions": {"type": "array", "items": {"type": "object"}, "description": "联算模式：逐位号工况列表"},
+                    "candidates": {"type": "array", "items": {"type": "object"}, "description": "联算模式：可选候选列表"},
+                    "datasheets_dir": {"type": "string", "description": "联算模式：默认候选手册目录（默认 datasheets）"},
+                    "project_dir": {"type": "string", "description": "联算模式：可选 .eprj3 工程目录"},
+                    "require_thermal_check": {"type": "boolean", "description": "联算模式：是否强制要求 LDO 结温核验"},
+                    "pricing_path": {"type": "string", "description": "联算模式：离线参考报价/库存 JSON 或 CSV 路径"},
+                    "stock_overrides": {"type": "object", "description": "联算模式：按料号覆盖真实可用库存颗数（如 {'TPS7A2033PDBVR': 100, 'TLV75533PDBVR': 100}）"},
+                    "manual_overrides": {"type": "array", "items": {"type": "object"}, "description": "可选，人工核对补证列表"},
+                },
             },
         },
     },
@@ -687,6 +726,7 @@ class SpecGuardToolSession:
                 "apply_manual_attestations": self._tool_apply_manual_attestations,
                 "analyze_operating_envelope": self._tool_analyze_operating_envelope,
                 "solve_power_branch_eco": self._tool_solve_power_branch_eco,
+                "optimize_board_kitting": self._tool_optimize_board_kitting,
                 "export_signoff_deliverables": self._tool_export_signoff_deliverables,
                 "get_session_audit_state": self._tool_get_session_audit_state,
                 "search_lcsc_device": self._tool_search_lcsc_device,
@@ -1222,6 +1262,129 @@ class SpecGuardToolSession:
             out["warnings"] = [*out.get("warnings", []), *audit_warnings]
         return out
 
+    def _tool_optimize_board_kitting(self, args: dict[str, Any]) -> dict[str, Any]:
+        attr_pct = float(args.get("default_attrition_pct", 0.0) or 0.0)
+        feeder_loss = int(args.get("default_feeder_loss_qty", 0) or 0)
+        ack_br = bool(args.get("acknowledge_baseline_risks", False))
+
+        # 模式 1：多板共享库存池联合优化
+        if args.get("boards"):
+            inv = args.get("inventory")
+            if not isinstance(inv, dict):
+                return {"ok": False, "error": "多板共享库存模式必须提供 inventory 字典"}
+            return optimize_multi_board_kitting(
+                args["boards"],
+                inv,
+                default_attrition_pct=attr_pct,
+                default_feeder_loss_qty=feeder_loss,
+                acknowledge_baseline_risks=ack_br,
+            )
+
+        # 模式 2：单板直接传入 placements + inventory
+        if args.get("placements"):
+            inv = args.get("inventory")
+            if not isinstance(inv, dict):
+                return {"ok": False, "error": "placements 模式必须提供 inventory 字典"}
+            if args.get("target_qty") is None:
+                return {"ok": False, "error": "请提供 target_qty（目标生产套数）"}
+            return optimize_single_board_kitting(
+                args["placements"],
+                inv,
+                target_qty=int(args["target_qty"]),
+                max_bom_variants=int(args.get("max_bom_variants", 2)),
+                board_name=str(args.get("board_name") or "Board1"),
+                default_attrition_pct=attr_pct,
+                default_feeder_loss_qty=feeder_loss,
+                acknowledge_baseline_risks=ack_br,
+            )
+
+        # 模式 3：端到端联算模式（先跑确定性 compare_candidates + 原设计基线风险核验，再做齐套求解）
+        required_keys = ("category", "orig_pdf", "orig_part", "conditions", "target_qty")
+        missing = [k for k in required_keys if args.get(k) is None]
+        if missing:
+            return {
+                "ok": False,
+                "error": f"optimize_board_kitting 需提供 placements/boards+inventory，或提供完整联算参数（缺少 {missing}）",
+            }
+        self._check_path_allowed(args["orig_pdf"])
+        if args.get("project_dir"):
+            self._check_path_allowed(args["project_dir"])
+        if args.get("pricing_path"):
+            self._check_path_allowed(args["pricing_path"])
+        if args.get("candidates"):
+            for entry in args["candidates"]:
+                if isinstance(entry, dict) and (entry.get("pdf_path") or entry.get("pdf")):
+                    self._check_path_allowed(entry.get("pdf_path") or entry.get("pdf"))
+        else:
+            self._check_path_allowed(args.get("datasheets_dir", "datasheets"))
+
+        combined_overrides = list(self.manual_overrides)
+        if args.get("manual_overrides"):
+            combined_overrides.extend(normalize_manual_overrides(list(args["manual_overrides"])))
+
+        cmp_report = compare_candidates(
+            args["category"],
+            args["orig_pdf"],
+            args["orig_part"],
+            args["conditions"],
+            candidates=args.get("candidates"),
+            datasheets_dir=args.get("datasheets_dir", "datasheets"),
+            project_dir=args.get("project_dir"),
+            board_name=args.get("board_name"),
+            require_thermal_check=bool(args.get("require_thermal_check", False)),
+            manual_overrides=combined_overrides or None,
+            pricing_path=args.get("pricing_path"),
+        )
+
+        # 对 LDO 额外核验原设计基线风险（保证齐套上界与工程放行上界诚实分离）
+        baseline_risk_map: dict[str, tuple[bool, list[str]]] = {}
+        if args["category"] == "ldo":
+            orig_sheet = extract_datasheet(args["orig_pdf"], args["orig_part"])
+            snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name")) if args.get("project_dir") else None
+            for cond_raw in args["conditions"]:
+                cond_obj = OperatingCondition(**cond_raw)
+                ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+                env = analyze_ldo_envelope(
+                    orig_sheet, orig_sheet, cond_obj, ctx,
+                    require_thermal_check=bool(args.get("require_thermal_check", False)),
+                )
+                ob = env.get("original_baseline") or {}
+                if ob.get("has_baseline_risk"):
+                    baseline_risk_map[cond_obj.refdes] = (True, list(ob.get("baseline_risk_notes") or []))
+
+        placements = build_kitting_placements_from_compare_report(
+            cmp_report, baseline_risk_by_refdes=baseline_risk_map,
+        )
+        inv_dict: dict[str, dict[str, Any]] = {}
+        if isinstance(args.get("inventory"), dict):
+            inv_dict = dict(args["inventory"])
+        elif args.get("pricing_path"):
+            pricing_cat = load_pricing_catalog(args["pricing_path"])
+            stock_ov = {
+                str(k): int(v) for k, v in (args.get("stock_overrides") or {}).items()
+            }
+            inv_dict = build_inventory_from_pricing_catalog(pricing_cat, stock_overrides=stock_ov)
+        elif args.get("stock_overrides"):
+            inv_dict = {
+                str(k): {"part_number": str(k), "available_qty": int(v)}
+                for k, v in args["stock_overrides"].items()
+            }
+        else:
+            return {"ok": False, "error": "联算模式需提供 inventory、pricing_path 或 stock_overrides 中的至少一项库存来源"}
+
+        result = optimize_single_board_kitting(
+            placements,
+            inv_dict,
+            target_qty=int(args["target_qty"]),
+            max_bom_variants=int(args.get("max_bom_variants", 2)),
+            board_name=str(args.get("board_name") or cmp_report.get("orig_part") or "Board1"),
+            default_attrition_pct=attr_pct,
+            default_feeder_loss_qty=feeder_loss,
+            acknowledge_baseline_risks=ack_br,
+        )
+        result["compare_strategy_summary"] = cmp_report.get("strategy_summary")
+        return result
+
     def _tool_compare_candidate_substitutes(self, args: dict[str, Any]) -> dict[str, Any]:
         self._check_path_allowed(args["orig_pdf"])
         if args.get("project_dir"):
@@ -1703,6 +1866,23 @@ def _summarize_tool_result(tool_name: str, result: dict[str, Any]) -> dict[str, 
             "joint_verdict": result.get("joint_verdict"),
             "peripheral_change_count": len(result.get("peripheral_changes") or []),
             "eco_item_count": len(result.get("multi_part_eco_plan") or []),
+        }
+    if tool_name == "optimize_board_kitting":
+        if "plans" in result:
+            mk = (result.get("plans") or {}).get("max_buildable_kitting") or {}
+            base = (result.get("plans") or {}).get("baseline_original") or {}
+            return {
+                "target_qty": result.get("target_qty"),
+                "baseline_boards": base.get("kitting_upper_bound_boards"),
+                "max_kitting_boards": mk.get("kitting_upper_bound_boards"),
+                "engineering_cleared_boards": mk.get("engineering_cleared_boards"),
+                "rescued_boards": result.get("kitting_rescued_boards"),
+            }
+        return {
+            "board_count": result.get("board_count"),
+            "total_target_boards": result.get("total_target_boards"),
+            "total_kitting_upper_bound_boards": result.get("total_kitting_upper_bound_boards"),
+            "global_inventory_conserved": result.get("global_inventory_conserved"),
         }
     if tool_name == "apply_manual_attestations":
         return {"stored_count": result.get("stored_count")}
