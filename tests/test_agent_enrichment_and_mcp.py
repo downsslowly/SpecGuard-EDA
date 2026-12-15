@@ -1,4 +1,4 @@
-"""Agent 18 工具闭环、宿主带外 ECO 确认门控、安全工作包络反推与零依赖 MCP Server 回归测试。"""
+"""Agent 19 工具闭环、宿主带外 ECO 确认门控、安全工作包络反推、支路外围求解与零依赖 MCP Server 回归测试。"""
 from __future__ import annotations
 
 import io
@@ -99,7 +99,7 @@ def test_mosfet_envelope_case2_q1_and_q2():
 
 
 def test_agent_session_new_tools_pricing_compare_and_deliverables(tmp_path: Path):
-    assert len(TOOL_DEFINITIONS) == 18
+    assert len(TOOL_DEFINITIONS) == 19
     session = SpecGuardToolSession()
     project = str(CASES_DIR / "Case1_Industrial_DualLDO_Board")
     pricing_file = str(CASES_DIR / "pricing" / "sample_lcsc_quotes.json")
@@ -415,7 +415,7 @@ def test_mcp_server_ndjson_and_content_length_protocols(tmp_path: Path):
     assert by_id[1]["result"]["protocolVersion"] == "2025-03-26"
     assert by_id[1]["result"]["serverInfo"]["name"] == "specguard-eda"
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 18
+    assert len(by_id[3]["result"]["tools"]) == 19
     assert by_id[4]["result"]["isError"] is False
     assert by_id[4]["result"]["structuredContent"]["high_risk_groups"] == 1
     assert by_id[7]["result"]["isError"] is False

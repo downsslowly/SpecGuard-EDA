@@ -18,6 +18,7 @@ from typing import Any, Callable, NamedTuple, Optional
 
 from openai import OpenAI
 
+from specguard_eda.branch_solver import solve_ldo_branch_substitution
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.compare_engine import DEFAULT_LDO_CANDIDATES, DEFAULT_MOSFET_CANDIDATES, compare_candidates
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
@@ -71,7 +72,7 @@ SYSTEM_PROMPT = """你是 SpecGuard-EDA（板级替代料适配审查与事务�
 1. **先雷达巡检与工况起草，再按品类取证**：拿到 `.eprj3` 工程后，优先调用 `scan_board_risks` 排查全板同料多位号的供电轨分叉风险，并可用 `draft_operating_conditions` 从原理图网络名与关联电容自动起草工况草案及追问清单。LDO 使用 `extract_datasheet_specs` 抽取原件与候选件原厂 PDF（或证据 JSON），再调用 `run_ldo_signoff`；功率 MOSFET 使用 `extract_mosfet_specs` 抽取两份原厂 PDF，再调用 `run_mosfet_signoff`；多厂商候选横评使用 `compare_candidate_substitutes`（支持传入 `pricing_path` 做离线参考价格对比，但价格绝不覆盖电气安全排序）。规格均须可追溯至手册版本与页码。
 2. **绝不凭空假设板卡工况**：每个位号仅传入工程师提供的工况。LDO 的输入范围、输出电压、负载、EN 电平、有效输出电容或 MOSFET 的漏源电压、负载电流、栅极驱动如有缺失，应传 `null`，依据工具列出的缺证项向工程师追问。MOSFET 最高环境温度用于核对 ID 与 PD 的稳态降额档。若给出 LDO 最高环境温度，必须传入 `ambient_temp_max_c`，并依据 `thermal_tj` 核验结温热裕量。
 3. **严格隔离额定值等级与人工补证单调护栏**：绝不将 `Absolute Maximum Ratings`（绝对最大值）当作 `Recommended Operating Conditions`（推荐工作条件）；绝不将 `Typical`（典型值）当作 `Guaranteed Min/Max`（保证边界）。所有定量裕量与三态结论必须以对应签核工具返回值为依据。当且仅当工程师明确提供带核对人（`reviewer`）与核对依据（`note`）的原厂核查结果时，才可通过 `apply_manual_attestations` 补齐 `MANUAL_REVIEW` 缺口；严禁尝试用人工补证消除任何已有 `REJECT`。
-4. **同料不同位号逐个审查与安全包络反推**：板上多个同料号位号（如 `U3` 与 `U7`、`Q1` 与 `Q2`）可能处于不同供电轨与负载工况，必须逐位号独立传入各自工况并分别给出结论；严禁因为 `U3` 通过而把 `U7` 一并放行。当工程师询问"最高能扛几度 / 85°C 最多带多大电流 / 临界裕量在哪 / 为什么不通过怎么改"时，调用 `analyze_operating_envelope` 给出确定性安全工作包络与降额曲线。
+4. **同料不同位号逐个审查、安全包络反推与电源支路外围联动**：板上多个同料号位号（如 `U3` 与 `U7`、`Q1` 与 `Q2`）可能处于不同供电轨与负载工况，必须逐位号独立传入各自工况并分别给出结论；严禁因为 `U3` 通过而把 `U7` 一并放行。当工程师询问"最高能扛几度 / 85°C 最多带多大电流 / 临界裕量在哪 / 为什么不通过怎么改"时，调用 `analyze_operating_envelope` 给出确定性安全工作包络与降额曲线；当 LDO 直接替换仅因外围输出电容（`cout_stability`）或 EN 分压门限（`en_threshold`）受阻时，调用 `solve_power_branch_eco` 沿真实 `.eprj3` 电源支路求解同封装外围阻容联动升级与多物料 ECO 计划（本征硬越限与缺证绝不强行放行）。
 5. **事务级安全 ECO 与一键交付**：取得目标工程的 `board_uuid` 并在签核工具中传入。默认先执行 `execute_sandbox_eco(dry_run=true)` 预检；只有当用户明确要求真实改版且通过宿主带外确认门控（`allow_write_eco` 或终端/客户端带外回调）时，才可执行 `dry_run=false` 沙箱写盘 ECO；对于 `REJECT` 与 `MANUAL_REVIEW` 位号，绝不得改版，必须明确告知保留原件且原工程零改动。需要配单与审计归档时，调用 `export_signoff_deliverables` 导出全板拆分立创 BOM CSV、Markdown/HTML 审计报告与可复现轨迹 JSON；可用 `get_session_audit_state` 查看当前会话取证与待补证进度。
 
 回答风格要求：使用简洁、专业、结构化的中文硬件工程表述，清晰列出每个位号的结论（`PASS` / `REJECT` / `MANUAL_REVIEW`）、量化裕量公式、原厂手册章节与页码引用、缺证清单及下一步建议。"""
@@ -282,6 +283,32 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     },
                 },
                 "required": ["category", "original_part", "candidate_part", "condition"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "solve_power_branch_eco",
+            "description": "电源支路联合约束求解与多物料外围联动 ECO 规划器：沿真实 .eprj3 原理图与 PCB 焊盘网络提取 LDO 输入/输出电容与 EN 分压拓扑，输出四态结论（DIRECT_PASS / JOINT_PASS_WITH_PERIPHERAL_ECO / INFEASIBLE / MANUAL_REVIEW）。仅当本征硬指标全过且仅因外围输出电容或 EN 分压受阻时，在同焊盘封装（不改 PCB 走线拓扑）约束下求解外围阻容升级并经确定性引擎二次签核复算后生成多物料 ECO 计划。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "original_part": {"type": "string", "description": "会话中已抽取的原 LDO 完整料号"},
+                    "candidate_part": {"type": "string", "description": "会话中已抽取的候选 LDO 完整料号"},
+                    "condition": {"type": "object", "description": "目标位号的运行工况对象（结构同 run_ldo_signoff 单条工况）"},
+                    "project_dir": {"type": "string", "description": "关联 .eprj3 工程目录路径（用于解析真实电源支路输入/输出电容与 EN 网络）"},
+                    "board_name": {"type": "string", "description": "可选，多 PCB 工程时指定 Board 名称或 UUID"},
+                    "candidate_lcsc": {"type": "string", "description": "可选，指定候选器件立创编号（如 C404027）"},
+                    "require_thermal_check": {"type": "boolean", "description": "是否强制要求结温热裕量核验（默认 false）"},
+                    "peripheral_catalog_path": {"type": "string", "description": "可选，工程师自定义原厂 MLCC/电阻目录 JSON 路径（覆盖保守参考目录）"},
+                    "manual_overrides": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": "可选，附加人工核对补证条目（受单调防滥用护栏约束）",
+                    },
+                },
+                "required": ["original_part", "candidate_part", "condition", "project_dir"],
             },
         },
     },
@@ -659,6 +686,7 @@ class SpecGuardToolSession:
                 "draft_operating_conditions": self._tool_draft_operating_conditions,
                 "apply_manual_attestations": self._tool_apply_manual_attestations,
                 "analyze_operating_envelope": self._tool_analyze_operating_envelope,
+                "solve_power_branch_eco": self._tool_solve_power_branch_eco,
                 "export_signoff_deliverables": self._tool_export_signoff_deliverables,
                 "get_session_audit_state": self._tool_get_session_audit_state,
                 "search_lcsc_device": self._tool_search_lcsc_device,
@@ -1144,6 +1172,56 @@ class SpecGuardToolSession:
             return out
         return analyze_mosfet_envelope(orig_sheet, cand_sheet, cond_m, ctx)
 
+    def _tool_solve_power_branch_eco(self, args: dict[str, Any]) -> dict[str, Any]:
+        orig_sheet = self.sheets.get(args["original_part"]) or self.sheets.get("original")
+        cand_sheet = self.sheets.get(args["candidate_part"]) or self.sheets.get("candidate")
+        if not orig_sheet or not cand_sheet:
+            return {"ok": False, "error": "请先调用 extract_datasheet_specs 抽取原件和候选件手册规格"}
+
+        snap = self._load_board(args)
+        if snap is None:
+            return {"ok": False, "error": "solve_power_branch_eco 需要提供有效的 project_dir 以解析真实电源支路拓扑"}
+
+        cond_raw = args.get("condition")
+        if not isinstance(cond_raw, dict) or not cond_raw.get("refdes"):
+            return {"ok": False, "error": "condition 必须为包含 refdes 的单个工况对象"}
+        cond = OperatingCondition(**cond_raw)
+        if cond.refdes not in snap.components:
+            return {"ok": False, "error": f"工程 {snap.board_name} 中不存在位号 {cond.refdes}"}
+
+        peripheral_catalog: Optional[dict[str, Any]] = None
+        if args.get("peripheral_catalog_path"):
+            cat_path = self._check_path_allowed(args["peripheral_catalog_path"])
+            peripheral_catalog = json.loads(Path(cat_path).read_text(encoding="utf-8-sig"))
+
+        req_thermal = bool(args.get("require_thermal_check", False))
+        overrides = self._collect_overrides_for_pair(orig_sheet, cand_sheet, args.get("manual_overrides"))
+        orig_u, cand_u = orig_sheet, cand_sheet
+        audit_warnings: list[str] = []
+        if overrides:
+            ctx = locate_refdes_context(snap, cond.refdes)
+            base_res = evaluate_multi_refdes(
+                orig_sheet, cand_sheet, [cond], {cond.refdes: ctx}, require_thermal_check=req_thermal,
+            )
+            orig_u, cand_u, audit_warnings = apply_manual_overrides(orig_sheet, cand_sheet, "ldo", overrides)
+            upd_res = evaluate_multi_refdes(
+                orig_u, cand_u, [cond], {cond.refdes: ctx}, require_thermal_check=req_thermal,
+            )
+            assert_manual_overrides_did_not_clear_reject(base_res, upd_res)
+
+        out = solve_ldo_branch_substitution(
+            orig_u,
+            cand_u,
+            cond,
+            snapshot=snap,
+            candidate_lcsc=args.get("candidate_lcsc"),
+            require_thermal_check=req_thermal,
+            peripheral_catalog=peripheral_catalog,
+        )
+        if audit_warnings:
+            out["warnings"] = [*out.get("warnings", []), *audit_warnings]
+        return out
+
     def _tool_compare_candidate_substitutes(self, args: dict[str, Any]) -> dict[str, Any]:
         self._check_path_allowed(args["orig_pdf"])
         if args.get("project_dir"):
@@ -1616,6 +1694,15 @@ def _summarize_tool_result(tool_name: str, result: dict[str, Any]) -> dict[str, 
             "verdict": result.get("verdict"),
             "ta_max_safe_c": env.get("ta_max_safe_c"),
             "id_rms_max_by_pd_a": env.get("id_rms_max_by_pd_a"),
+        }
+    if tool_name == "solve_power_branch_eco":
+        return {
+            "refdes": result.get("refdes"),
+            "resolution": result.get("resolution"),
+            "direct_verdict": result.get("direct_verdict"),
+            "joint_verdict": result.get("joint_verdict"),
+            "peripheral_change_count": len(result.get("peripheral_changes") or []),
+            "eco_item_count": len(result.get("multi_part_eco_plan") or []),
         }
     if tool_name == "apply_manual_attestations":
         return {"stored_count": result.get("stored_count")}

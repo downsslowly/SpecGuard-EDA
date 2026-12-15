@@ -84,9 +84,9 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
 <details>
-<summary>点击展开更多 CLI 与 MCP 接入命令（16 个子命令 + 18 项 Agent/MCP 工具：含安全工作包络与基线风险反推、交互式多轮审查与免额外 SDK 的 Stdio MCP Server）</summary>
+<summary>点击展开更多 CLI 与 MCP 接入命令（17 个子命令 + 19 项 Agent/MCP 工具：含安全工作包络与基线风险反推、电源支路外围阻容联动求解、交互式多轮审查与免额外 SDK 的 Stdio MCP Server）</summary>
 
-CLI 共 **16 个子命令**（新增 `envelope` 安全工作包络/原设计基线风险/联合可行域反推与 `mcp` 免额外 MCP SDK 依赖的 Stdio MCP Server），Agent 与 MCP 统一暴露 **18 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`export_signoff_deliverables`、`get_session_audit_state`），所有签核、确认、ECO 与交付包均绑定唯一不可混淆的 `signoff_batch_id`，并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；`dry_run=true` 仅复制隔离工作副本并生成预检计划、不调用编辑器改盘；支持 `--allowed-dir` 目录白名单）。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope` 均支持 `--manual-evidence <json>`（人工留痕补证复用），`signoff`/`compare`/`eco` 等支持 `--pricing <json|csv>`（离线参考报价/库存）与 `--out-bom-csv` 导出全板配单。
+CLI 共 **17 个子命令**（新增 `branch-solve` 电源支路联合约束求解与多物料外围联动 ECO 规划、`envelope` 安全工作包络/原设计基线风险/联合可行域反推与 `mcp` 免额外 MCP SDK 依赖的 Stdio MCP Server），Agent 与 MCP 统一暴露 **19 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`solve_power_branch_eco`、`export_signoff_deliverables`、`get_session_audit_state`），所有签核、确认、ECO 与交付包均绑定唯一不可混淆的 `signoff_batch_id`，并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；`dry_run=true` 仅复制隔离工作副本并生成预检计划、不调用编辑器改盘；支持 `--allowed-dir` 目录白名单）。`branch-solve` 沿真实 `.eprj3` 电源支路自动识别输入/输出电容与 EN 分压拓扑，区分 `DIRECT_PASS` / `JOINT_PASS_WITH_PERIPHERAL_ECO` / `INFEASIBLE` / `MANUAL_REVIEW` 四态，仅在器件本征硬指标全过且仅因外围输出电容或 EN 分压受阻时，在同封装不改走线拓扑约束下联算外围阻容升级并经确定性引擎二次签核复算后生成全有或全无多物料事务 ECO 计划（MLCC 偏压有效容值参考目录已显式声明来源并支持自定义 `--peripheral-catalog` 覆盖）。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope`、`branch-solve` 均支持 `--manual-evidence <json>`（人工留痕补证复用），`signoff`/`compare`/`eco` 等支持 `--pricing <json|csv>`（离线参考报价/库存）与 `--out-bom-csv` 导出全板配单。
 
 ```powershell
 # 作为标准 MCP Server 接入 Claude Code / Cursor / Codex / T3 Code（零额外依赖，默认只读+Dry-Run）
@@ -98,6 +98,13 @@ CLI 共 **16 个子命令**（新增 `envelope` 安全工作包络/原设计基�
 # 确定性安全工作包络与边界敏感度反推（反推最高允许环温 Ta_max 与 25/45/65/85°C 降额极限）
 .\.venv\Scripts\specguard.exe envelope `
   --category ldo `
+  --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR `
+  --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR `
+  --conditions cases/conditions/case3_dual_u3_u7.json `
+  --project cases/Case1_Industrial_DualLDO_Board
+
+# 电源支路联合约束求解与同封装外围阻容联动多物料 ECO 规划
+.\.venv\Scripts\specguard.exe branch-solve `
   --orig-pdf datasheets/tps7a20.pdf --orig-part TPS7A2033PDBVR `
   --cand-pdf datasheets/tlv755p.pdf --cand-part TLV75533PDBVR `
   --conditions cases/conditions/case3_dual_u3_u7.json `

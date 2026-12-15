@@ -1,6 +1,6 @@
 """SpecGuard-EDA 统一命令行入口（`specguard`）。
 
-提供 16 个面向硬件工程师与评委复现的子命令：
+提供 17 个面向硬件工程师与评委复现的子命令：
 - `specguard ui`             ：启动零额外依赖本地交互式 Web Workbench 工作台
 - `specguard doctor`         ：检查嘉立创EDA CLI 连接状态、版本与本地运行环境
 - `specguard inspect`        ：解析 `.eprj3` 整目录工程（BOM、器件实例、目标位号拓扑）
@@ -9,13 +9,14 @@
 - `specguard pdf-search`     ：面向任意中英文原厂 PDF 的通用额定值/引脚证据检索
 - `specguard signoff`        ：执行固定输出 LDO 10 项（含 thermal_tj）确定性三态签核并生成报告
 - `specguard envelope`       ：确定性安全工作包络与边界敏感度反推（LDO 最高环温/降额曲线、MOSFET 电流/RDS(on) 预算）
+- `specguard branch-solve`   ：LDO 电源支路联合约束求解与同封装外围阻容联动多物料 ECO 规划
 - `specguard compare`        ：按位号比较多个厂商的 LDO 或 MOSFET 并生成 BOM 策略与参考报价对照
 - `specguard eco`            ：在整目录隔离工作副本执行 LDO 选择性替代料 ECO 与重开四项硬断言审计
 - `specguard mosfet-signoff` ：执行功率 MOSFET 7 项确定性三态签核并生成报告
 - `specguard mosfet-eco`     ：在整目录隔离工作副本执行功率 MOSFET 选择性 ECO 与重开审计
 - `specguard generic-signoff`：面向任意 IC 品类（DC-DC / 运放 / 电平转换等）的通用三态签核
 - `specguard agent`          ：使用任意 OpenAI 兼容模型运行单轮或多轮交互式工具调用 Agent（含宿主带外 ECO 确认门控）
-- `specguard mcp`            ：启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向 Claude Code/Cursor/Codex/T3 Code 暴露全部 18 项工具）
+- `specguard mcp`            ：启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向 Claude Code/Cursor/Codex/T3 Code 暴露全部 19 项工具）
 - `specguard benchmark`      ：跨多家主流大模型厂商运行 6 用例同版本兼容性横评
 """
 from __future__ import annotations
@@ -37,6 +38,7 @@ from specguard_eda.benchmark_models import (
     load_providers_config,
     run_benchmark_suite,
 )
+from specguard_eda.branch_solver import solve_ldo_branch_substitution
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.compare_engine import compare_candidates, render_compare_html, render_compare_markdown, validate_conditions
 from specguard_eda.datasheet_evidence import extract_datasheet, load_evidence_json
@@ -753,6 +755,93 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_branch_solve(args: argparse.Namespace) -> int:
+    try:
+        overrides = _load_manual_evidence(getattr(args, "manual_evidence", None))
+        snap = load_board_snapshot(args.project, board_name=args.board)
+        orig = _load_sheet(args.orig_pdf, args.orig_part)
+        cand = _load_sheet(args.cand_pdf, args.cand_part)
+        conditions = _load_conditions(args.conditions)
+        peripheral_catalog = (
+            json.loads(Path(args.peripheral_catalog).read_text(encoding="utf-8-sig"))
+            if getattr(args, "peripheral_catalog", None)
+            else None
+        )
+        contexts = {}
+        for cond in conditions:
+            if cond.refdes not in snap.components:
+                raise ValueError(f"工程中没有位号 {cond.refdes}")
+            contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
+        audit_warnings: list[str] = []
+        if overrides:
+            base_res = evaluate_multi_refdes(
+                orig, cand, conditions, contexts=contexts, require_thermal_check=args.require_thermal_check,
+            )
+            orig, cand, audit_warnings = apply_manual_overrides(orig, cand, "ldo", overrides)
+            upd_res = evaluate_multi_refdes(
+                orig, cand, conditions, contexts=contexts, require_thermal_check=args.require_thermal_check,
+            )
+            assert_manual_overrides_did_not_clear_reject(base_res, upd_res)
+
+        solutions = []
+        for cond in conditions:
+            sol = solve_ldo_branch_substitution(
+                orig,
+                cand,
+                cond,
+                snapshot=snap,
+                candidate_lcsc=args.candidate_lcsc,
+                require_thermal_check=args.require_thermal_check,
+                peripheral_catalog=peripheral_catalog,
+            )
+            if audit_warnings:
+                sol["warnings"] = [*sol.get("warnings", []), *audit_warnings]
+            solutions.append(sol)
+    except (ValueError, OSError) as exc:
+        console.print(Text(str(exc), style="red"))
+        return 1
+
+    payload = {
+        "project_name": snap.project_name,
+        "board_name": snap.board_name,
+        "original_part": orig.part_number,
+        "candidate_part": cand.part_number,
+        "solutions": solutions,
+    }
+    if args.out_json:
+        out_p = Path(args.out_json)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    tbl = Table(title="SpecGuard-EDA 电源支路联合约束求解与多物料 ECO 规划")
+    tbl.add_column("位号", style="bold")
+    tbl.add_column("直接签核")
+    tbl.add_column("联合判定")
+    tbl.add_column("外围联动改动")
+    tbl.add_column("多物料 ECO 计划")
+    tbl.add_column("说明")
+    color_map = {
+        "DIRECT_PASS": "green",
+        "JOINT_PASS_WITH_PERIPHERAL_ECO": "cyan",
+        "INFEASIBLE": "red",
+        "MANUAL_REVIEW": "yellow",
+    }
+    for sol in solutions:
+        res = sol["resolution"]
+        c = color_map.get(res, "white")
+        periph = ", ".join(
+            f"{ch['refdes']}:{ch.get('from_value') or ch.get('from_part')}->{ch.get('to_value') or ch['to_part']}"
+            for ch in (sol.get("peripheral_changes") or [])
+        ) or "无"
+        plan_s = " + ".join(item["refdes"] for item in (sol.get("multi_part_eco_plan") or [])) or "保留原件"
+        tbl.add_row(sol["refdes"], sol["direct_verdict"], f"[{c}]{res}[/{c}]", periph, plan_s, sol["summary"])
+    console.print(tbl)
+    return 0
+
+
 def cmd_ui(args: argparse.Namespace) -> int:
     from specguard_eda.web_workbench import serve_workbench
 
@@ -946,7 +1035,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ag.add_argument("--out-log", help="保存完整轨迹 JSON 路径")
     p_ag.set_defaults(func=cmd_agent)
 
-    p_mcp = sub.add_parser("mcp", help="启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向外部 AI IDE/CLI 暴露全部 18 项工具）")
+    p_mcp = sub.add_parser("mcp", help="启动零外部依赖 Stdio JSON-RPC 2.0 MCP Server（向外部 AI IDE/CLI 暴露全部 19 项工具）")
     p_mcp.add_argument("--allow-write-eco", action="store_true", help="显式允许隔离副本写盘 ECO（默认关闭，仅开放 Dry-Run 与只读审查）")
     p_mcp.add_argument("--allowed-dir", action="append", default=[], metavar="DIR", help="限制 MCP Server 可访问的工作目录白名单（可重复）")
     p_mcp.set_defaults(func=cmd_mcp)
@@ -965,6 +1054,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_env.add_argument("--out-json", help="输出结构化安全包络 JSON 路径")
     p_env.add_argument("--json", action="store_true", help="直接向 stdout 打印结构化 JSON")
     p_env.set_defaults(func=cmd_envelope)
+
+    p_bs = sub.add_parser("branch-solve", help="LDO 电源支路联合约束求解与同封装外围阻容联动多物料 ECO 规划")
+    p_bs.add_argument("--orig-pdf", required=True, help="原器件 PDF 手册或证据 JSON 路径")
+    p_bs.add_argument("--orig-part", required=True, help="原器件完整订货料号")
+    p_bs.add_argument("--cand-pdf", required=True, help="候选器件 PDF 手册或证据 JSON 路径")
+    p_bs.add_argument("--cand-part", required=True, help="候选器件完整订货料号")
+    p_bs.add_argument("--conditions", required=True, help="逐位号工况 JSON 文件路径")
+    p_bs.add_argument("--project", required=True, help="关联 .eprj3 工程目录（必填，用于解析真实电源支路）")
+    p_bs.add_argument("--board", help="可选，精确匹配板名、标题或 UUID")
+    p_bs.add_argument("--candidate-lcsc", help="可选，指定候选器件立创编号")
+    p_bs.add_argument("--manual-evidence", metavar="JSON", help="工程师人工核对补证 JSON 文件路径")
+    p_bs.add_argument("--peripheral-catalog", metavar="JSON", help="可选，自定义原厂 MLCC/电阻目录 JSON 路径")
+    p_bs.add_argument("--require-thermal-check", action="store_true", help="强制要求结温核验")
+    p_bs.add_argument("--out-json", help="输出结构化支路求解 JSON 路径")
+    p_bs.add_argument("--json", action="store_true", help="直接向 stdout 打印结构化 JSON")
+    p_bs.set_defaults(func=cmd_branch_solve)
 
     p_ui = sub.add_parser("ui", help="启动零依赖本地交互式 Web Workbench 工作台")
     p_ui.add_argument("--repo-root", default=".", help="SpecGuard-EDA 工程根目录（默认当前目录）")
