@@ -544,3 +544,166 @@ def test_cli_envelope_and_interactive_agent_session(tmp_path: Path, capsys):
     assert len(res["turns"]) == 1
     assert res["final_answer"] == "已收到工况并完成审查。"
     assert any('"eco_policy"' in line for line in outputs)
+
+
+def test_ldo_envelope_joint_feasibility_empty_region_and_dimensionless_bottleneck():
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+
+    u3_25 = OperatingCondition(
+        refdes="U3",
+        vin_min_v=4.5,
+        vin_max_v=5.25,
+        vout_expected_v=3.3,
+        iout_max_ma=220.0,
+        en_high_min_v=1.8,
+        en_low_max_v=0.15,
+        cout_nominal_uf=2.2,
+        cout_effective_uf=1.4,
+        ambient_temp_max_c=25.0,
+    )
+    res_25 = analyze_ldo_envelope(orig, cand, u3_25)
+    assert res_25["verdict"] == "PASS"
+    # 不得将完全匹配的 vout_nom (0 V) 错判为最紧瓶颈；25°C 下结温利用率 99.31% 才是真正最紧项
+    assert res_25["tightest_bottleneck"]["check_id"] == "thermal_tj"
+    assert res_25["tightest_bottleneck"]["utilization_pct"] == pytest.approx(99.31, abs=0.05)
+
+    res_85 = analyze_ldo_envelope(orig, cand, u3_25.model_copy(update={"ambient_temp_max_c": 85.0}))
+    assert res_85["verdict"] == "REJECT"
+    jf = res_85["joint_feasibility"]
+    assert jf["feasible_at_current_condition"] is False
+    assert jf["vin_lower_bound_v"] == 4.5
+    assert jf["feasible_by_lowering_vin_only"] is False
+    assert jf["feasible_by_lowering_iout_only"] is True
+    assert jf["required_candidate_rtheta_ja_max_c_per_w"] == 93.24
+    assert any("可行域为空" in c for c in jf["conflicting_constraints"])
+    assert any("可行域为空" in r and "88.76" in r and "93.24" in r for r in res_85["recommendations"])
+
+
+def test_ldo_envelope_original_baseline_risk_u7_and_substitution_delta():
+    orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
+    cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
+
+    u7_no_ta = OperatingCondition(
+        refdes="U7",
+        vin_min_v=4.5,
+        vin_max_v=5.80,
+        vout_expected_v=3.3,
+        iout_max_ma=220.0,
+        en_high_min_v=1.8,
+        en_low_max_v=0.15,
+        cout_nominal_uf=2.2,
+        cout_effective_uf=1.4,
+    )
+    res_no_ta = analyze_ldo_envelope(orig, cand, u7_no_ta)
+    base = res_no_ta["original_baseline"]
+    assert base["part_number"] == "TPS7A2033PDBVR"
+    assert base["ta_max_safe_c"] == 22.09
+    assert base["tj_est_at_25c"] == pytest.approx(127.91, abs=0.05)
+    assert base["has_baseline_risk"] is True
+    assert any("原设计基线热风险" in n for n in base["baseline_risk_notes"])
+    delta = res_no_ta["substitution_delta"]
+    assert delta["new_risks_introduced"] == ["vin_rec_max"]
+    assert delta["ta_max_safe_delta_c"] == pytest.approx(-24.20, abs=0.05)
+
+    res_25 = analyze_ldo_envelope(orig, cand, u7_no_ta.model_copy(update={"ambient_temp_max_c": 25.0}))
+    assert res_25["original_baseline"]["verdict"] == "REJECT"
+    assert res_25["original_baseline"]["failed_checks"] == ["thermal_tj"]
+    assert res_25["substitution_delta"]["persistent_baseline_risks"] == ["thermal_tj"]
+    assert res_25["substitution_delta"]["new_risks_introduced"] == ["vin_rec_max"]
+
+
+def test_agent_signoff_batch_id_consistency_and_mismatch_guard(tmp_path: Path):
+    session = SpecGuardToolSession()
+    project = str(CASES_DIR / "Case1_Industrial_DualLDO_Board")
+    conds = json.loads((CASES_DIR / "conditions" / "case3_dual_u3_u7.json").read_text(encoding="utf-8"))["conditions"]
+
+    b_uuid = session.dispatch("inspect_eprj3_board", {"project_dir": project})["board_uuid"]
+    assert session.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tps7a20.pdf"), "part_number": "TPS7A2033PDBVR", "role": "original"})["ok"]
+    assert session.dispatch("extract_datasheet_specs", {"pdf_path": str(DATASHEETS_DIR / "tlv755p.pdf"), "part_number": "TLV75533PDBVR", "role": "candidate"})["ok"]
+
+    so1 = session.dispatch(
+        "run_ldo_signoff",
+        {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": conds,
+            "project_dir": project,
+            "board_uuid": b_uuid,
+        },
+    )
+    batch1 = so1["signoff_batch_id"]
+    assert isinstance(batch1, str) and batch1.startswith("sgb_") and len(batch1) == 20
+
+    state = session.dispatch("get_session_audit_state", {})
+    assert state["last_signoff_batch_id"] == batch1
+
+    # 错配 signoff_batch_id 必须拒绝跨批次 ECO
+    mismatch = session.dispatch(
+        "execute_sandbox_eco",
+        {
+            "project_dir": project,
+            "board_uuid": b_uuid,
+            "candidate_lcsc_or_name": "C404027",
+            "sandbox_root": str(tmp_path / "sb_bad"),
+            "dry_run": True,
+            "signoff_batch_id": "sgb_0000000000000000",
+        },
+    )
+    assert mismatch["ok"] is False
+    assert "不匹配" in mismatch["error"]
+
+    # 未确认计划摘要应携带批次号、料号与未核热学提示
+    need_cfm = session.dispatch(
+        "execute_sandbox_eco",
+        {
+            "project_dir": project,
+            "board_uuid": b_uuid,
+            "candidate_lcsc_or_name": "C404027",
+            "sandbox_root": str(tmp_path / "sb_plan"),
+            "dry_run": False,
+            "user_confirmed": False,
+            "signoff_batch_id": batch1,
+        },
+    )
+    assert need_cfm["ok"] is False and need_cfm["confirmation_required"] is True
+    assert need_cfm["plan"]["signoff_batch_id"] == batch1
+    assert need_cfm["plan"]["thermal_unverified_refdes"] == ["U3"]
+
+    # 匹配批次号执行 dry_run 并导出交付包，确认全链一致
+    dry = session.dispatch(
+        "execute_sandbox_eco",
+        {
+            "project_dir": project,
+            "board_uuid": b_uuid,
+            "candidate_lcsc_or_name": "C404027",
+            "sandbox_root": str(tmp_path / "sb_ok"),
+            "dry_run": True,
+            "signoff_batch_id": batch1,
+        },
+    )
+    assert dry["ok"] is True
+    assert dry["signoff_batch_id"] == batch1
+    assert dry["execution_mode"] == "sandbox_copy_preview_dry_run"
+
+    exp1 = session.dispatch("export_signoff_deliverables", {"out_dir": str(tmp_path / "out1")})
+    assert exp1["ok"] is True and exp1["signoff_batch_id"] == batch1
+    trace1 = json.loads(Path(exp1["written_files"]["agent_trace_json"]).read_text(encoding="utf-8"))
+    assert trace1["signoff_batch_id"] == batch1
+    assert trace1["eco_batch_id"] == batch1
+
+    # 工况变更后生成不同批次号
+    conds_25 = [dict(c, ambient_temp_max_c=25.0) for c in conds]
+    so2 = session.dispatch(
+        "run_ldo_signoff",
+        {
+            "original_part": "TPS7A2033PDBVR",
+            "candidate_part": "TLV75533PDBVR",
+            "conditions": conds_25,
+            "project_dir": project,
+            "board_uuid": b_uuid,
+        },
+    )
+    batch2 = so2["signoff_batch_id"]
+    assert batch2 != batch1
+    assert session.dispatch("get_session_audit_state", {})["last_signoff_batch_id"] == batch2

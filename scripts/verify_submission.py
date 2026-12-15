@@ -404,8 +404,12 @@ def _find_git() -> str | None:
     found = shutil.which("git")
     if found:
         return found
-    portable = Path(r"D:\workbuddy\versions\5.12.3\resources\vendor\PortableGit\cmd\git.exe")
-    return str(portable) if portable.is_file() else None
+    versions_dir = Path(r"D:\workbuddy\versions")
+    if versions_dir.is_dir():
+        candidates = sorted(versions_dir.glob(r"*\resources\vendor\PortableGit\cmd\git.exe"))
+        if candidates:
+            return str(candidates[-1])
+    return None
 
 
 def _check_g5(repo: Path) -> dict[str, Any]:

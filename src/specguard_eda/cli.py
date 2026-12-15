@@ -586,10 +586,21 @@ def cmd_mosfet_eco(args: argparse.Namespace) -> int:
 
 
 def _terminal_oob_eco_confirm(plan: dict) -> bool:
+    orig_str = ", ".join(plan.get("original_parts") or []) or "—"
+    cand_str = ", ".join(plan.get("candidate_parts") or []) or "—"
     console.print(
-        f"\n[bold yellow]宿主带外 ECO 写盘确认[/bold yellow]：将在隔离副本（{plan['sandbox_root']}）"
-        f"仅替换 [green]{plan['pass_refdes']}[/green]，保留原件 [red]{plan['preserve_refdes'] or '无'}[/red]（原工程绝不改动）。"
+        f"\n[bold yellow]宿主带外 ECO 写盘确认[/bold yellow]\n"
+        f"  签核批次: [cyan]{plan.get('signoff_batch_id') or '—'}[/cyan]\n"
+        f"  工程 / PCB: {plan.get('project_dir')} · {plan.get('board_name')} ({plan.get('pcb_uuid')})\n"
+        f"  替换物料: {orig_str} → {cand_str} (目标库标识: {plan.get('candidate_lcsc_or_name')})\n"
+        f"  隔离副本目录: {plan['sandbox_root']}（原工程绝不改动）\n"
+        f"  计划替换位号: [green]{plan['pass_refdes']}[/green] | 保留原件位号: [red]{plan['preserve_refdes'] or '无'}[/red]"
     )
+    unverified = plan.get("thermal_unverified_refdes") or []
+    if unverified:
+        scopes = plan.get("signoff_scopes") or {}
+        detail = ", ".join(f"{r}({scopes.get(r) or '未核热学'})" for r in unverified)
+        console.print(f"  [bold red]⚠ 风险提示[/bold red]：以下 PASS 位号尚未完成高温热学全量核验：{detail}")
     ans = input("请输入 YES 确认执行隔离副本写盘 ECO（其他任意输入取消）: ").strip()
     return ans == "YES"
 

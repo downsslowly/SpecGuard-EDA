@@ -10,16 +10,16 @@
 
 画好电路板正准备量产，突然遇到 **“芯片缺货 / 停产 / 需要换便宜替代料”**，你敢直接按封装一样换上去吗？
 
-来看一个每个硬件工程师都遇过的**真实翻车场景**：
-一块工业电源板上用了**两颗一模一样的 3.3V 稳压芯片（位号 `U3` 和 `U7`）**，在采购表（BOM）里合写成同一行 `× 2`。同事找来一颗封装完全相同、更便宜的替代芯片（TI `TLV75533PDBVR`），看到手册封面写着 **“最大电压 6.0V”**，拍胸脯说：“封装一样、6V 耐压，两颗一起全换了吧！”
+来看一个每个硬件工程师都遇过的**真实换料风险场景**：
+一块工业电源板上用了**两颗一模一样的 3.3V 稳压芯片（位号 `U3` 和 `U7`）**，在采购表（BOM）里合写成同一行 `× 2`。同事找来一颗封装完全相同、更便宜的替代芯片（TI `TLV75533PDBVR`），看到手册绝对最大额定值表标称 **“最大电压 6.0V”**，拍胸脯说：“封装一样、6V 耐压，两颗一起全换了吧！”
 
-**如果真的直接全换，板子通电就会出大事故。SpecGuard-EDA 会直接读你的嘉立创工程和原厂 PDF，瞬间拦住三个隐形坑：**
+**如果直接全换，`U7` 将超出推荐工作上限长期运行，失去原厂规格与可靠性保证。SpecGuard-EDA 会直接读你的嘉立创工程和原厂 PDF，瞬间拦住三个隐形坑（并同步核查原设计基线风险）：**
 
 | 隐形坑 | 普通人工 / 直接问 AI 容易怎么踩坑 | SpecGuard-EDA 怎么替你把关 |
 | :--- | :--- | :--- |
 | **1. 同料不同命** | 看到 BOM 里合并成一行，把 `U3`、`U7` 一刀切全换了 | 直接解析你的 `.eprj3` 图纸：发现 **`U3` 接 5.25V 轨，`U7` 接 5.80V 轨**，按位号分开算账 |
-| **2. 错把保命红线当正常耐压** | 看到 `6.0V` 绝对最大值就敢放行 `5.80V` | 翻开原厂 PDF 第 4 页指出：**`5.5V` 才是长期推荐上限**！判定 **🟢 `U3` 可换（`+0.25V`）**、**🔴 `U7` 绝不能换（`-0.30V`）**，自动把采购表拆成 `1 + 1` |
-| **3. 常温下的结温裕量有多大** | 只看电压、电流会漏掉热风险 | Case 1 U3 默认工况为 `5.25 V → 3.3 V / 220 mA`，`Pd = 0.429 W`。以 DBV 封装 `RθJA = 231.1 °C/W` 估算，环温 `25°C` 时结温为 `124.1°C`，环温 `85°C` 时为 `184.1°C`，超出 `125°C` 推荐上限 `59.1°C`。最高允许环温向下取整到 `25.85°C`。未填环温时显示 **`PASS · 仅电气`**。 |
+| **2. 错把极限红线当推荐工作上限** | 看到 `Absolute Maximum Ratings` 里的 `6.0V` 就放行 `5.80V` | 翻开原厂 PDF 第 4 页指出：**`5.5V` 才是长期推荐上限**！判定 **🟢 `U3` 可换（`+0.25V`）**、**🔴 `U7` 拒绝替换（`-0.30V`）**，自动把采购表拆成 `1 + 1`，并额外提示按 JEDEC 参考板 `RθJA` 估算 `U7` 原件亦存在基线热风险（25°C 估算结温 `127.91°C`），提醒复核实板散热 |
+| **3. 常温下的结温裕量与联合可行域** | 只看电压、电流会漏掉热风险 | Case 1 U3 默认工况为 `5.25 V → 3.3 V / 220 mA`，`Pd = 0.429 W`。以 DBV 封装参考板 `RθJA = 231.1 °C/W` 估算，环温 `25°C` 时结温为 `124.1°C`，环温 `85°C` 时为 `184.1°C`，超出 `125°C` 推荐上限 `59.1°C`。最高允许环温向下取整到 `25.85°C`；`specguard envelope` 同步检验联合可行域并反推所需最低热阻封装（85°C 须 `RθJA ≤ 93.24 °C/W`）。未填环温时显示 **`PASS · 仅电气`**。 |
 
 **审查通过后，它还当你的「自动改板代驾」**：绝不碰你的原工程文件，而是先复制整套副本，调用**嘉立创EDA专业版**只把绿灯芯片换掉、接好连线并保留空脚标记，再**关掉重开做全套体检**——确认 0 报错、0 飞线、其他走线一根没碰歪，才交出一份能直接归档的《换料体检与改板报告》。
 
@@ -36,9 +36,9 @@
 
 ---
 
-## 眼见为实：嘉立创EDA专业版 v4.1.126 真机改前 / 改后实拍
+## 眼见为实：嘉立创EDA专业版 v4.1.126 改前 / 改后原生编辑器导出对比
 
-全部 12 张 4800px 改前后原生导出图与 SHA-256 校验清单均收录于 [`docs/assets/visual_evidence.json`](docs/assets/visual_evidence.json)。
+全部 12 张 4800px 改前后原生编辑器导出图与 SHA-256 校验清单均收录于 [`docs/assets/visual_evidence.json`](docs/assets/visual_evidence.json)（客户端重开四项硬断言全 0 核验；不替代实体 PCB 通电温升实测）。
 
 | 改前原理图（Case 1 双轨 LDO · U3/U7 同料 C2862740） | 改后原理图（仅把 U3 换为 C404027 并保留 U3.4 空脚，U7 纹丝不动） |
 | :---: | :---: |
@@ -84,9 +84,9 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
 <details>
-<summary>点击展开更多 CLI 与 MCP 接入命令（16 个子命令 + 18 项 Agent/MCP 工具：含安全工作包络反推、交互式多轮审查与零依赖 MCP Server）</summary>
+<summary>点击展开更多 CLI 与 MCP 接入命令（16 个子命令 + 18 项 Agent/MCP 工具：含安全工作包络与基线风险反推、交互式多轮审查与免额外 SDK 的 Stdio MCP Server）</summary>
 
-CLI 共 **16 个子命令**（新增 `envelope` 安全工作包络反推与 `mcp` 零外部依赖 Stdio MCP Server），Agent 与 MCP 统一暴露 **18 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`export_signoff_deliverables`、`get_session_audit_state`），并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；支持 `--allowed-dir` 目录白名单）。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope` 均支持 `--manual-evidence <json>`（人工留痕补证复用），`signoff`/`compare`/`eco` 等支持 `--pricing <json|csv>`（离线参考报价/库存）与 `--out-bom-csv` 导出全板配单。
+CLI 共 **16 个子命令**（新增 `envelope` 安全工作包络/原设计基线风险/联合可行域反推与 `mcp` 免额外 MCP SDK 依赖的 Stdio MCP Server），Agent 与 MCP 统一暴露 **18 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`export_signoff_deliverables`、`get_session_audit_state`），所有签核、确认、ECO 与交付包均绑定唯一不可混淆的 `signoff_batch_id`，并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；`dry_run=true` 仅复制隔离工作副本并生成预检计划、不调用编辑器改盘；支持 `--allowed-dir` 目录白名单）。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope` 均支持 `--manual-evidence <json>`（人工留痕补证复用），`signoff`/`compare`/`eco` 等支持 `--pricing <json|csv>`（离线参考报价/库存）与 `--out-bom-csv` 导出全板配单。
 
 ```powershell
 # 作为标准 MCP Server 接入 Claude Code / Cursor / Codex / T3 Code（零额外依赖，默认只读+Dry-Run）
@@ -246,7 +246,7 @@ Case 5 是单独的 200 mA 热核验工况，耗散功率为 0.390 W，85°C 环
 | **供应链报价与库存** | 内置快照和自备 JSON/CSV 仅支持 CNY，报价与器件身份分开。BOM 排除 `Add into BOM = no` 器件 | 价格、库存为离线参考。仅 5 个实板编号通过目录核验。`C6186` 只拦截与 `AMS1117-3.3` 冲突的绑定，导出仍带 `UNVERIFIED_USER_SKU` | 可另行接入授权报价服务 |
 | **测试环境与真机复现** | 本机离线回归见下文 | 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。 | 真机 ECO 需连接嘉立创 EDA 专业版桌面端 |
 
-本地 `python -m pytest -q` 实测 **508 项通过，0 失败，0 跳过**。
+本地 `python -m pytest -q` 实测 **511 项通过，0 失败，0 跳过**。
 
 ---
 

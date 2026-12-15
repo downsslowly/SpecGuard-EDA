@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -490,8 +491,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "sandbox_root": {"type": "string", "description": "事务工作副本输出父目录"},
                     "board_name": {"type": "string"},
                     "board_uuid": {"type": "string", "description": "目标 Board 或 PCB 的真实 UUID。用于 ECO 的签核须显式传入，可由 inspect_eprj3_board 取得。"},
-                    "dry_run": {"type": "boolean", "description": "true 表示仅做预检与沙箱副本规划，false 表示调用嘉立创EDA CLI真实写入并重开复验"},
+                    "dry_run": {"type": "boolean", "description": "true 表示在 sandbox_root 下复制整目录工作副本并执行预检与改版规划（不调用编辑器修改文件，原工程绝不改动）；false 表示调用嘉立创EDA CLI 真实写入工作副本并重开复验"},
                     "user_confirmed": {"type": "boolean", "description": "仅当用户明确确认执行改版时设为 true；当 dry_run=false 且 user_confirmed=false 时将拦截写盘并返回待确认计划"},
+                    "signoff_batch_id": {"type": "string", "description": "可选，传入最近签核返回的 signoff_batch_id（如 sgb_...），用于防跨轮次误操作校验"},
                     "report_dir": {"type": "string", "description": "可选，输出 Markdown 和 HTML 报告的目录"},
                 },
                 "required": ["project_dir", "candidate_lcsc_or_name", "sandbox_root"],
@@ -583,12 +585,15 @@ class SpecGuardToolSession:
         self.sheets: dict[str, DeviceSpecSheet] = {}
         self.signoff_by_key: dict[SignoffKey, RefdesSignOffResult] = {}
         self._last_signoff_keys: list[SignoffKey] = []
+        self.last_signoff_batch_id: Optional[str] = None
+        self._last_signoff_meta: dict[str, Any] = {}
         self._library_mpns = {lcsc: part.upper() for _, part, lcsc in (*DEFAULT_LDO_CANDIDATES, *DEFAULT_MOSFET_CANDIDATES)
                               if lcsc}
         self.manual_overrides: list[dict[str, Any]] = []
         self.last_eco_report: Optional[dict[str, Any]] = None
         self._last_eco_report_obj: Optional[EcoAuditReport] = None
         self._last_eco_signoff_keys: list[SignoffKey] = []
+        self._last_eco_batch_id: Optional[str] = None
         self.tool_trace: list[dict[str, Any]] = []
         self.allowed_base_dirs = [Path(d).resolve() for d in (allowed_base_dirs or [])]
         self.allow_write_eco = bool(allow_write_eco)
@@ -672,6 +677,8 @@ class SpecGuardToolSession:
             else:
                 if tool_name in {"run_ldo_signoff", "run_mosfet_signoff", "run_generic_signoff"}:
                     self._last_signoff_keys = []
+                    self.last_signoff_batch_id = None
+                    self._last_signoff_meta = {}
                 result = handler_map[tool_name](arguments or {})
         except Exception as exc:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -936,7 +943,15 @@ class SpecGuardToolSession:
                 r.warnings.extend(audit)
         else:
             results = base_results
-        return self._record_signoff_results(results, snap, args.get("board_uuid"))
+        return self._record_signoff_results(
+            results, snap, args.get("board_uuid"),
+            category="ldo",
+            conditions_payload=[c.model_dump(mode="json") for c in conditions],
+            orig_sheet=orig_sheet,
+            cand_sheet=cand_sheet,
+            applied_overrides=overrides,
+            policy={"require_thermal_check": req_thermal},
+        )
 
     def _tool_search_lcsc_device(self, args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -1047,7 +1062,15 @@ class SpecGuardToolSession:
                 r.warnings.extend(audit)
         else:
             results = base_results
-        return self._record_signoff_results(results, snap, args.get("board_uuid"))
+        return self._record_signoff_results(
+            results, snap, args.get("board_uuid"),
+            category="mosfet",
+            conditions_payload=[c.model_dump(mode="json") for c in conditions],
+            orig_sheet=orig_sheet,
+            cand_sheet=cand_sheet,
+            applied_overrides=overrides,
+            policy={},
+        )
 
     def _tool_run_generic_signoff(self, args: dict[str, Any]) -> dict[str, Any]:
         orig_key = args["original_part"].strip().upper()
@@ -1062,7 +1085,15 @@ class SpecGuardToolSession:
                 raise ValueError(f"工程中没有位号 {cond.refdes}")
             ctx = locate_refdes_context(snap, cond.refdes)
         res = evaluate_generic_substitution(self.sheets[orig_key], self.sheets[cand_key], cond, ctx)
-        return self._record_signoff_results([res], snap, args.get("board_uuid"))
+        return self._record_signoff_results(
+            [res], snap, args.get("board_uuid"),
+            category="generic",
+            conditions_payload=[cond.model_dump(mode="json")],
+            orig_sheet=self.sheets[orig_key],
+            cand_sheet=self.sheets[cand_key],
+            applied_overrides=[],
+            policy={},
+        )
 
     def _tool_analyze_operating_envelope(self, args: dict[str, Any]) -> dict[str, Any]:
         category = str(args.get("category") or "").strip().lower()
@@ -1184,7 +1215,11 @@ class SpecGuardToolSession:
 
         eco_obj = (
             self._last_eco_report_obj
-            if (self._last_eco_report_obj is not None and self._last_eco_signoff_keys == self._last_signoff_keys)
+            if (
+                self._last_eco_report_obj is not None
+                and self._last_eco_batch_id is not None
+                and self._last_eco_batch_id == self.last_signoff_batch_id
+            )
             else None
         )
 
@@ -1241,6 +1276,9 @@ class SpecGuardToolSession:
             trace_path = out_dir / "agent_trace.json"
             bundle = {
                 "generated_at": datetime.now().isoformat(timespec="seconds"),
+                "signoff_batch_id": self.last_signoff_batch_id,
+                "eco_batch_id": self._last_eco_batch_id,
+                "signoff_batch_meta": self._last_signoff_meta,
                 "loaded_sheets": sorted({s.part_number for s in self.sheets.values()}),
                 "manual_attestations": self.manual_overrides,
                 "structured_verdicts": self.structured_verdicts,
@@ -1253,6 +1291,7 @@ class SpecGuardToolSession:
 
         return {
             "ok": True,
+            "signoff_batch_id": self.last_signoff_batch_id,
             "out_dir": str(out_dir),
             "written_files": written,
             "bom_stats": bom_stats,
@@ -1296,6 +1335,8 @@ class SpecGuardToolSession:
 
         return {
             "ok": True,
+            "last_signoff_batch_id": self.last_signoff_batch_id,
+            "last_eco_batch_id": self._last_eco_batch_id,
             "loaded_sheets": seen_sheets,
             "active_manual_attestations_count": len(self.manual_overrides),
             "active_manual_attestations": self.manual_overrides,
@@ -1312,8 +1353,19 @@ class SpecGuardToolSession:
             "tool_call_count": len(self.tool_trace),
         }
 
-    def _record_signoff_results(self, results: list[RefdesSignOffResult], snap: BoardSnapshot | None,
-                                board_uuid: str | None) -> dict[str, Any]:
+    def _record_signoff_results(
+        self,
+        results: list[RefdesSignOffResult],
+        snap: BoardSnapshot | None,
+        board_uuid: str | None,
+        *,
+        category: str = "unknown",
+        conditions_payload: Optional[list[dict[str, Any]]] = None,
+        orig_sheet: Optional[DeviceSpecSheet] = None,
+        cand_sheet: Optional[DeviceSpecSheet] = None,
+        applied_overrides: Optional[list[dict[str, Any]]] = None,
+        policy: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
         if snap is not None:
             apply_board_provenance_gate(snap, results)
         project = Path(snap.project_dir).resolve() if snap else None
@@ -1327,8 +1379,58 @@ class SpecGuardToolSession:
             self.signoff_by_key.pop(key, None)
             self.signoff_by_key[key] = result
             self._last_signoff_keys.append(key)
-        return {"ok": True, "board_uuid": board_uuid, "pcb_uuid": pcb_uuid,
-                "results": [r.model_dump(mode="json") for r in results]}
+
+        def _sheet_fp(sheet: Optional[DeviceSpecSheet]) -> Optional[dict[str, Any]]:
+            if sheet is None:
+                return None
+            return {
+                "part_number": sheet.part_number,
+                "doc_revision": sheet.doc_revision,
+                "package": sheet.package,
+                "pinout": sheet.pinout,
+                "missing_fields": sorted(sheet.missing_fields),
+                "param_keys": sorted(sheet.params.keys()),
+            }
+
+        batch_material = {
+            "category": category,
+            "project_path": str(project) if project is not None else None,
+            "pcb_uuid": pcb_uuid,
+            "conditions": conditions_payload or [],
+            "original_sheet": _sheet_fp(orig_sheet),
+            "candidate_sheet": _sheet_fp(cand_sheet),
+            "applied_overrides": applied_overrides or [],
+            "policy": policy or {},
+            "verdicts": [
+                {
+                    "refdes": r.refdes,
+                    "original_part": r.original_part,
+                    "candidate_part": r.candidate_part,
+                    "status": r.status.value,
+                    "signoff_scope": r.signoff_scope,
+                }
+                for r in results
+            ],
+        }
+        digest = hashlib.sha256(
+            json.dumps(batch_material, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()[:16]
+        self.last_signoff_batch_id = f"sgb_{digest}"
+        self._last_signoff_meta = {
+            "signoff_batch_id": self.last_signoff_batch_id,
+            "category": category,
+            "project_path": str(project) if project is not None else None,
+            "pcb_uuid": pcb_uuid,
+            "policy": policy or {},
+            "applied_overrides_count": len(applied_overrides or []),
+        }
+        return {
+            "ok": True,
+            "signoff_batch_id": self.last_signoff_batch_id,
+            "board_uuid": board_uuid,
+            "pcb_uuid": pcb_uuid,
+            "results": [r.model_dump(mode="json") for r in results],
+        }
 
     @property
     def last_signoff_results(self) -> list[RefdesSignOffResult]:
@@ -1366,18 +1468,44 @@ class SpecGuardToolSession:
             if placed != key.original_mpn or target_mpn != key.candidate_mpn:
                 return {"ok": False, "error": f"{key.refdes} 板上原件或 ECO 库目标与签核料号不一致"}
 
+        req_batch_id = args.get("signoff_batch_id")
+        if req_batch_id is not None and str(req_batch_id).strip() != self.last_signoff_batch_id:
+            return {
+                "ok": False,
+                "error": f"signoff_batch_id 不匹配（传入 {req_batch_id!r}，当前签核批次 {self.last_signoff_batch_id!r}），已拒绝跨批次 ECO",
+            }
+
         dry_run = bool(args.get("dry_run", True))
         user_confirmed = bool(args.get("user_confirmed", False))
-        pass_refs = [r.refdes for r in self.last_signoff_results if r.status.value == "PASS"]
+        pass_results = [r for r in self.last_signoff_results if r.status.value == "PASS"]
+        pass_refs = [r.refdes for r in pass_results]
         keep_refs = [r.refdes for r in self.last_signoff_results if r.status.value != "PASS"]
+        orig_parts = sorted({r.original_part for r in self.last_signoff_results})
+        cand_parts = sorted({r.candidate_part for r in self.last_signoff_results})
+        thermal_unverified = [
+            r.refdes for r in pass_results
+            if r.thermal_evaluated is False
+            or r.signoff_scope in {
+                "electrical_only_thermal_unverified",
+                "ambient_25c_only_unverified_high_temp",
+                "ambient_derated_25c_rdson_unverified",
+            }
+        ]
+        execution_mode = "sandbox_copy_preview_dry_run" if dry_run else "live_editor_write_sandbox_eco"
         plan_summary = {
+            "signoff_batch_id": self.last_signoff_batch_id,
+            "execution_mode": execution_mode,
             "project_dir": str(snap.project_dir),
             "board_name": snap.board_name,
             "pcb_uuid": snap.pcb_uuid,
+            "original_parts": orig_parts,
+            "candidate_parts": cand_parts,
             "candidate_lcsc_or_name": args["candidate_lcsc_or_name"],
             "sandbox_root": str(args["sandbox_root"]),
             "pass_refdes": pass_refs,
             "preserve_refdes": keep_refs,
+            "signoff_scopes": {r.refdes: r.signoff_scope for r in self.last_signoff_results},
+            "thermal_unverified_refdes": thermal_unverified,
         }
         if not dry_run and not user_confirmed:
             return {
@@ -1427,6 +1555,7 @@ class SpecGuardToolSession:
         self.last_eco_report = dump
         self._last_eco_report_obj = report
         self._last_eco_signoff_keys = list(self._last_signoff_keys)
+        self._last_eco_batch_id = self.last_signoff_batch_id
 
         written_reports: dict[str, str] = {}
         if args.get("report_dir"):
@@ -1444,6 +1573,8 @@ class SpecGuardToolSession:
         return {
             "ok": report.success or (dry_run and not report.errors),
             "dry_run": dry_run,
+            "execution_mode": execution_mode,
+            "signoff_batch_id": self.last_signoff_batch_id,
             "written_reports": written_reports,
             "manual_rework_guidance": build_manual_rework_guidance(self.last_signoff_results),
             "report": dump,

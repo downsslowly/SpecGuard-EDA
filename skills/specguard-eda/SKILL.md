@@ -40,7 +40,7 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
 
 ## 标准工作流、16 个 CLI 子命令与 18 项 Agent / MCP 工具
 
-### 方式 0：标准 MCP Server 直连任意 AI IDE / CLI（零外部 SDK 依赖）
+### 方式 0：标准 MCP Server 直连任意 AI IDE / CLI（免额外 MCP SDK 依赖）
 ```json
 {
   "mcpServers": {
@@ -51,7 +51,7 @@ description: "面向嘉立创EDA专业版（.eprj3）工程的板级替代料适
   }
 }
 ```
-`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **18 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与沙箱 ECO）。默认关闭写盘 ECO（`allow_write_eco=False`），仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认的多轮审查会话。
+`specguard mcp` 通过 Stdio JSON-RPC 2.0（同时兼容 NDJSON 与 `Content-Length` 帧）向 Claude Code、Cursor、Codex、T3 Code、Cline 等宿主暴露全部 **18 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`（含原设计基线风险与联合可行域求解）、`compare_candidate_substitutes`、`export_signoff_deliverables`、`get_session_audit_state` 与沙箱 ECO）。所有签核、确认、ECO 与导出交付包绑定唯一 `signoff_batch_id`；默认关闭写盘 ECO（`allow_write_eco=False`），`dry_run=true` 仅复制隔离工作副本并生成预检计划而不修改原工程或调用编辑器写盘，仅显式加 `--allow-write-eco` 时开放隔离副本写盘；亦可通过 `specguard agent --interactive` 启动带终端 `YES` 带外确认（展示批次号、料号与未核热学风险提示）的多轮审查会话。
 
 ### 方式 A：零额外依赖本地交互式 Web 工作台（推荐）
 ```powershell
@@ -155,7 +155,7 @@ specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_self
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-本地 `python -m pytest -q` 实测 508 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+本地 `python -m pytest -q` 实测 511 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 最终必须核验保存重开后的全部硬断言为 `PASS`：
 1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；
