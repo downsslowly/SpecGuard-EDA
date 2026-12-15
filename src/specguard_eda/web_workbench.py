@@ -37,16 +37,24 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from pymupdf import FileDataError
 
+from .branch_solver import solve_ldo_branch_substitution
 from .cli_bridge import LcedaCliBridge, LcedaCliError
 from .compare_engine import candidate_entry, compare_candidates, default_candidate_catalog, validate_conditions
 from .datasheet_evidence import extract_datasheet, quantity_in
 from .eco_transaction import apply_board_provenance_gate, execute_transactional_eco
+from .envelope_analyzer import analyze_ldo_envelope
 from .eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, locate_refdes_context, scan_board_substitution_risks
+from .kitting_optimizer import (
+    build_inventory_from_pricing_catalog,
+    build_kitting_placements_from_compare_report,
+    optimize_single_board_kitting,
+)
 from .manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
-from .models import DeviceSpecSheet, SignOffStatus
+from .models import DeviceSpecSheet, OperatingCondition, SignOffStatus
 from .multi_category_signoff import evaluate_generic_substitution, evaluate_multi_mosfet, validate_generic_conditions
 from .pdf_grounding import extract_mosfet_datasheet, search_pdf_evidence, verify_grounded_spec_sheet
 from .part_catalog import LIBRARY_IDS as _LIBRARY_IDS, resolve_candidate_lcsc
+from .question_pruner import prune_and_rank_follow_up_questions
 from .reporting import build_manual_rework_guidance, render_audit_html, render_lcsc_bom_csv
 from .signoff_engine import evaluate_multi_refdes
 from .supply_intel import load_pricing_catalog, parse_pricing_payload
@@ -599,6 +607,189 @@ def _compare(root, body, external=None):
     return report
 
 
+def _branch_solve(root, body, external=None):
+    args = _arguments(body)
+    if _category(args.get("category", "ldo")) != "ldo":
+        raise _RequestError("电源支路外围联动求解当前面向固定输出 LDO 支路")
+    project_name = body.get("project", body.get("project_dir", args.get("project")))
+    if not project_name:
+        raise _RequestError("branch-solve 必须指定 project 以解析真实电源支路拓扑")
+    project = _project(root, project_name, external)
+    snapshot = load_board_snapshot(project, board_name=args.get("board", args.get("board_name")))
+    orig_pdf = _pdf_file(root, args.get("orig_pdf"))
+    cand_pdf = _pdf_file(root, args.get("cand_pdf"))
+    orig_part = _string(args.get("orig_part"), "原件完整料号")
+    cand_part = _string(args.get("cand_part"), "候选完整料号")
+    conditions = validate_conditions("ldo", _condition_rows(root, args.get("conditions")))
+    req_thermal = bool(args.get("require_thermal_check", False))
+    cand_lcsc = args.get("candidate_lcsc")
+
+    with _PDF_LOCK:
+        orig_sheet = extract_datasheet(orig_pdf, orig_part)
+        cand_sheet = extract_datasheet(cand_pdf, cand_part)
+
+    contexts = {}
+    for cond in conditions:
+        if cond.refdes not in snapshot.components:
+            raise _RequestError(f"工程中没有位号 {cond.refdes}", 404)
+        contexts[cond.refdes] = locate_refdes_context(snapshot, cond.refdes)
+
+    overrides = args.get("manual_overrides") or []
+    audit_warnings = []
+    if overrides:
+        base_res = evaluate_multi_refdes(orig_sheet, cand_sheet, conditions, contexts=contexts, require_thermal_check=req_thermal)
+        orig_sheet, cand_sheet, audit_warnings = apply_manual_overrides(orig_sheet, cand_sheet, "ldo", overrides)
+        upd_res = evaluate_multi_refdes(orig_sheet, cand_sheet, conditions, contexts=contexts, require_thermal_check=req_thermal)
+        assert_manual_overrides_did_not_clear_reject(base_res, upd_res)
+
+    solutions = []
+    for cond in conditions:
+        sol = solve_ldo_branch_substitution(
+            orig_sheet,
+            cand_sheet,
+            cond,
+            snapshot=snapshot,
+            candidate_lcsc=cand_lcsc,
+            require_thermal_check=req_thermal,
+        )
+        if audit_warnings:
+            sol["warnings"] = [*sol.get("warnings", []), *audit_warnings]
+        solutions.append(sol)
+    return {
+        "ok": True,
+        "project_name": snapshot.project_name,
+        "board_name": snapshot.board_name,
+        "original_part": orig_sheet.part_number,
+        "candidate_part": cand_sheet.part_number,
+        "solutions": solutions,
+    }
+
+
+def _kit_optimize(root, body, external=None):
+    target_qty = body.get("target_qty", 100)
+    if type(target_qty) is not int or target_qty < 0 or target_qty > 1_000_000:
+        raise _RequestError("target_qty 需要 0~1000000 的整数")
+    max_variants = body.get("max_bom_variants", 2)
+    if type(max_variants) is not int or not 1 <= max_variants <= 4:
+        raise _RequestError("max_bom_variants 需要 1~4 的整数")
+    attr_pct = float(body.get("default_attrition_pct", 0.0) or 0.0)
+    feeder_loss = int(body.get("default_feeder_loss_qty", 0) or 0)
+    ack_br = bool(body.get("acknowledge_baseline_risks", False))
+
+    if isinstance(body.get("placements"), list) and isinstance(body.get("inventory"), dict):
+        return optimize_single_board_kitting(
+            body["placements"],
+            body["inventory"],
+            target_qty=target_qty,
+            max_bom_variants=max_variants,
+            board_name=str(body.get("board_name") or "CustomBoard"),
+            default_attrition_pct=attr_pct,
+            default_feeder_loss_qty=feeder_loss,
+            acknowledge_baseline_risks=ack_br,
+        )
+
+    cmp_report = _compare(root, body, external=external)
+    args = _arguments(body)
+    category = _category(args.get("category", "ldo"))
+    rows = _condition_rows(root, args.get("conditions"))
+    br_map = {}
+    if category == "ldo":
+        orig_pdf = _pdf_file(root, args.get("orig_pdf"))
+        orig_part = _string(args.get("orig_part"), "原件完整料号")
+        with _PDF_LOCK:
+            orig_sheet = extract_datasheet(orig_pdf, orig_part)
+        project_name = body.get("project", body.get("project_dir", args.get("project")))
+        snap = load_board_snapshot(_project(root, project_name, external), board_name=args.get("board", args.get("board_name"))) if project_name else None
+        for row in rows:
+            cond_obj = OperatingCondition(**row)
+            ctx = locate_refdes_context(snap, cond_obj.refdes) if (snap and cond_obj.refdes in snap.components) else None
+            env = analyze_ldo_envelope(orig_sheet, orig_sheet, cond_obj, ctx, require_thermal_check=bool(args.get("require_thermal_check", False)))
+            ob = env.get("original_baseline") or {}
+            if ob.get("has_baseline_risk"):
+                br_map[cond_obj.refdes] = (True, list(ob.get("baseline_risk_notes") or []))
+
+    placements = build_kitting_placements_from_compare_report(cmp_report, baseline_risk_by_refdes=br_map)
+    pricing_catalog = _pricing_catalog(root, args)
+    if pricing_catalog is None:
+        default_pricing = root / "cases" / "pricing" / "sample_lcsc_quotes.json"
+        if default_pricing.is_file():
+            pricing_catalog = load_pricing_catalog(default_pricing)
+    raw_ov = body.get("stock_overrides") or {}
+    if not isinstance(raw_ov, dict):
+        raise _RequestError("stock_overrides 需要 {料号: 库存整数} 对象")
+    stock_ov = {str(k).strip(): int(v) for k, v in raw_ov.items() if str(k).strip() and v is not None}
+    if isinstance(body.get("inventory"), dict):
+        inv = dict(body["inventory"])
+    elif pricing_catalog is not None:
+        inv = build_inventory_from_pricing_catalog(pricing_catalog, stock_overrides=stock_ov)
+    elif stock_ov:
+        inv = {p: {"part_number": p, "available_qty": q} for p, q in stock_ov.items()}
+    else:
+        raise _RequestError("请提供 pricing、inventory 或 stock_overrides 库存来源")
+
+    result = optimize_single_board_kitting(
+        placements,
+        inv,
+        target_qty=target_qty,
+        max_bom_variants=max_variants,
+        board_name=str(body.get("board_name") or args.get("board") or cmp_report.get("project_dir") or "Board1"),
+        default_attrition_pct=attr_pct,
+        default_feeder_loss_qty=feeder_loss,
+        acknowledge_baseline_risks=ack_br,
+    )
+    result["compare_strategy_summary"] = cmp_report.get("strategy_summary")
+    return result
+
+
+def _question_prune(root, body, external=None):
+    args = _arguments(body)
+    project_name = body.get("project", body.get("project_dir", args.get("project")))
+    if not project_name:
+        raise _RequestError("question-prune 必须指定 project")
+    project = _project(root, project_name, external)
+    snapshot = load_board_snapshot(project, board_name=args.get("board", args.get("board_name")))
+    refs = body.get("refdes_list", body.get("refdes"))
+    if isinstance(refs, str):
+        refs = [r.strip() for r in refs.split(",") if r.strip()]
+    if not isinstance(refs, list) or not refs:
+        raise _RequestError("refdes_list 不能为空")
+    for ref in refs:
+        if ref not in snapshot.components:
+            raise _RequestError(f"工程中没有位号 {ref}", 404)
+    category = str(body.get("category", args.get("category", "auto")))
+    drafts = draft_conditions_from_snapshot(snapshot, refs, category=category)
+    ctxs = {ref: locate_refdes_context(snapshot, ref) for ref in refs}
+
+    orig_sheet = cand_sheet = None
+    if args.get("orig_pdf") and args.get("orig_part") and args.get("cand_pdf") and args.get("cand_part"):
+        cat_eff = drafts[0]["category"] if drafts else "ldo"
+        orig_pdf = _pdf_file(root, args["orig_pdf"])
+        cand_pdf = _pdf_file(root, args["cand_pdf"])
+        with _PDF_LOCK:
+            if cat_eff == "mosfet":
+                orig_sheet = extract_mosfet_datasheet(orig_pdf, _string(args["orig_part"], "原件料号"))
+                cand_sheet = extract_mosfet_datasheet(cand_pdf, _string(args["cand_part"], "候选料号"))
+            else:
+                orig_sheet = extract_datasheet(orig_pdf, _string(args["orig_part"], "原件料号"))
+                cand_sheet = extract_datasheet(cand_pdf, _string(args["cand_part"], "候选料号"))
+
+    known = body.get("known_conditions") if isinstance(body.get("known_conditions"), dict) else None
+    report = prune_and_rank_follow_up_questions(
+        drafts,
+        original_sheet=orig_sheet,
+        candidate_sheet=cand_sheet,
+        known_conditions=known,
+        contexts_by_refdes=ctxs,
+        require_thermal_check=bool(args.get("require_thermal_check", False)),
+    )
+    return {
+        "ok": True,
+        "board_name": snapshot.board_name,
+        "drafts": drafts,
+        **report,
+    }
+
+
 def _assertions(report):
     diffs = report.diffs
     checks = [
@@ -792,7 +983,8 @@ class _Handler(BaseHTTPRequestHandler):
         upload = path == "/api/upload-pdf"
         if not upload and path not in ("/api/extract", "/api/signoff", "/api/eco", "/api/compare",
                                        "/api/inspect", "/api/export-bom-csv", "/api/draft-conditions",
-                                       "/api/pdf-search", "/api/generic-signoff"):
+                                       "/api/pdf-search", "/api/generic-signoff",
+                                       "/api/branch-solve", "/api/kit-optimize", "/api/question-prune"):
             raise _RequestError("未找到该接口", 404)
         raw_pdf = upload and self.headers.get_content_type() == "application/pdf"
         if not raw_pdf and self.headers.get_content_type() != "application/json":
@@ -830,6 +1022,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(_pdf_search(root, body))
         elif path == "/api/generic-signoff":
             self._json(_generic_signoff(root, body, external))
+        elif path == "/api/branch-solve":
+            self._json(_branch_solve(root, body, external))
+        elif path == "/api/kit-optimize":
+            self._json(_kit_optimize(root, body, external))
+        elif path == "/api/question-prune":
+            self._json(_question_prune(root, body, external))
         elif path == "/api/signoff":
             args = _arguments(body)
             _, results, conditions = _signoff(root, args, external=external)
@@ -1068,7 +1266,7 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <a class="skip" href="#main">跳至工作区</a>
 <header class="mast"><div class="wrap"><div class="brand-group"><a class="brand" href="#inspect"><span class="chip" aria-hidden="true"></span>SpecGuard-EDA</a><span class="brand-sub">嘉立创EDA 替代料把关与安全改板工作台</span></div>
 <div class="mast-meta"><span class="led">本地服务</span><span>#嘉立创EDA AI生态热身赛</span></div></div></header>
-<nav class="nav-wrap" aria-label="工作区"><div class="wrap tabs"><a href="#inspect" aria-current="page">工程拓扑</a><a href="#lab">交互签核</a><a href="#eco">ECO 沙箱</a><a href="#archive">归档与证据</a></div></nav>
+<nav class="nav-wrap" aria-label="工作区"><div class="wrap tabs"><a href="#inspect" aria-current="page">工程拓扑</a><a href="#lab">交互签核</a><a href="#eco">ECO 沙箱</a><a href="#frontier">前沿求解</a><a href="#archive">归档与证据</a></div></nav>
 <div class="guide-bar" aria-label="四步上手指引"><div class="wrap guide-steps">
 <a class="guide-step" href="#inspect"><b>1</b><span><strong>看懂板子接线</strong> · 哪颗芯片接几伏一目了然</span></a>
 <a class="guide-step" href="#lab"><b>2</b><span><strong>一键体检/防烧板</strong> · 拖温度滑块看何时过热</span></a>
@@ -1144,6 +1342,30 @@ main{padding-top:20px}.section-head{display:grid;gap:12px}.section-head label{wi
 <article class="card"><div class="card-head"><h2>BOM 拆分对比</h2></div><div id="bom-diff" class="padded sub">预检显示计划拆分，写盘后显示重开的实测 BOM。</div></article></div></div>
 <details class="card gap" id="eco-report" hidden><summary class="padded">查看本次事务完整报告</summary><iframe class="result-frame" id="eco-frame" sandbox title="本次 ECO 报告"></iframe></details></section>
 
+<section id="frontier" hidden><div class="section-head"><div><h1>前沿联合求解工作台（支路联动 · 缺料齐套 · 最小追问）</h1><p>一键体验路线 A 三大核心算法：电源支路外围阻容联动 ECO、缺料条件下的整板齐套挽救与最小信息增益追问剪枝。</p></div><span class="pricing-tag">100% 本地确定性求解 · 电气硬约束优先</span></div>
+<div class="stack">
+<article class="card padded stack"><div class="split"><div><h2>1. TOP 1 · 电源支路外围阻容联动求解（branch-solve）</h2><p class="sub">沿真实 <code>.eprj3</code> 电源支路自动定位输入/输出电容与 EN 分压网络；仅当本征硬指标全过且仅因外围电容/EN 分压受阻时，在同封装不改走线前提下联算外围升级并二次签核复算。</p></div>
+<div class="row"><button type="button" class="button primary" id="fr-branch-cap">演示：U3 有效电容不足 → 同封装升级 U3+C2</button><button type="button" class="button" id="fr-branch-dual">演示：Case 1 双位号（U3 PASS / U7 硬拦截）</button></div></div>
+<div id="fr-branch-status" class="notice" role="status"></div><div id="fr-branch-out" class="stack"></div></article>
+
+<article class="card padded stack"><div class="split"><div><h2>2. TOP 3 · 缺料整板齐套与多版本 BOM 协同优化（kit-optimize）</h2><p class="sub">严格服从逐位号电气 <code>PASS</code> 硬约束（<code>REJECT</code> 绝不翻白、<code>MANUAL_REVIEW</code> 绝不计入可交付套数），分离物理齐套上界与未解除原设计基线风险的工程放行套数。</p></div>
+<div class="row"><button type="button" class="button primary" id="fr-kit-100">预设：100+100 缺料挽救（50→100套）</button><button type="button" class="button" id="fr-kit-split">预设：120+80 双变体拆单（80+20=100套）</button><button type="button" class="button" id="fr-kit-zero">预设：原件 0 库存抗翻白压力测试</button></div></div>
+<div class="grid-fields">
+<label class="field">目标订单套数<input id="fr-kit-target" type="number" min="1" max="100000" value="100"></label>
+<label class="field">原件 TPS7A20 库存<input id="fr-kit-orig" type="number" min="0" max="1000000" value="100"></label>
+<label class="field">替代料 TLV755P 库存<input id="fr-kit-alt" type="number" min="0" max="1000000" value="100"></label>
+<label class="field">最大 BOM 变体数<select id="fr-kit-variants"><option value="1">1 个统一 BOM</option><option value="2" selected>最多 2 个 BOM 变体</option><option value="3">最多 3 个 BOM 变体</option></select></label>
+<label class="field">贴片损耗率 (%)<input id="fr-kit-attr" type="number" min="0" max="50" step="0.5" value="0"></label>
+<label class="field" style="align-self:end"><button type="button" class="button primary" id="fr-kit-run">立即求解齐套方案</button></label>
+</div>
+<label class="confirm"><input type="checkbox" id="fr-kit-ack">我已核查并签核处置保留原件的基线热风险（未勾选时，存在基线热风险的工程放行套数保持 0）</label>
+<div id="fr-kit-status" class="notice" role="status"></div><div id="fr-kit-out" class="stack"></div></article>
+
+<article class="card padded stack"><div class="split"><div><h2>3. TOP 2 · 最小信息增益追问剪枝（question-prune）</h2><p class="sub">自动剪除受硬越限或本征脚序冲突支配的零增益测量提问，按决策杠杆分级排序剩余阻塞项。</p></div>
+<div class="row"><button type="button" class="button primary" id="fr-prune-case1">演示：Case 1 双轨 LDO（剪除 U7 零增益问题）</button><button type="button" class="button" id="fr-prune-pin">演示：RT9193 脚序冲突（100% 剪枝）</button><button type="button" class="button" id="fr-prune-mos">演示：Case 2 双 MOSFET（剪除 Q2）</button></div></div>
+<div id="fr-prune-status" class="notice" role="status"></div><div id="fr-prune-out" class="stack"></div></article>
+</div></section>
+
 <section id="archive" hidden><div class="section-head"><div><h1>正式归档与视觉证据</h1><p>审阅已归档的 ECO 与独立签核报告，对照工程截图。</p></div><button id="refresh-archive" class="button">刷新归档</button></div>
 <div class="archive-grid"><article class="card padded"><div class="split"><h2>归档报告</h2><span id="archive-count" class="count"></span></div><div id="archive-list" class="archive-list gap"></div></article>
 <article class="card"><div class="card-head split"><h2 id="archive-title">报告预览</h2><a id="archive-open" class="link-button" target="_blank" rel="noopener" hidden>独立打开 ↗</a></div><iframe id="archive-frame" class="archive-frame" sandbox title="正式归档报告预览" hidden></iframe></article></div>
@@ -1197,7 +1419,7 @@ let snapshot = null, radar = null, contexts = {}, selected = "", listView = "bom
 let draft = null, live = null, revision = 0, timer = null, transaction = null, ecoBusy = false;
 let comparison = null, compareVersion = 0, customPricingPayload = null, genericDraft = null;
 let archiveSelection = "";
-const panels = ["inspect","lab","eco","archive"];
+const panels = ["inspect","lab","eco","frontier","archive"];
 function navigate() {
     const hash = location.hash.slice(1);
     const panel = panels.includes(hash) ? hash : "inspect";
@@ -2239,6 +2461,85 @@ $("refresh-archive").onclick=async()=>{
         renderArchive(); $("global-error").hidden=true;
     } catch (e) { globalError(e); } finally { button.disabled=false; }
 };
+async function runFrontierBranch(mode) {
+    notice("fr-branch-status","正在沿真实 .eprj3 电源支路执行联合约束求解…");
+    try {
+        const conds = mode === "cap"
+            ? [{refdes:"U3",vin_min_v:4.5,vin_max_v:5.25,vout_expected_v:3.3,iout_max_ma:220,en_high_min_v:1.8,en_low_max_v:0.15,cout_nominal_uf:0.47,cout_effective_uf:0.30,source_note:"workbench_undersized_cout_demo"}]
+            : [{refdes:"U3",vin_min_v:4.5,vin_max_v:5.25,vout_expected_v:3.3,iout_max_ma:220,en_high_min_v:1.8,en_low_max_v:0.15,cout_nominal_uf:2.2,cout_effective_uf:1.4,source_note:"case1_u3"},
+               {refdes:"U7",vin_min_v:4.5,vin_max_v:5.80,vout_expected_v:3.3,iout_max_ma:220,en_high_min_v:1.8,en_low_max_v:0.15,cout_nominal_uf:2.2,cout_effective_uf:1.4,ambient_temp_max_c:25,source_note:"case1_u7"}];
+        const data = await api("/api/branch-solve",{preset:"case1",conditions:conds});
+        notice("fr-branch-status",`求解完成：工程 ${data.project_name}（${data.original_part} → ${data.candidate_part}）`);
+        $("fr-branch-out").innerHTML = data.solutions.map(s => {
+            const periph = (s.peripheral_changes || []).length
+                ? table(["外围位号","角色","原规格","同封装升级后","依据说明"],
+                    s.peripheral_changes.map(c => [mono(c.refdes),esc(c.role),mono(c.from_value||c.from_part),mono(`${c.to_part} (${c.to_lcsc||"—"}) ${c.to_value||""}`),esc(c.reason)]))
+                : `<p class="sub">外围阻容改动：无</p>`;
+            const plan = (s.multi_part_eco_plan || []).length
+                ? `<p class="small-gap"><strong>多物料原子 ECO 计划</strong>：${s.multi_part_eco_plan.map(i=>`${mono(i.refdes)} → ${mono(i.to_part)} (${mono(i.to_lcsc||"—")})`).join(" + ")}</p>`
+                : `<p class="small-gap"><strong>ECO 计划</strong>：保留原件（严禁改板）</p>`;
+            const risks = (s.residual_risks || []).length ? `<div class="thermal-warning small-gap">${s.residual_risks.map(esc).join("；")}</div>` : "";
+            const badgeCls = s.resolution === "INFEASIBLE" ? "reject" : (s.resolution === "MANUAL_REVIEW" ? "manual_review" : "pass");
+            return `<div class="card padded result ${badgeCls}"><div class="split"><h3>${esc(s.refdes)} · ${esc(s.resolution)}</h3><span class="badge ${badgeCls}">${esc(s.direct_verdict)} → ${esc(s.joint_verdict)}</span></div><p class="small-gap">${esc(s.summary)}</p>${plan}${periph}${risks}</div>`;
+        }).join("");
+    } catch(e) { notice("fr-branch-status",e.message,true); }
+}
+async function runFrontierKit() {
+    notice("fr-kit-status","正在执行电气硬约束优先的整数齐套与多版本 BOM 求解…");
+    try {
+        const target_qty = Math.max(0, parseInt($("fr-kit-target").value || "100", 10));
+        const orig_qty = Math.max(0, parseInt($("fr-kit-orig").value || "0", 10));
+        const alt_qty = Math.max(0, parseInt($("fr-kit-alt").value || "0", 10));
+        const max_bom_variants = parseInt($("fr-kit-variants").value || "2", 10);
+        const default_attrition_pct = Math.max(0, parseFloat($("fr-kit-attr").value || "0"));
+        const acknowledge_baseline_risks = $("fr-kit-ack").checked;
+        const data = await api("/api/kit-optimize",{
+            preset:"case1",
+            target_qty,
+            max_bom_variants,
+            default_attrition_pct,
+            acknowledge_baseline_risks,
+            stock_overrides:{TPS7A2033PDBVR:orig_qty, TLV75533PDBVR:alt_qty}
+        });
+        notice("fr-kit-status",data.summary);
+        const plans = ["baseline_original","max_buildable_kitting","lowest_cost_full_order"].map(k => data.plans[k]);
+        const labels = {baseline_original:"原 BOM 不换料基线",max_buildable_kitting:"最大齐套拆分方案",lowest_cost_full_order:"满齐套最低成本方案"};
+        const cards = `<div class="grid3">${plans.map(p => `<div class="card padded"><h3>${esc(labels[p.plan_name]||p.plan_name)}</h3>
+            <p class="small-gap">物理齐套上界：<strong>${p.kitting_upper_bound_boards} / ${p.target_qty} 套</strong>（${p.fulfillment_rate_pct}%）</p>
+            <p class="sub">工程放行套数：<strong>${p.engineering_cleared_boards} 套</strong> · BOM 变体：${p.bom_variant_count} 个</p>
+            <p class="sub">IC 采购总价：${p.total_procurement_cost_cny!=null ? "¥"+p.total_procurement_cost_cny.toFixed(2) : "—"}（单板 ${p.unit_ic_cost_per_board_cny!=null ? "¥"+p.unit_ic_cost_per_board_cny.toFixed(2) : "—"}）</p>
+            <div class="small-gap">${p.bom_variants.map(v=>`<div class="meta">${esc(v.variant_id)} × ${v.build_qty}套：${Object.entries(v.refdes_assignment).map(([r,a])=>`${r}=${a.part_number}`).join(", ")}</div>`).join("") || '<span class="sub">无法齐套</span>'}</div></div>`).join("")}</div>`;
+        const guard = `<div class="plain-summary ${data.kitting_rescued_boards>0?"":"manual_review"}"><p class="plain-title">齐套挽救净增量：+${data.kitting_rescued_boards} 套 · 电气硬护栏已拦截 ${data.excluded_reject_candidates.length} 项 REJECT 与 ${data.blocked_manual_review_candidates.length} 项 MANUAL_REVIEW</p>`
+            + (data.manual_review_upside_hint ? `<p class="sub">${esc(data.manual_review_upside_hint.note)}</p>` : "") + `</div>`;
+        $("fr-kit-out").innerHTML = guard + cards;
+    } catch(e) { notice("fr-kit-status",e.message,true); }
+}
+async function runFrontierPrune(mode) {
+    notice("fr-prune-status","正在计算逐字段信息增益并剪枝零增益提问…");
+    try {
+        const req = mode === "pin"
+            ? {project:"cases/Case1_Industrial_DualLDO_Board",refdes_list:["U3","U7"],category:"ldo",orig_pdf:"datasheets/tps7a20.pdf",orig_part:"TPS7A2033PDBVR",cand_pdf:"datasheets/rt9193.pdf",cand_part:"RT9193-33GB"}
+            : mode === "mos"
+            ? {project:"cases/Case2_Dual_MOSFET_LoadSwitch_Board",refdes_list:["Q1","Q2"],category:"mosfet",orig_pdf:"datasheets/ao3400a.pdf",orig_part:"AO3400A",cand_pdf:"datasheets/si2302cds.pdf",cand_part:"Si2302CDS-T1-GE3"}
+            : {project:"cases/Case1_Industrial_DualLDO_Board",refdes_list:["U3","U7"],category:"ldo",orig_pdf:"datasheets/tps7a20.pdf",orig_part:"TPS7A2033PDBVR",cand_pdf:"datasheets/tlv755p.pdf",cand_part:"TLV75533PDBVR"};
+        const data = await api("/api/question-prune",req);
+        notice("fr-prune-status",`剪枝完成：原始需问 ${data.naive_question_count} 项 → 剪枝后仅需 ${data.minimal_question_count} 项（已剪除 ${data.pruned_question_count} 项零增益问题，剪枝率 ${data.question_reduction_pct}%）`);
+        $("fr-prune-out").innerHTML = data.per_refdes.map(r => {
+            const act = r.questions.length ? table(["优先级","分级","字段","精简后提问"], r.questions.map(q=>[mono("P"+q.priority),esc(q.tier),mono(q.field),esc(q.question)])) : '<p class="sub">剩余必问题：0 项（已提前终结判定）</p>';
+            const prn = r.pruned_questions.length ? `<details class="small-gap"><summary>已自动剪除 ${r.pruned_questions.length} 项零增益问题（点击展开剪枝依据）</summary>${table(["剪除字段","信息增益","剪枝依据"], r.pruned_questions.map(p=>[mono(p.field),mono(p.information_gain),esc(p.prune_reason)]))}</details>` : "";
+            return `<div class="card padded"><div class="split"><h3>${esc(r.refdes)} · 预检 ${esc(r.decision_status_preview||"—")}</h3><span class="count">原 ${r.naive_question_count} → 现 ${r.minimal_question_count}（剪 ${r.pruned_question_count}）</span></div>${act}${prn}</div>`;
+        }).join("");
+    } catch(e) { notice("fr-prune-status",e.message,true); }
+}
+$("fr-branch-cap").onclick=()=>runFrontierBranch("cap");
+$("fr-branch-dual").onclick=()=>runFrontierBranch("dual");
+$("fr-kit-run").onclick=()=>runFrontierKit();
+$("fr-kit-100").onclick=()=>{$("fr-kit-target").value=100;$("fr-kit-orig").value=100;$("fr-kit-alt").value=100;$("fr-kit-variants").value="2";$("fr-kit-attr").value=0;runFrontierKit();};
+$("fr-kit-split").onclick=()=>{$("fr-kit-target").value=100;$("fr-kit-orig").value=120;$("fr-kit-alt").value=80;$("fr-kit-variants").value="2";$("fr-kit-attr").value=0;runFrontierKit();};
+$("fr-kit-zero").onclick=()=>{$("fr-kit-target").value=100;$("fr-kit-orig").value=0;$("fr-kit-alt").value=500;$("fr-kit-variants").value="2";$("fr-kit-attr").value=0;runFrontierKit();};
+$("fr-prune-case1").onclick=()=>runFrontierPrune("case1");
+$("fr-prune-pin").onclick=()=>runFrontierPrune("pin");
+$("fr-prune-mos").onclick=()=>runFrontierPrune("mos");
 function globalError(e) {
     $("global-error").hidden=false; notice("global-error",e.message,true);
 }
