@@ -171,6 +171,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                                 "vout_expected_v": {"type": ["number", "null"]},
                                 "iout_max_ma": {"type": ["number", "null"]},
                                 "en_high_min_v": {"type": ["number", "null"]},
+                                "en_high_max_v": {"type": ["number", "null"], "description": "可选，使能驱动高电平上限（V），用于核验 EN 耐压上限"},
+                                "en_low_min_v": {"type": ["number", "null"], "description": "可选，使能驱动低电平下限（V），用于拦截负压越限"},
                                 "en_low_max_v": {"type": ["number", "null"]},
                                 "cout_nominal_uf": {"type": ["number", "null"]},
                                 "cout_effective_uf": {"type": ["number", "null"]},
@@ -637,6 +639,8 @@ _LDO_FIELD_PROMPTS: dict[str, str] = {
     "vout_expected_v": "期望输出稳压值（V）",
     "iout_max_ma": "最严苛稳态/峰值负载电流（mA）",
     "en_high_min_v": "使能脚 EN 高电平下限（V）",
+    "en_high_max_v": "使能脚 EN 高电平上限（V，可选，核验 EN 耐压上限）",
+    "en_low_min_v": "使能脚 EN 低电平下限（V，可选，拦截负压越限）",
     "en_low_max_v": "使能脚 EN 低电平上限（V）",
     "cout_nominal_uf": "输出电容标称容值合计（uF）",
     "cout_effective_uf": "输出电容经直流偏压/温漂折减后的有效容值（uF）",
@@ -678,6 +682,7 @@ class SpecGuardToolSession:
         self._last_eco_report_obj: Optional[EcoAuditReport] = None
         self._last_eco_signoff_keys: list[SignoffKey] = []
         self._last_eco_batch_id: Optional[str] = None
+        self._last_signoff_trace_start_idx: int = 0
         self.tool_trace: list[dict[str, Any]] = []
         self.allowed_base_dirs = [Path(d).resolve() for d in (allowed_base_dirs or [])]
         self.allow_write_eco = bool(allow_write_eco)
@@ -772,6 +777,7 @@ class SpecGuardToolSession:
                     self._last_signoff_failed = True
                     self.last_signoff_batch_id = None
                     self._last_signoff_meta = {}
+                    self._last_signoff_trace_start_idx = len(self.tool_trace)
                 result = handler_map[tool_name](_raw_args)
         except Exception as exc:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -819,7 +825,8 @@ class SpecGuardToolSession:
         snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
         located: dict[str, Any] = {}
         missing: list[str] = []
-        for ref in args.get("refdes_list", []):
+        for raw_ref in args.get("refdes_list", []):
+            ref = str(raw_ref).strip()
             try:
                 ctx = locate_refdes_context(snap, ref)
                 located[ref] = {
@@ -855,7 +862,7 @@ class SpecGuardToolSession:
     def _tool_draft_operating_conditions(self, args: dict[str, Any]) -> dict[str, Any]:
         self._check_path_allowed(args["project_dir"])
         snap = load_board_snapshot(args["project_dir"], board_name=args.get("board_name"))
-        refdes_list = list(args.get("refdes_list") or [])
+        refdes_list = [str(r).strip() for r in (args.get("refdes_list") or []) if str(r).strip()]
         if not refdes_list:
             return {"ok": False, "error": "refdes_list 不能为空，请指定待起草工况的位号列表"}
         category = str(args.get("category") or "auto")
@@ -1048,15 +1055,14 @@ class SpecGuardToolSession:
         if cand_key not in self.sheets:
             return {"ok": False, "error": f"候选器件 {args['candidate_part']} 尚未调用 extract_datasheet_specs 抽取规格"}
 
+        conditions = [OperatingCondition(**cd) for cd in args["conditions"]]
         contexts: dict[str, RefdesContext] = {}
         snap = self._load_board(args)
         if snap:
-            for cond_d in args["conditions"]:
-                ref = cond_d["refdes"]
+            for cond in conditions:
+                ref = cond.refdes
                 if ref in snap.components:
                     contexts[ref] = locate_refdes_context(snap, ref)
-
-        conditions = [OperatingCondition(**cd) for cd in args["conditions"]]
         orig_sheet, cand_sheet = self.sheets[orig_key], self.sheets[cand_key]
         req_thermal = bool(args.get("require_thermal_check", False))
         base_results = evaluate_multi_refdes(
@@ -1172,13 +1178,13 @@ class SpecGuardToolSession:
         cand_key = args["candidate_part"].strip().upper()
         if orig_key not in self.sheets or cand_key not in self.sheets:
             return {"ok": False, "error": "请先调用 extract_mosfet_specs 或 verify_and_register_spec_sheet 抽取原件与候选件规格"}
+        conditions = [MosfetOperatingCondition(**cd) for cd in args["conditions"]]
         contexts: dict[str, RefdesContext] = {}
         snap = self._load_board(args)
         if snap:
-            for cd in args["conditions"]:
-                if cd["refdes"] in snap.components:
-                    contexts[cd["refdes"]] = locate_refdes_context(snap, cd["refdes"])
-        conditions = [MosfetOperatingCondition(**cd) for cd in args["conditions"]]
+            for cond in conditions:
+                if cond.refdes in snap.components:
+                    contexts[cond.refdes] = locate_refdes_context(snap, cond.refdes)
         orig_sheet, cand_sheet = self.sheets[orig_key], self.sheets[cand_key]
         base_results = evaluate_multi_mosfet(
             original=orig_sheet,
@@ -1246,10 +1252,11 @@ class SpecGuardToolSession:
         snap = self._load_board(args)
         ctx = None
         cond_raw = args["condition"]
-        if not isinstance(cond_raw, dict) or not cond_raw.get("refdes"):
+        if not isinstance(cond_raw, dict) or not str(cond_raw.get("refdes") or "").strip():
             return {"ok": False, "error": "condition 必须是包含 refdes 的工况对象"}
-        if snap and cond_raw["refdes"] in snap.components:
-            ctx = locate_refdes_context(snap, cond_raw["refdes"])
+        norm_ref = str(cond_raw["refdes"]).strip()
+        if snap and norm_ref in snap.components:
+            ctx = locate_refdes_context(snap, norm_ref)
 
         overrides = self._collect_overrides_for_pair(orig_sheet, cand_sheet, args.get("manual_overrides"))
         if category == "ldo":
@@ -1635,10 +1642,13 @@ class SpecGuardToolSession:
             md_path = out_dir / "signoff_report.md"
             md_path.write_text(render_signoff_markdown(results, project_dir=project_dir), encoding="utf-8")
             written["signoff_markdown"] = str(md_path)
+            eco_md_path = out_dir / "eco_order.md"
             if eco_obj is not None:
-                eco_md_path = out_dir / "eco_order.md"
                 eco_md_path.write_text(render_eco_order_markdown(eco_obj), encoding="utf-8")
                 written["eco_markdown"] = str(eco_md_path)
+            elif eco_md_path.exists():
+                # 防止复用同一输出目录时残留上一签核批次的陈旧工程指令
+                eco_md_path.unlink()
 
         if bool(args.get("include_html", True)):
             html_path = out_dir / "signoff_audit.html"
@@ -1679,6 +1689,21 @@ class SpecGuardToolSession:
 
         if bool(args.get("include_trace", True)):
             trace_path = out_dir / "agent_trace.json"
+            _prior_batch_tools = {
+                "run_ldo_signoff",
+                "run_mosfet_signoff",
+                "run_generic_signoff",
+                "solve_power_branch_eco",
+                "analyze_operating_envelope",
+                "optimize_board_kitting",
+                "execute_sandbox_eco",
+                "export_signoff_deliverables",
+            }
+            split_idx = max(0, min(self._last_signoff_trace_start_idx, len(self.tool_trace)))
+            scoped_trace = [
+                *[t for t in self.tool_trace[:split_idx] if t.get("tool") not in _prior_batch_tools],
+                *self.tool_trace[split_idx:],
+            ]
             bundle = {
                 "generated_at": datetime.now().isoformat(timespec="seconds"),
                 "signoff_batch_id": self.last_signoff_batch_id,
@@ -1689,7 +1714,9 @@ class SpecGuardToolSession:
                 "structured_verdicts": {r.refdes: r.status.value for r in results},
                 "signoff_results": [r.model_dump(mode="json") for r in results],
                 "last_eco_report": eco_obj.model_dump(mode="json") if eco_obj is not None else None,
-                "tool_trace": self.tool_trace,
+                "session_tool_call_count": len(self.tool_trace),
+                "batch_tool_trace": list(self.tool_trace[split_idx:]),
+                "tool_trace": scoped_trace,
             }
             trace_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
             written["agent_trace_json"] = str(trace_path)

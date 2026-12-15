@@ -27,14 +27,22 @@ def main() -> int:
         out_dir = Path(args.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "4arm_eval_report.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8",
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
-        (out_dir / "4arm_eval_matrix.md").write_text(md, encoding="utf-8")
+        (out_dir / "4arm_eval_matrix.md").write_text(
+            md if md.endswith("\n") else (md + "\n"),
+            encoding="utf-8",
+            newline="\n",
+        )
         print(f"已保存报告至: {out_dir.resolve()}")
 
     c_ok = report["arm_c"]["total_passed"] == report["arm_c"]["total_cases"]
     d_ok = report["arm_d"]["total_passed"] == report["arm_d"]["total_cases"]
-    return 0 if (c_ok and d_ok) else 1
+    blind_dir = Path(args.repo_root).resolve() / "reports" / "eval_4arm" / "arm_b_blind_live"
+    b_ok = bool(report["arm_b"].get("blind_anonymous_verified")) if blind_dir.is_dir() else True
+    return 0 if (c_ok and d_ok and b_ok) else 1
 
 
 if __name__ == "__main__":

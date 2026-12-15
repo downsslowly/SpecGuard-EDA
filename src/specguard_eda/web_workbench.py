@@ -799,6 +799,8 @@ def _question_prune(root, body, external=None):
     refs = body.get("refdes_list", body.get("refdes"))
     if isinstance(refs, str):
         refs = [r.strip() for r in refs.split(",") if r.strip()]
+    elif isinstance(refs, list):
+        refs = [str(r).strip() for r in refs if str(r).strip()]
     if not isinstance(refs, list) or not refs:
         raise _RequestError("refdes_list 不能为空")
     for ref in refs:
@@ -1653,7 +1655,8 @@ $("tab-bom").onclick=()=>{listView="bom";renderList();};
 $("tab-components").onclick=()=>{listView="components";renderList();};
 const parameters = {
     ldo:[["vin_min_v","VIN_min (V)"],["vout_expected_v","VOUT 期望 (V)"],["iout_max_ma","IOUT_max (mA)"],
-        ["en_high_min_v","EN 高电平下限 (V)"],["en_low_max_v","EN 低电平上限 (V)"],
+        ["en_high_min_v","EN 高电平下限 (V)"],["en_high_max_v","EN 高电平上限 (V)"],
+        ["en_low_min_v","EN 低电平下限 (V)"],["en_low_max_v","EN 低电平上限 (V)"],
         ["cout_nominal_uf","标称输出电容 (µF)"],["cout_effective_uf","有效输出电容 (µF)"],["cout_esr_mohm","输出电容 ESR (mΩ)"]],
     mosfet:[["channel","沟道极性 (N/P)"],["vgs_drive_min_v","栅极驱动下限 (V)"],["vgs_drive_max_v","栅极驱动上限 (V)"],
         ["id_max_a","ID_max (A)"],["id_rms_a","ID_rms (A)"],["pd_budget_w","耗散预算 (W)"],

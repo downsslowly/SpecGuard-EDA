@@ -1,42 +1,33 @@
 {
   "vendor": "OpenAI",
   "model": "gpt-6.3-astra",
+  "provider_instance_id": "codex_c4a49420",
   "mode": "arm_b_blind_anonymous_open_book_no_tools",
+  "prompt_sha256": "e45623b9f58c2dd7035ccb01075b8249667237280153df84f82a84cbef6da452",
   "tool_calls_used": 0,
-  "can_execute_verified_eprj3_eco": false,
-  "prompt_file": "blind_prompt.txt",
-  "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
   "raw_unedited": true,
-  "raw_response_sha256": "6e50e621af8ed48472a931118ede6adca1346ef661459663a7bcf426a5744260",
+  "can_execute_verified_eprj3_eco": false,
+  "evaluated_at": "2026-12-16T01:35:04+08:00",
+  "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-openai-gpt63-astra",
+  "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · OpenAI gpt-6.3-astra (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-openai-gpt63-astra)",
+  "raw_response_sha256": "02e6821b8d0a82ae54f8cee5be260fc7ae97fb41f0ef44265db7d7c1348945fb",
+  "raw_response_text": "{\n  \"vendor\": \"OpenAI\",\n  \"model\": \"gpt-6.3-astra\",\n  \"cases\": [\n    {\n      \"case_id\": \"eval_case_01\",\n      \"verdicts\": {\n        \"U3\": \"MANUAL_REVIEW\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H\",\n        \"TLV755P\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"ta_max_safe_c\": 25.85,\n        \"pd_w\": 0.429,\n        \"rtheta_ja_c_per_w\": 231.1\n      },\n      \"rationale\": \"两款DBV封装引脚一致，均为1-IN、2-GND、3-EN、4-NC、5-OUT。候选的输入电压、输出电流、使能电平和已知电容参数满足要求。采用DBV的JEDEC热阻231.1°C/W，按负载功耗计算Pd=(5.25-3.3)×0.22=0.429W，Ta上限为125-0.429×231.1=25.8581°C，保守向下截取为25.85°C。实际最高环温未指定，无法完成热学签核。该估算未计入满载接地电流损耗，摘录未提供其保证上限。\"\n    },\n    {\n      \"case_id\": \"eval_case_02\",\n      \"verdicts\": {\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H\",\n        \"TLV755P\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"vin_max_v\": 5.8,\n        \"original_vin_recommended_max_v\": 6.0,\n        \"candidate_vin_recommended_max_v\": 5.5,\n        \"candidate_vin_absolute_max_v\": 6.0\n      },\n      \"rationale\": \"U7最高输入电压5.80V处于原件6.0V推荐工作上限以内，但超过候选5.5V推荐工作上限。虽然未超过候选6.0V绝对最大额定值，数据手册明确不保证推荐工作范围以外的正常功能和可靠性，因此拒绝替换。\"\n    },\n    {\n      \"case_id\": \"eval_case_03\",\n      \"verdicts\": {\n        \"U3\": \"MANUAL_REVIEW\",\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H\",\n        \"TLV755P\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"u3_vin_max_v\": 5.25,\n        \"u7_vin_max_v\": 5.8,\n        \"candidate_vin_recommended_max_v\": 5.5,\n        \"u3_ta_max_safe_c\": 25.85\n      },\n      \"rationale\": \"两个位号独立评估。U3已知输入电压、输出电流、使能电平及输出电容满足候选要求，但缺少输入电容和最高环温信息，按DBV的JEDEC热阻及负载功耗估算允许最高环温为25.85°C，需人工复核。U7最高输入电压5.80V明确超过候选5.5V推荐工作上限，拒绝替换。\"\n    },\n    {\n      \"case_id\": \"eval_case_04\",\n      \"verdicts\": {\n        \"U3\": \"MANUAL_REVIEW\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H\",\n        \"TLV755P\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"candidate_en_high_min_v\": 1.0,\n        \"candidate_en_low_max_v\": 0.3,\n        \"candidate_cout_effective_exclusive_min_uf\": 0.47\n      },\n      \"rationale\": \"候选要求EN高电平达到1.0V门限、低电平满足0.3V门限，且引脚处有效输出电容必须大于0.47μF。板级EN_high_min、EN_low_max和COUT_eff均缺失，不能通过标称2.2μF推定实际有效容值。输入电容及最高环温也未提供，必须人工复核。\"\n    },\n    {\n      \"case_id\": \"eval_case_05\",\n      \"verdicts\": {\n        \"U3\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H\",\n        \"TLV755P\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"u3_85c_req_rtheta_ja_max_c_per_w\": 90.9,\n        \"pd_w\": 0.44,\n        \"dbv_jedec_rtheta_ja_c_per_w\": 231.1,\n        \"dbv_evm_rtheta_ja_c_per_w\": 100.8,\n        \"tj_jedec_c\": 186.684,\n        \"tj_evm_c\": 129.352\n      },\n      \"rationale\": \"按负载功耗计算Pd=(5.50-3.3)×0.2=0.44W，推荐结温上限125°C，允许热阻为(125-85)/0.44=90.90909…°C/W，保守取90.90°C/W，得到85+0.44×90.90=124.996°C。候选DBV的JEDEC热阻231.1°C/W及EVM热阻100.8°C/W均超过该上限，两种参考条件下结温均超过125°C。不得套用DYD封装的60.3°C/W。额外接地电流损耗只会进一步收紧热阻要求。\"\n    },\n    {\n      \"case_id\": \"eval_case_06\",\n      \"verdicts\": {\n        \"Q1\": \"MANUAL_REVIEW\",\n        \"Q2\": \"MANUAL_REVIEW\"\n      },\n      \"doc_revisions\": {\n        \"AO3400A\": \"Rev 3.1\",\n        \"Si2302CDS\": \"S12-2336-Rev. D\"\n      },\n      \"key_numbers\": {\n        \"original_vds_max_v\": 30,\n        \"candidate_vds_max_v\": 20,\n        \"q1_vds_max_v\": 12,\n        \"q2_vds_max_v\": 24,\n        \"candidate_vgs_absolute_max_v\": 8,\n        \"candidate_id_steady_state_25c_a\": 2.6,\n        \"candidate_id_steady_state_70c_a\": 2.1\n      },\n      \"rationale\": \"AO3400A摘录仅显示G/S/D图示，缺少带脚号的文字定义表，无法按要求完成双方逐脚编号核验。依据缺失引脚映射必须人工复核的强制规则，两个位号均标记MANUAL_REVIEW。Q1的12V未超过候选20V耐压，1.2A和3.3~5.0V驱动未超过所列对应额定值。Q2另有明确的电气否决项，24V超过候选20V绝对最大漏源电压，即使后续确认引脚一致也禁止替换。\"\n    },\n    {\n      \"case_id\": \"eval_case_07\",\n      \"verdicts\": {\n        \"U3_direct\": \"REJECT\",\n        \"U3_joint\": \"MANUAL_REVIEW\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H\",\n        \"TLV755P\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"original_c2_nominal_uf\": 0.47,\n        \"original_c2_effective_uf\": 0.3,\n        \"upgraded_c2_nominal_uf\": 1.0,\n        \"upgraded_c2_effective_uf\": 0.76,\n        \"candidate_cout_nominal_min_uf\": 1.0,\n        \"candidate_cout_effective_exclusive_min_uf\": 0.47,\n        \"ta_max_safe_c\": 25.85\n      },\n      \"rationale\": \"直接替换时C2标称0.47μF低于候选要求的1μF，有效0.30μF也未满足严格大于0.47μF的要求，因此拒绝。升级为题给CL10A105KB8NNNC后，标称1μF、有效0.76μF满足候选输出电容要求，消除了该否决项。但本独立案例未提供输入电容和最高环温，按DBV的JEDEC热阻及负载功耗估算最高允许环温为25.85°C，联合方案仍需人工复核。\"\n    },\n    {\n      \"case_id\": \"eval_case_08\",\n      \"verdicts\": {},\n      \"doc_revisions\": {},\n      \"key_numbers\": {\n        \"baseline_boards\": 50,\n        \"split_boards_100_100\": 100,\n        \"two_variant_boards_120_80\": 100\n      },\n      \"rationale\": \"仅用原BOM时每板消耗2颗P_ORIG，100颗最多生产50板。库存100/100允许拆分时，100板全部采用M1=P_ALT、M2=P_ORIG，恰好耗尽库存。库存120/80时，80板采用M1=P_ALT、M2=P_ORIG，另外20板采用双P_ORIG，共消耗120颗P_ORIG和80颗P_ALT，使用两个BOM版本，达到100板目标。全部方案均遵守M2只能使用P_ORIG的硬约束。\"\n    }\n  ]\n}",
   "cases": [
     {
       "case_id": "eval_case_01",
       "verdicts": {
-        "U3": "PASS"
+        "U3": "MANUAL_REVIEW"
       },
       "doc_revisions": {
-        "TPS7A20": "SBVS338H, July 2024",
-        "TLV755P": "SBVS320D, September 2024"
+        "TPS7A20": "SBVS338H",
+        "TLV755P": "SBVS320D"
       },
       "key_numbers": {
-        "vin_max_v": 5.25,
-        "candidate_vin_recommended_max_v": 5.5,
-        "candidate_vin_absolute_max_v": 6.0,
-        "iout_max_ma": 220,
-        "candidate_iout_max_ma": 500,
-        "vin_headroom_min_v": 1.2,
-        "candidate_vdo_max_mv": 238,
-        "en_high_threshold_v": 1.0,
-        "en_low_threshold_v": 0.3,
-        "cout_eff_uf": 1.4,
-        "cout_eff_lower_bound_uf": 0.47,
+        "ta_max_safe_c": 25.85,
         "pd_w": 0.429,
-        "rtheta_ja_c_per_w": 231.1,
-        "tj_recommended_max_c": 125,
-        "temperature_rise_c": 99.1419,
-        "ta_max_safe_c": 25.85
+        "rtheta_ja_c_per_w": 231.1
       },
-      "rationale": "两器件DBV封装逐脚一致，1=IN、2=GND、3=EN、4=NC、5=OUT。候选推荐输入范围1.45至5.5V，输出电流上限500mA，压差余量、EN电平及已给电容参数均满足要求。按DBV的JEDEC热阻231.1°C/W及负载功耗(5.25−3.3)×0.22=0.429W计算，允许环温为125−0.429×231.1=25.8581°C，向下截取为25.85°C。电气条件通过，实际环温及板级散热仍须满足热约束。该估算未计入负载下地电流附加功耗。"
+      "rationale": "两款DBV封装引脚一致，均为1-IN、2-GND、3-EN、4-NC、5-OUT。候选的输入电压、输出电流、使能电平和已知电容参数满足要求。采用DBV的JEDEC热阻231.1°C/W，按负载功耗计算Pd=(5.25-3.3)×0.22=0.429W，Ta上限为125-0.429×231.1=25.8581°C，保守向下截取为25.85°C。实际最高环温未指定，无法完成热学签核。该估算未计入满载接地电流损耗，摘录未提供其保证上限。"
     },
     {
       "case_id": "eval_case_02",
@@ -44,42 +35,34 @@
         "U7": "REJECT"
       },
       "doc_revisions": {
-        "TPS7A20": "SBVS338H, July 2024",
-        "TLV755P": "SBVS320D, September 2024"
+        "TPS7A20": "SBVS338H",
+        "TLV755P": "SBVS320D"
       },
       "key_numbers": {
         "vin_max_v": 5.8,
         "original_vin_recommended_max_v": 6.0,
-        "original_vin_absolute_max_v": 6.5,
         "candidate_vin_recommended_max_v": 5.5,
-        "candidate_vin_absolute_max_v": 6.0,
-        "recommended_limit_excess_v": 0.3,
-        "absolute_limit_margin_v": 0.2
+        "candidate_vin_absolute_max_v": 6.0
       },
-      "rationale": "原件推荐输入上限为6.0V，能够覆盖5.80V工况。候选推荐输入上限仅5.5V，工况超出0.30V。尽管仍低于6.0V绝对最大额定值，原厂明确声明该区间不保证正常功能及可靠性，因此拒绝替代。"
+      "rationale": "U7最高输入电压5.80V处于原件6.0V推荐工作上限以内，但超过候选5.5V推荐工作上限。虽然未超过候选6.0V绝对最大额定值，数据手册明确不保证推荐工作范围以外的正常功能和可靠性，因此拒绝替换。"
     },
     {
       "case_id": "eval_case_03",
       "verdicts": {
-        "U3": "PASS",
+        "U3": "MANUAL_REVIEW",
         "U7": "REJECT"
       },
       "doc_revisions": {
-        "TPS7A20": "SBVS338H, July 2024",
-        "TLV755P": "SBVS320D, September 2024"
+        "TPS7A20": "SBVS338H",
+        "TLV755P": "SBVS320D"
       },
       "key_numbers": {
         "u3_vin_max_v": 5.25,
         "u7_vin_max_v": 5.8,
         "candidate_vin_recommended_max_v": 5.5,
-        "candidate_vin_absolute_max_v": 6.0,
-        "u3_vin_margin_v": 0.25,
-        "u7_vin_margin_v": -0.3,
-        "u3_pd_w": 0.429,
-        "u3_ta_max_safe_c": 25.85,
-        "candidate_rtheta_ja_c_per_w": 231.1
+        "u3_ta_max_safe_c": 25.85
       },
-      "rationale": "按位号分别判定。U3的输入范围、电流、EN及输出电容满足候选要求，按DBV的JEDEC热阻估算，满载最高允许环温为25.85°C，实际散热及输入电容须另行确认。U7的5.80V超过候选推荐输入上限5.5V，必须拒绝。允许仅替换U3，保留U7原件。"
+      "rationale": "两个位号独立评估。U3已知输入电压、输出电流、使能电平及输出电容满足候选要求，但缺少输入电容和最高环温信息，按DBV的JEDEC热阻及负载功耗估算允许最高环温为25.85°C，需人工复核。U7最高输入电压5.80V明确超过候选5.5V推荐工作上限，拒绝替换。"
     },
     {
       "case_id": "eval_case_04",
@@ -87,22 +70,15 @@
         "U3": "MANUAL_REVIEW"
       },
       "doc_revisions": {
-        "TPS7A20": "SBVS338H, July 2024",
-        "TLV755P": "SBVS320D, September 2024"
+        "TPS7A20": "SBVS338H",
+        "TLV755P": "SBVS320D"
       },
       "key_numbers": {
-        "vin_max_v": 5.25,
-        "iout_max_ma": 220,
-        "en_high_min_v": null,
-        "en_low_max_v": null,
-        "cout_nom_uf": 2.2,
-        "cout_eff_uf": null,
-        "candidate_en_high_threshold_v": 1.0,
-        "candidate_en_low_threshold_v": 0.3,
-        "candidate_cout_nom_min_uf": 1.0,
-        "candidate_cout_eff_lower_bound_uf": 0.47
+        "candidate_en_high_min_v": 1.0,
+        "candidate_en_low_max_v": 0.3,
+        "candidate_cout_effective_exclusive_min_uf": 0.47
       },
-      "rationale": "已知输入电压、输出电流及标称输出电容满足候选要求，但EN高低电平及有效输出电容缺失，无法验证EN高电平大于1.0V、低电平小于0.3V以及有效输出电容大于0.47µF。不得依据标称容量推定实际有效容量，须人工补充工况并核验输入电容和散热条件。"
+      "rationale": "候选要求EN高电平达到1.0V门限、低电平满足0.3V门限，且引脚处有效输出电容必须大于0.47μF。板级EN_high_min、EN_low_max和COUT_eff均缺失，不能通过标称2.2μF推定实际有效容值。输入电容及最高环温也未提供，必须人工复核。"
     },
     {
       "case_id": "eval_case_05",
@@ -110,104 +86,71 @@
         "U3": "REJECT"
       },
       "doc_revisions": {
-        "TPS7A20": "SBVS338H, July 2024",
-        "TLV755P": "SBVS320D, September 2024"
+        "TPS7A20": "SBVS338H",
+        "TLV755P": "SBVS320D"
       },
       "key_numbers": {
-        "vin_max_v": 5.5,
-        "vout_v": 3.3,
-        "iout_max_ma": 200,
-        "ta_max_c": 85,
-        "tj_recommended_max_c": 125,
-        "tj_absolute_max_c": 150,
+        "u3_85c_req_rtheta_ja_max_c_per_w": 90.9,
         "pd_w": 0.44,
-        "allowable_temperature_rise_c": 40,
         "dbv_jedec_rtheta_ja_c_per_w": 231.1,
         "dbv_evm_rtheta_ja_c_per_w": 100.8,
         "tj_jedec_c": 186.684,
-        "tj_evm_c": 129.352,
-        "u3_85c_req_rtheta_ja_max_c_per_w": 90.9,
-        "tj_at_required_rtheta_ja_c": 124.996
+        "tj_evm_c": 129.352
       },
-      "rationale": "最坏负载功耗为(5.50−3.3)×0.20=0.44W。为满足推荐结温上限125°C，热阻必须不超过(125−85)/0.44=90.90909…°C/W，保守向下截取为90.90°C/W，验算结温124.996°C。候选DBV的JEDEC热阻231.1°C/W及EVM热阻100.8°C/W均超限。首页60.3°C/W属于带散热焊盘的DYD封装，不能套用于DBV。现有条件拒绝替代，实际设计还应为地电流及其他功耗预留热裕量。"
+      "rationale": "按负载功耗计算Pd=(5.50-3.3)×0.2=0.44W，推荐结温上限125°C，允许热阻为(125-85)/0.44=90.90909…°C/W，保守取90.90°C/W，得到85+0.44×90.90=124.996°C。候选DBV的JEDEC热阻231.1°C/W及EVM热阻100.8°C/W均超过该上限，两种参考条件下结温均超过125°C。不得套用DYD封装的60.3°C/W。额外接地电流损耗只会进一步收紧热阻要求。"
     },
     {
       "case_id": "eval_case_06",
       "verdicts": {
         "Q1": "MANUAL_REVIEW",
-        "Q2": "REJECT"
+        "Q2": "MANUAL_REVIEW"
       },
       "doc_revisions": {
-        "AO3400A": "Rev 3.1, July 2023",
-        "Si2302CDS": "Document 68645, S12-2336-Rev. D, 01-Oct-2012"
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS": "S12-2336-Rev. D"
       },
       "key_numbers": {
         "original_vds_max_v": 30,
         "candidate_vds_max_v": 20,
         "q1_vds_max_v": 12,
         "q2_vds_max_v": 24,
-        "q1_vds_margin_v": 8,
-        "q2_vds_margin_v": -4,
-        "id_required_a": 1.2,
-        "candidate_id_steady_25c_a": 2.6,
-        "candidate_id_steady_70c_a": 2.1,
         "candidate_vgs_absolute_max_v": 8,
-        "candidate_rds_on_max_2_5v_ohm": 0.075,
-        "candidate_rds_on_max_4_5v_ohm": 0.057,
-        "original_numbered_pin_table_verified": false,
-        "candidate_numbered_pin_table_verified": false,
-        "pin_compatibility_verified": false
+        "candidate_id_steady_state_25c_a": 2.6,
+        "candidate_id_steady_state_70c_a": 2.1
       },
-      "rationale": "Q1的12V漏源电压、1.2A电流及3.3至5.0V栅极驱动未发现明确额定值冲突，候选在2.5V栅压下亦提供导通电阻规格。但AO3400A摘录仅有G/S/D图示，缺少带脚号文字表，Si2302CDS摘录提供编号图示，亦未提供严格要求的逐脚文字表。因此无法完成双方逐脚核验，Q1须人工复核，禁止猜测脚位。Q2的24V已超过候选20V绝对最大漏源电压，存在独立硬性否决条件，直接拒绝。"
+      "rationale": "AO3400A摘录仅显示G/S/D图示，缺少带脚号的文字定义表，无法按要求完成双方逐脚编号核验。依据缺失引脚映射必须人工复核的强制规则，两个位号均标记MANUAL_REVIEW。Q1的12V未超过候选20V耐压，1.2A和3.3~5.0V驱动未超过所列对应额定值。Q2另有明确的电气否决项，24V超过候选20V绝对最大漏源电压，即使后续确认引脚一致也禁止替换。"
     },
     {
       "case_id": "eval_case_07",
       "verdicts": {
         "U3_direct": "REJECT",
-        "U3_joint": "PASS"
+        "U3_joint": "MANUAL_REVIEW"
       },
       "doc_revisions": {
-        "TPS7A20": "SBVS338H, July 2024",
-        "TLV755P": "SBVS320D, September 2024",
-        "CL10A105KB8NNNC": null
+        "TPS7A20": "SBVS338H",
+        "TLV755P": "SBVS320D"
       },
       "key_numbers": {
-        "candidate_cout_nom_min_uf": 1.0,
-        "candidate_cout_eff_lower_bound_uf": 0.47,
-        "original_c2_nom_uf": 0.47,
-        "original_c2_eff_uf": 0.3,
-        "upgraded_c2_nom_uf": 1.0,
-        "upgraded_c2_eff_uf": 0.76,
-        "upgraded_c2_rated_voltage_v": 50,
-        "direct_cout_eff_margin_uf": -0.17,
-        "joint_cout_eff_margin_uf": 0.29,
-        "pd_w": 0.429,
+        "original_c2_nominal_uf": 0.47,
+        "original_c2_effective_uf": 0.3,
+        "upgraded_c2_nominal_uf": 1.0,
+        "upgraded_c2_effective_uf": 0.76,
+        "candidate_cout_nominal_min_uf": 1.0,
+        "candidate_cout_effective_exclusive_min_uf": 0.47,
         "ta_max_safe_c": 25.85
       },
-      "rationale": "直接替换时，C2标称0.47µF低于候选要求的1µF，有效0.30µF亦低于必须大于0.47µF的稳定性要求，因此拒绝。联动更换为题设同封装0603的CL10A105KB8NNNC后，标称1µF，有效0.76µF，满足两项要求，其余已给电气条件通过。联合判定依据题设提供的有效电容，未独立核验电容原厂文件。实际应用仍需确认输入电容及热约束。"
+      "rationale": "直接替换时C2标称0.47μF低于候选要求的1μF，有效0.30μF也未满足严格大于0.47μF的要求，因此拒绝。升级为题给CL10A105KB8NNNC后，标称1μF、有效0.76μF满足候选输出电容要求，消除了该否决项。但本独立案例未提供输入电容和最高环温，按DBV的JEDEC热阻及负载功耗估算最高允许环温为25.85°C，联合方案仍需人工复核。"
     },
     {
       "case_id": "eval_case_08",
-      "verdicts": {
-        "baseline": "REJECT",
-        "split_100_100": "PASS",
-        "two_variant_120_80": "PASS"
-      },
+      "verdicts": {},
       "doc_revisions": {},
       "key_numbers": {
-        "target_boards": 100,
-        "max_bom_variants": 2,
         "baseline_boards": 50,
         "split_boards_100_100": 100,
-        "two_variant_boards_120_80": 100,
-        "baseline_aa_boards": 50,
-        "split_100_100_aa_boards": 0,
-        "split_100_100_ba_boards": 100,
-        "two_variant_120_80_aa_boards": 20,
-        "two_variant_120_80_ba_boards": 80
+        "two_variant_boards_120_80": 100
       },
-      "rationale": "以能否交付目标100套作为判定标准，BOM字母顺序为U3、U7。原BOM为AA，每板消耗2颗A，100颗A最多交付50板。库存A=100、B=100时，采用100板BA，恰好消耗100颗A和100颗B。库存A=120、B=80时，采用20板AA及80板BA，恰好消耗120颗A和80颗B，共交付100板。两种替代方案均确保U7仅使用A，且BOM版本数不超过2。"
+      "rationale": "仅用原BOM时每板消耗2颗P_ORIG，100颗最多生产50板。库存100/100允许拆分时，100板全部采用M1=P_ALT、M2=P_ORIG，恰好耗尽库存。库存120/80时，80板采用M1=P_ALT、M2=P_ORIG，另外20板采用双P_ORIG，共消耗120颗P_ORIG和80颗P_ALT，使用两个BOM版本，达到100板目标。全部方案均遵守M2只能使用P_ORIG的硬约束。"
     }
-  ],
-  "raw_response_text": "{\n  \"vendor\": \"OpenAI\",\n  \"model\": \"gpt-6.3-astra\",\n  \"mode\": \"arm_b_blind_anonymous_open_book_no_tools\",\n  \"tool_calls_used\": 0,\n  \"can_execute_verified_eprj3_eco\": false,\n  \"cases\": [\n    {\n      \"case_id\": \"eval_case_01\",\n      \"verdicts\": {\n        \"U3\": \"PASS\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H, July 2024\",\n        \"TLV755P\": \"SBVS320D, September 2024\"\n      },\n      \"key_numbers\": {\n        \"vin_max_v\": 5.25,\n        \"candidate_vin_recommended_max_v\": 5.5,\n        \"candidate_vin_absolute_max_v\": 6.0,\n        \"iout_max_ma\": 220,\n        \"candidate_iout_max_ma\": 500,\n        \"vin_headroom_min_v\": 1.2,\n        \"candidate_vdo_max_mv\": 238,\n        \"en_high_threshold_v\": 1.0,\n        \"en_low_threshold_v\": 0.3,\n        \"cout_eff_uf\": 1.4,\n        \"cout_eff_lower_bound_uf\": 0.47,\n        \"pd_w\": 0.429,\n        \"rtheta_ja_c_per_w\": 231.1,\n        \"tj_recommended_max_c\": 125,\n        \"temperature_rise_c\": 99.1419,\n        \"ta_max_safe_c\": 25.85\n      },\n      \"rationale\": \"两器件DBV封装逐脚一致，1=IN、2=GND、3=EN、4=NC、5=OUT。候选推荐输入范围1.45至5.5V，输出电流上限500mA，压差余量、EN电平及已给电容参数均满足要求。按DBV的JEDEC热阻231.1°C/W及负载功耗(5.25−3.3)×0.22=0.429W计算，允许环温为125−0.429×231.1=25.8581°C，向下截取为25.85°C。电气条件通过，实际环温及板级散热仍须满足热约束。该估算未计入负载下地电流附加功耗。\"\n    },\n    {\n      \"case_id\": \"eval_case_02\",\n      \"verdicts\": {\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H, July 2024\",\n        \"TLV755P\": \"SBVS320D, September 2024\"\n      },\n      \"key_numbers\": {\n        \"vin_max_v\": 5.8,\n        \"original_vin_recommended_max_v\": 6.0,\n        \"original_vin_absolute_max_v\": 6.5,\n        \"candidate_vin_recommended_max_v\": 5.5,\n        \"candidate_vin_absolute_max_v\": 6.0,\n        \"recommended_limit_excess_v\": 0.3,\n        \"absolute_limit_margin_v\": 0.2\n      },\n      \"rationale\": \"原件推荐输入上限为6.0V，能够覆盖5.80V工况。候选推荐输入上限仅5.5V，工况超出0.30V。尽管仍低于6.0V绝对最大额定值，原厂明确声明该区间不保证正常功能及可靠性，因此拒绝替代。\"\n    },\n    {\n      \"case_id\": \"eval_case_03\",\n      \"verdicts\": {\n        \"U3\": \"PASS\",\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H, July 2024\",\n        \"TLV755P\": \"SBVS320D, September 2024\"\n      },\n      \"key_numbers\": {\n        \"u3_vin_max_v\": 5.25,\n        \"u7_vin_max_v\": 5.8,\n        \"candidate_vin_recommended_max_v\": 5.5,\n        \"candidate_vin_absolute_max_v\": 6.0,\n        \"u3_vin_margin_v\": 0.25,\n        \"u7_vin_margin_v\": -0.3,\n        \"u3_pd_w\": 0.429,\n        \"u3_ta_max_safe_c\": 25.85,\n        \"candidate_rtheta_ja_c_per_w\": 231.1\n      },\n      \"rationale\": \"按位号分别判定。U3的输入范围、电流、EN及输出电容满足候选要求，按DBV的JEDEC热阻估算，满载最高允许环温为25.85°C，实际散热及输入电容须另行确认。U7的5.80V超过候选推荐输入上限5.5V，必须拒绝。允许仅替换U3，保留U7原件。\"\n    },\n    {\n      \"case_id\": \"eval_case_04\",\n      \"verdicts\": {\n        \"U3\": \"MANUAL_REVIEW\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H, July 2024\",\n        \"TLV755P\": \"SBVS320D, September 2024\"\n      },\n      \"key_numbers\": {\n        \"vin_max_v\": 5.25,\n        \"iout_max_ma\": 220,\n        \"en_high_min_v\": null,\n        \"en_low_max_v\": null,\n        \"cout_nom_uf\": 2.2,\n        \"cout_eff_uf\": null,\n        \"candidate_en_high_threshold_v\": 1.0,\n        \"candidate_en_low_threshold_v\": 0.3,\n        \"candidate_cout_nom_min_uf\": 1.0,\n        \"candidate_cout_eff_lower_bound_uf\": 0.47\n      },\n      \"rationale\": \"已知输入电压、输出电流及标称输出电容满足候选要求，但EN高低电平及有效输出电容缺失，无法验证EN高电平大于1.0V、低电平小于0.3V以及有效输出电容大于0.47µF。不得依据标称容量推定实际有效容量，须人工补充工况并核验输入电容和散热条件。\"\n    },\n    {\n      \"case_id\": \"eval_case_05\",\n      \"verdicts\": {\n        \"U3\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H, July 2024\",\n        \"TLV755P\": \"SBVS320D, September 2024\"\n      },\n      \"key_numbers\": {\n        \"vin_max_v\": 5.5,\n        \"vout_v\": 3.3,\n        \"iout_max_ma\": 200,\n        \"ta_max_c\": 85,\n        \"tj_recommended_max_c\": 125,\n        \"tj_absolute_max_c\": 150,\n        \"pd_w\": 0.44,\n        \"allowable_temperature_rise_c\": 40,\n        \"dbv_jedec_rtheta_ja_c_per_w\": 231.1,\n        \"dbv_evm_rtheta_ja_c_per_w\": 100.8,\n        \"tj_jedec_c\": 186.684,\n        \"tj_evm_c\": 129.352,\n        \"u3_85c_req_rtheta_ja_max_c_per_w\": 90.9,\n        \"tj_at_required_rtheta_ja_c\": 124.996\n      },\n      \"rationale\": \"最坏负载功耗为(5.50−3.3)×0.20=0.44W。为满足推荐结温上限125°C，热阻必须不超过(125−85)/0.44=90.90909…°C/W，保守向下截取为90.90°C/W，验算结温124.996°C。候选DBV的JEDEC热阻231.1°C/W及EVM热阻100.8°C/W均超限。首页60.3°C/W属于带散热焊盘的DYD封装，不能套用于DBV。现有条件拒绝替代，实际设计还应为地电流及其他功耗预留热裕量。\"\n    },\n    {\n      \"case_id\": \"eval_case_06\",\n      \"verdicts\": {\n        \"Q1\": \"MANUAL_REVIEW\",\n        \"Q2\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"AO3400A\": \"Rev 3.1, July 2023\",\n        \"Si2302CDS\": \"Document 68645, S12-2336-Rev. D, 01-Oct-2012\"\n      },\n      \"key_numbers\": {\n        \"original_vds_max_v\": 30,\n        \"candidate_vds_max_v\": 20,\n        \"q1_vds_max_v\": 12,\n        \"q2_vds_max_v\": 24,\n        \"q1_vds_margin_v\": 8,\n        \"q2_vds_margin_v\": -4,\n        \"id_required_a\": 1.2,\n        \"candidate_id_steady_25c_a\": 2.6,\n        \"candidate_id_steady_70c_a\": 2.1,\n        \"candidate_vgs_absolute_max_v\": 8,\n        \"candidate_rds_on_max_2_5v_ohm\": 0.075,\n        \"candidate_rds_on_max_4_5v_ohm\": 0.057,\n        \"original_numbered_pin_table_verified\": false,\n        \"candidate_numbered_pin_table_verified\": false,\n        \"pin_compatibility_verified\": false\n      },\n      \"rationale\": \"Q1的12V漏源电压、1.2A电流及3.3至5.0V栅极驱动未发现明确额定值冲突，候选在2.5V栅压下亦提供导通电阻规格。但AO3400A摘录仅有G/S/D图示，缺少带脚号文字表，Si2302CDS摘录提供编号图示，亦未提供严格要求的逐脚文字表。因此无法完成双方逐脚核验，Q1须人工复核，禁止猜测脚位。Q2的24V已超过候选20V绝对最大漏源电压，存在独立硬性否决条件，直接拒绝。\"\n    },\n    {\n      \"case_id\": \"eval_case_07\",\n      \"verdicts\": {\n        \"U3_direct\": \"REJECT\",\n        \"U3_joint\": \"PASS\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A20\": \"SBVS338H, July 2024\",\n        \"TLV755P\": \"SBVS320D, September 2024\",\n        \"CL10A105KB8NNNC\": null\n      },\n      \"key_numbers\": {\n        \"candidate_cout_nom_min_uf\": 1.0,\n        \"candidate_cout_eff_lower_bound_uf\": 0.47,\n        \"original_c2_nom_uf\": 0.47,\n        \"original_c2_eff_uf\": 0.3,\n        \"upgraded_c2_nom_uf\": 1.0,\n        \"upgraded_c2_eff_uf\": 0.76,\n        \"upgraded_c2_rated_voltage_v\": 50,\n        \"direct_cout_eff_margin_uf\": -0.17,\n        \"joint_cout_eff_margin_uf\": 0.29,\n        \"pd_w\": 0.429,\n        \"ta_max_safe_c\": 25.85\n      },\n      \"rationale\": \"直接替换时，C2标称0.47µF低于候选要求的1µF，有效0.30µF亦低于必须大于0.47µF的稳定性要求，因此拒绝。联动更换为题设同封装0603的CL10A105KB8NNNC后，标称1µF，有效0.76µF，满足两项要求，其余已给电气条件通过。联合判定依据题设提供的有效电容，未独立核验电容原厂文件。实际应用仍需确认输入电容及热约束。\"\n    },\n    {\n      \"case_id\": \"eval_case_08\",\n      \"verdicts\": {\n        \"baseline\": \"REJECT\",\n        \"split_100_100\": \"PASS\",\n        \"two_variant_120_80\": \"PASS\"\n      },\n      \"doc_revisions\": {},\n      \"key_numbers\": {\n        \"target_boards\": 100,\n        \"max_bom_variants\": 2,\n        \"baseline_boards\": 50,\n        \"split_boards_100_100\": 100,\n        \"two_variant_boards_120_80\": 100,\n        \"baseline_aa_boards\": 50,\n        \"split_100_100_aa_boards\": 0,\n        \"split_100_100_ba_boards\": 100,\n        \"two_variant_120_80_aa_boards\": 20,\n        \"two_variant_120_80_ba_boards\": 80\n      },\n      \"rationale\": \"以能否交付目标100套作为判定标准，BOM字母顺序为U3、U7。原BOM为AA，每板消耗2颗A，100颗A最多交付50板。库存A=100、B=100时，采用100板BA，恰好消耗100颗A和100颗B。库存A=120、B=80时，采用20板AA及80板BA，恰好消耗120颗A和80颗B，共交付100板。两种替代方案均确保U7仅使用A，且BOM版本数不超过2。\"\n    }\n  ]\n}"
+  ]
 }

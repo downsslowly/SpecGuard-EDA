@@ -19,7 +19,7 @@ def client():
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
     try:
-        with httpx.Client(base_url=base_url, timeout=60.0) as http:
+        with httpx.Client(base_url=base_url, timeout=60.0, trust_env=False) as http:
             yield http
     finally:
         server.shutdown()

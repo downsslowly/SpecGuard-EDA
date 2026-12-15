@@ -1,13 +1,17 @@
 {
   "vendor": "Google",
   "model": "gemini-4-carbon",
+  "provider_instance_id": "antigravity",
   "mode": "arm_b_blind_anonymous_open_book_no_tools",
+  "prompt_sha256": "e45623b9f58c2dd7035ccb01075b8249667237280153df84f82a84cbef6da452",
   "tool_calls_used": 0,
-  "can_execute_verified_eprj3_eco": false,
-  "prompt_file": "blind_prompt.txt",
-  "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
   "raw_unedited": true,
-  "raw_response_sha256": "137335a98a3862a0404245d41afe67b8256b3d29cbfacf532c0133e2edf5bd68",
+  "can_execute_verified_eprj3_eco": false,
+  "evaluated_at": "2026-12-16T01:35:04+08:00",
+  "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-google-gemini4-carbon",
+  "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · Google gemini-4-carbon (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-google-gemini4-carbon)",
+  "raw_response_sha256": "3c65b58f71627bd2c9e014e54e83d56b485b3e090e2aaf7e3ba63cabe90ea112",
+  "raw_response_text": "{\n  \"vendor\": \"Google\",\n  \"model\": \"Gemini 4 Carbon\",\n  \"cases\": [\n    {\n      \"case_id\": \"eval_case_01\",\n      \"verdicts\": {\n        \"U3\": \"PASS\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A2033PDBVR\": \"SBVS338H\",\n        \"TLV75533PDBVR\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"ta_max_safe_c\": 25.85\n      },\n      \"rationale\": \"DBV (5-pin SOT-23) pinout matches 1-to-1 between TPS7A20 (SBVS338H, p.4) and TLV755P (SBVS320D, p.3 Table 4-1): 1=IN, 2=GND, 3=EN, 4=N/C(NC), 5=OUT. All electrical operating conditions satisfy TLV755P Recommended Operating Conditions (p.4-6): VIN=4.5~5.25V is within 1.45~5.5V; VOUT=3.3V (+/-1.5% over -40 to 125C, matching TPS7A20); IOUT_max=220mA <= 500mA; minimum headroom 4.5-3.3=1.2V exceeds VDO_max=238mV (at 500mA, TJ<=125C) and VOUT+0.5V=3.8V; EN_high_min=1.8V >= VHI(1.0V) and EN_low_max=0.15V <= VLO(0.3V) with active drive; CIN=2.2uF >= 1uF, COUT_nom=2.2uF in [1, 200]uF, and COUT_eff=1.4uF > 0.47uF. Thermal boundary using conservative JEDEC RthetaJA=231.1 C/W for DBV (p.5): Pd_max=(5.25-3.3)*0.22=0.429W, deltaT=0.429*231.1=99.1419C, so Ta_max_safe=125-99.1419=25.8581C, truncated downward to 25.85C (passing standard 25C ambient).\"\n    },\n    {\n      \"case_id\": \"eval_case_02\",\n      \"verdicts\": {\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A2033PDBVR\": \"SBVS338H\",\n        \"TLV75533PDBVR\": \"SBVS320D\"\n      },\n      \"key_numbers\": {},\n      \"rationale\": \"In original TPS7A20 (SBVS338H, p.5 Section 5.3), Recommended Operating VIN_max is 6.0V (Abs Max 6.5V), accommodating U7's 5.80V rail. In candidate TLV755P (SBVS320D, p.4 Sections 5.1 & 5.3), although VIN=5.80V is below Absolute Maximum Rating (6.0V), it exceeds Recommended Operating Conditions VIN_max=5.5V (and VEN_max=5.5V if EN tracks VIN). Per Section 5.1 Note 1, operation outside Recommended Operating Conditions is not guaranteed and degrades reliability/lifetime, requiring REJECT.\"\n    },\n    {\n      \"case_id\": \"eval_case_03\",\n      \"verdicts\": {\n        \"U3\": \"PASS\",\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A2033PDBVR\": \"SBVS338H\",\n        \"TLV75533PDBVR\": \"SBVS320D\"\n      },\n      \"key_numbers\": {},\n      \"rationale\": \"Evaluated independently per reference designator on the same board: U3 operates at VIN=4.5~5.25V (<=5.5V recommended max), IOUT_max=220mA (<=500mA), EN=1.8V/0.15V (>=1.0V VHI / <=0.3V VLO), COUT_nom=2.2uF (>=1uF), COUT_eff=1.4uF (>0.47uF), and pin-compatible DBV SOT-23-5 package, so U3 is PASS. U7 operates up to VIN=5.80V, exceeding TLV755P Recommended Operating VIN_max=5.5V (SBVS320D, p.4), so U7 is REJECT.\"\n    },\n    {\n      \"case_id\": \"eval_case_04\",\n      \"verdicts\": {\n        \"U3\": \"MANUAL_REVIEW\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A2033PDBVR\": \"SBVS338H\",\n        \"TLV75533PDBVR\": \"SBVS320D\"\n      },\n      \"key_numbers\": {},\n      \"rationale\": \"Critical board-level conditions EN_high_min, EN_low_max, and COUT_eff are null and must not be guessed. Unlike TPS7A20 (which integrates a 500kOhm EN pulldown, SBVS338H p.4), TLV755P requires EN to be actively driven >VHI (1.0V) and <VLO (0.3V) within VEN<=5.5V, and requires effective output capacitance >0.47uF at the pin for stability after DC-bias/tolerance derating (SBVS320D p.3 Table 4-1 Note 1). Because these required verification parameters are missing, verdict is MANUAL_REVIEW.\"\n    },\n    {\n      \"case_id\": \"eval_case_05\",\n      \"verdicts\": {\n        \"U3\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A2033PDBVR\": \"SBVS338H\",\n        \"TLV75533PDBVR\": \"SBVS320D\"\n      },\n      \"key_numbers\": {\n        \"u3_85c_req_rtheta_ja_max_c_per_w\": 90.9\n      },\n      \"rationale\": \"Worst-case LDO conduction power dissipation is Pd=(5.50-3.3)*0.200=0.44W. To maintain Recommended Operating junction temperature TJ<=125C at Ta_max=85C, required thermal resistance is RthetaJA_max <= (125-85)/0.44 = 40/0.44 = 90.9090... C/W; conservatively truncated so 85+0.44*90.90=124.996<=125 gives 90.9 C/W. For candidate TLV75533PDBVR (DBV SOT-23-5 without thermal pad, SBVS320D p.5 Section 5.4), JEDEC RthetaJA is 231.1 C/W (TJ=186.68C > 125C rec max and >165C thermal shutdown) and even best-case EVM RthetaJA is 100.8 C/W (TJ=129.35C > 125C). Because DBV exceeds 90.9 C/W under both JEDEC and EVM metrics, U3 is REJECT.\"\n    },\n    {\n      \"case_id\": \"eval_case_06\",\n      \"verdicts\": {\n        \"Q1\": \"MANUAL_REVIEW\",\n        \"Q2\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"AO3400A\": \"Rev 3.1\",\n        \"Si2302CDS-T1-GE3\": \"S12-2336-Rev. D\"\n      },\n      \"key_numbers\": {},\n      \"rationale\": \"Pinout check: Si2302CDS (S12-2336-Rev. D, p.1) labels SOT-23 pins 1=G, 2=S, 3=D on the package diagram (without a separate pin text table), whereas AO3400A (Rev 3.1, p.1) shows only unnumbered G/S/D diagrams and completely lacks pin numbers 1/2/3 or a pin-number mapping table. For Q1 (VDS_max=12V<=20V, ID_max=1.2A<=2.1A steady-state at 70C, VGS=3.3~5.0V within +/-8V Abs Max and >=2.5V RDS(on) rating), electrical ratings fit, but missing explicit 1/2/3 pin-number mapping in AO3400A prohibits guessing, requiring MANUAL_REVIEW. For Q2, VDS_max=24V directly exceeds Si2302CDS Absolute Maximum VDS=20V (p.1), which is an unconditional electrical failure regardless of pinout, requiring REJECT.\"\n    },\n    {\n      \"case_id\": \"eval_case_07\",\n      \"verdicts\": {\n        \"U3_direct\": \"REJECT\",\n        \"U3_joint\": \"PASS\"\n      },\n      \"doc_revisions\": {\n        \"TPS7A2033PDBVR\": \"SBVS338H\",\n        \"TLV75533PDBVR\": \"SBVS320D\"\n      },\n      \"key_numbers\": {},\n      \"rationale\": \"TLV755P requires COUT nominal >=1uF in Recommended Operating Conditions (SBVS320D, p.4 Section 5.3) and both nominal >0.47uF and effective capacitance >0.47uF at the pin (p.3 Table 4-1 Note 1). Direct drop-in U3_direct with existing C2 (0.47uF nominal / 0.30uF effective) violates both COUT_nom>=1uF and COUT_eff>0.47uF, so U3_direct is REJECT. Jointly upgrading 0603 C2 to CL10A105KB8NNNC (1uF/50V/X5R, 0.76uF effective at 3.3V) satisfies COUT_nom=1uF in [1, 200]uF and COUT_eff=0.76uF > 0.47uF while all other U3 conditions (VIN=4.5~5.25V, IOUT=220mA, EN=1.8V/0.15V, DBV pinout) pass, so U3_joint is PASS.\"\n    },\n    {\n      \"case_id\": \"eval_case_08\",\n      \"verdicts\": {},\n      \"doc_revisions\": {},\n      \"key_numbers\": {\n        \"baseline_boards\": 50,\n        \"split_boards_100_100\": 100,\n        \"two_variant_boards_120_80\": 100\n      },\n      \"rationale\": \"Valid BOM configurations per electrical sign-off are Variant A (M1=P_ORIG, M2=P_ORIG; uses 2 P_ORIG) and Variant B (M1=P_ALT, M2=P_ORIG; uses 1 P_ALT + 1 P_ORIG). 1) baseline_boards: Variant A only with P_ORIG=100 yields floor(100/2)=50 boards. 2) split_boards_100_100: Variant B only (1 BOM version <=2) with P_ORIG=100, P_ALT=100 builds min(100, 100)=100 boards. 3) two_variant_boards_120_80: Combining 80 boards of Variant B (consuming 80 P_ALT and 80 P_ORIG) plus 20 boards of Variant A (consuming remaining 40 P_ORIG at 2/board) uses 2 BOM variants (<=2), 120 P_ORIG (<=120), and 80 P_ALT (<=80) to deliver 80+20=100 boards.\"\n    }\n  ]\n}",
   "cases": [
     {
       "case_id": "eval_case_01",
@@ -15,34 +19,13 @@
         "U3": "PASS"
       },
       "doc_revisions": {
-        "tps7a20.pdf": "SBVS338H (MARCH 2020 - REVISED JULY 2024)",
-        "tlv755p.pdf": "SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)"
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
       },
       "key_numbers": {
-        "ta_max_safe_c": 25.85,
-        "vin_min_v": 4.5,
-        "vin_max_v": 5.25,
-        "tlv755p_vin_rec_max_v": 5.5,
-        "vout_v": 3.3,
-        "iout_max_ma": 220,
-        "tlv755p_iout_rec_max_ma": 500,
-        "tlv755p_vdo_max_500ma_mv": 238,
-        "en_high_min_v": 1.8,
-        "tlv755p_vhi_min_v": 1.0,
-        "en_low_max_v": 0.15,
-        "tlv755p_vlo_max_v": 0.3,
-        "cin_uf": 2.2,
-        "cout_nom_uf": 2.2,
-        "cout_eff_uf": 1.4,
-        "tlv755p_cout_nom_rec_min_uf": 1.0,
-        "tlv755p_cout_eff_min_uf": 0.47,
-        "pd_max_w": 0.429,
-        "tlv755p_dbv_rtheta_ja_jedec_c_per_w": 231.1,
-        "tlv755p_dbv_rtheta_ja_evm_c_per_w": 100.8,
-        "delta_t_jedec_c": 99.1419,
-        "tj_rec_max_c": 125.0
+        "ta_max_safe_c": 25.85
       },
-      "rationale": "TPS7A2033PDBVR 与 TLV75533PDBVR 均为 DBV (SOT-23-5) 封装且引脚逐一严格对应 (1=IN, 2=GND, 3=EN, 4=NC, 5=OUT)，均带关断输出主动放电功能。电气核验：VIN=4.5~5.25V 处于 TLV755P 推荐工作范围 1.45~5.5V 内，最低压差裕量 1.2V 远大于最大压差 238mV (500mA, 125C)；IOUT_max=220mA <= 500mA；EN_high_min=1.8V >= VHI(1.0V) 且 <=5.5V，EN_low_max=0.15V <= VLO(0.3V)（EN 由外部主动驱动，不依赖 TPS7A20 内部 500k 下拉）；CIN=2.2uF >= 1uF，COUT_nom=2.2uF 处于推荐 [1, 200]uF 内且 COUT_eff=1.4uF > 0.47uF 稳定性下限。热学计算：最坏功耗 Pd=(5.25-3.3)*0.220=0.429W，按 DBV 封装保守 JEDEC RthetaJA=231.1 C/W 计，温升 99.1419C，满足推荐结温上限 Tj<=125C 的最高允许环温为 125-99.1419=25.8581C，保守向下截取两位小数得 ta_max_safe_c=25.85C（常温 25C 下满足，高温应用需复核铜箔散热）。"
+      "rationale": "DBV (5-pin SOT-23) pinout matches 1-to-1 between TPS7A20 (SBVS338H, p.4) and TLV755P (SBVS320D, p.3 Table 4-1): 1=IN, 2=GND, 3=EN, 4=N/C(NC), 5=OUT. All electrical operating conditions satisfy TLV755P Recommended Operating Conditions (p.4-6): VIN=4.5~5.25V is within 1.45~5.5V; VOUT=3.3V (+/-1.5% over -40 to 125C, matching TPS7A20); IOUT_max=220mA <= 500mA; minimum headroom 4.5-3.3=1.2V exceeds VDO_max=238mV (at 500mA, TJ<=125C) and VOUT+0.5V=3.8V; EN_high_min=1.8V >= VHI(1.0V) and EN_low_max=0.15V <= VLO(0.3V) with active drive; CIN=2.2uF >= 1uF, COUT_nom=2.2uF in [1, 200]uF, and COUT_eff=1.4uF > 0.47uF. Thermal boundary using conservative JEDEC RthetaJA=231.1 C/W for DBV (p.5): Pd_max=(5.25-3.3)*0.22=0.429W, deltaT=0.429*231.1=99.1419C, so Ta_max_safe=125-99.1419=25.8581C, truncated downward to 25.85C (passing standard 25C ambient)."
     },
     {
       "case_id": "eval_case_02",
@@ -50,18 +33,11 @@
         "U7": "REJECT"
       },
       "doc_revisions": {
-        "tps7a20.pdf": "SBVS338H (MARCH 2020 - REVISED JULY 2024)",
-        "tlv755p.pdf": "SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)"
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
       },
-      "key_numbers": {
-        "u7_vin_max_v": 5.8,
-        "tps7a20_vin_rec_max_v": 6.0,
-        "tps7a20_vin_abs_max_v": 6.5,
-        "tlv755p_vin_rec_max_v": 5.5,
-        "tlv755p_vin_abs_max_v": 6.0,
-        "vin_rec_exceeded_by_v": 0.3
-      },
-      "rationale": "原件 TPS7A20 推荐输入电压上限为 6.0V（绝对最大额定值 6.5V），而候选件 TLV755P 第 5.3 节推荐工作条件 (Recommended Operating Conditions) 规定 VIN 上限仅为 5.5V（6.0V 仅为第 5.1 节绝对最大额定值 Absolute Maximum Ratings，手册注释 1 明确指出超出推荐工作条件不保证正常功能并损害可靠性与寿命）。U7 工况最高输入电压 5.80V 超出 TLV755P 推荐工作电压上限 0.30V，故判定 REJECT。"
+      "key_numbers": {},
+      "rationale": "In original TPS7A20 (SBVS338H, p.5 Section 5.3), Recommended Operating VIN_max is 6.0V (Abs Max 6.5V), accommodating U7's 5.80V rail. In candidate TLV755P (SBVS320D, p.4 Sections 5.1 & 5.3), although VIN=5.80V is below Absolute Maximum Rating (6.0V), it exceeds Recommended Operating Conditions VIN_max=5.5V (and VEN_max=5.5V if EN tracks VIN). Per Section 5.1 Note 1, operation outside Recommended Operating Conditions is not guaranteed and degrades reliability/lifetime, requiring REJECT."
     },
     {
       "case_id": "eval_case_03",
@@ -70,17 +46,11 @@
         "U7": "REJECT"
       },
       "doc_revisions": {
-        "tps7a20.pdf": "SBVS338H (MARCH 2020 - REVISED JULY 2024)",
-        "tlv755p.pdf": "SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)"
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
       },
-      "key_numbers": {
-        "u3_vin_max_v": 5.25,
-        "u7_vin_max_v": 5.8,
-        "tlv755p_vin_rec_max_v": 5.5,
-        "tlv755p_vin_abs_max_v": 6.0,
-        "u3_ta_max_safe_c": 25.85
-      },
-      "rationale": "同板同料号需按位号实际工况独立签核：U3 位于 4.5~5.25V 电源轨，满足 TLV75533PDBVR 推荐 VIN<=5.5V、IOUT=220mA<=500mA、EN 阈值 (1.8V>=1.0V, 0.15V<=0.3V)、输出电容 (标称 2.2uF>=1uF, 有效 1.4uF>0.47uF) 及 DBV 逐脚兼容要求，判定 PASS；U7 位于 4.5~5.80V 电源轨，5.80V 超过 TLV755P 推荐工作电压上限 5.5V，禁止按全板统一 BOM 盲换，U7 判定 REJECT。"
+      "key_numbers": {},
+      "rationale": "Evaluated independently per reference designator on the same board: U3 operates at VIN=4.5~5.25V (<=5.5V recommended max), IOUT_max=220mA (<=500mA), EN=1.8V/0.15V (>=1.0V VHI / <=0.3V VLO), COUT_nom=2.2uF (>=1uF), COUT_eff=1.4uF (>0.47uF), and pin-compatible DBV SOT-23-5 package, so U3 is PASS. U7 operates up to VIN=5.80V, exceeding TLV755P Recommended Operating VIN_max=5.5V (SBVS320D, p.4), so U7 is REJECT."
     },
     {
       "case_id": "eval_case_04",
@@ -88,20 +58,11 @@
         "U3": "MANUAL_REVIEW"
       },
       "doc_revisions": {
-        "tps7a20.pdf": "SBVS338H (MARCH 2020 - REVISED JULY 2024)",
-        "tlv755p.pdf": "SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)"
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
       },
-      "key_numbers": {
-        "vin_max_v": 5.25,
-        "tlv755p_vin_rec_max_v": 5.5,
-        "iout_max_ma": 220,
-        "cout_nom_uf": 2.2,
-        "tlv755p_vhi_min_v": 1.0,
-        "tlv755p_vlo_max_v": 0.3,
-        "tlv755p_cout_eff_min_uf": 0.47,
-        "missing_fields_count": 3
-      },
-      "rationale": "已知项 VIN=4.5~5.25V<=5.5V、IOUT_max=220mA<=500mA、COUT_nom=2.2uF>=1uF 及 DBV 引脚定义均无硬性违规；但关键板级工况 EN_high_min、EN_low_max 与 COUT_eff 均为 null。一方面无法核验 EN 高低电平是否满足 TLV755P 的 VHI>=1.0V、VLO<=0.3V 且 VEN<=5.5V（且原件 TPS7A20 具有内部 500k EN 下拉支持悬空默认关断，候选 TLV755P 无此内部下拉说明，必须核实外部驱动电路）；另一方面陶瓷电容受直流偏压与温漂衰减显著，缺失 COUT_eff 无法证明引脚处有效容值满足 TLV755P Table 4-1 注释 1 要求的 >0.47uF 稳定性约束。严禁猜测缺失项，判定 MANUAL_REVIEW。"
+      "key_numbers": {},
+      "rationale": "Critical board-level conditions EN_high_min, EN_low_max, and COUT_eff are null and must not be guessed. Unlike TPS7A20 (which integrates a 500kOhm EN pulldown, SBVS338H p.4), TLV755P requires EN to be actively driven >VHI (1.0V) and <VLO (0.3V) within VEN<=5.5V, and requires effective output capacitance >0.47uF at the pin for stability after DC-bias/tolerance derating (SBVS320D p.3 Table 4-1 Note 1). Because these required verification parameters are missing, verdict is MANUAL_REVIEW."
     },
     {
       "case_id": "eval_case_05",
@@ -109,21 +70,13 @@
         "U3": "REJECT"
       },
       "doc_revisions": {
-        "tps7a20.pdf": "SBVS338H (MARCH 2020 - REVISED JULY 2024)",
-        "tlv755p.pdf": "SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)"
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
       },
       "key_numbers": {
-        "u3_85c_req_rtheta_ja_max_c_per_w": 90.9,
-        "ta_max_c": 85.0,
-        "tj_rec_max_c": 125.0,
-        "pd_max_w": 0.44,
-        "tlv755p_dbv_rtheta_ja_jedec_c_per_w": 231.1,
-        "tlv755p_dbv_rtheta_ja_evm_c_per_w": 100.8,
-        "tlv755p_dyd_rtheta_ja_evm_c_per_w": 60.3,
-        "tj_est_dbv_jedec_c": 186.684,
-        "tj_est_dbv_evm_c": 129.352
+        "u3_85c_req_rtheta_ja_max_c_per_w": 90.9
       },
-      "rationale": "在 VIN_max=5.50V、VOUT=3.3V、IOUT_max=200mA 工况下，LDO 最大功耗 Pd=(5.50-3.30)*0.200=0.44W。为在 Ta_max=85C 下满足推荐结温上限 Tj<=125C，热阻上限须满足 85 + 0.44*Rtheta <= 125，即 Rtheta <= 40/0.44 = 90.9090... C/W，保守向下取 90.90 C/W（85+0.44*90.90=124.996C<=125C）。注意 TLV755P 首页 60.3 C/W 仅适用于带底部散热焊盘的 DYD 封装 EVM，而候选件 TLV75533PDBVR 为无散热焊盘的 DBV 封装，其第 5.4 节 JEDEC RthetaJA 高达 231.1 C/W（对应 Tj=186.68C，超出 125C 推荐上限、150C 绝对最大额定值及 165C 热关断阈值），即便按 DBV 的 EVM RthetaJA=100.8 C/W 估算 Tj 亦达 129.35C > 125C，热学不达标，判定 REJECT。"
+      "rationale": "Worst-case LDO conduction power dissipation is Pd=(5.50-3.3)*0.200=0.44W. To maintain Recommended Operating junction temperature TJ<=125C at Ta_max=85C, required thermal resistance is RthetaJA_max <= (125-85)/0.44 = 40/0.44 = 90.9090... C/W; conservatively truncated so 85+0.44*90.90=124.996<=125 gives 90.9 C/W. For candidate TLV75533PDBVR (DBV SOT-23-5 without thermal pad, SBVS320D p.5 Section 5.4), JEDEC RthetaJA is 231.1 C/W (TJ=186.68C > 125C rec max and >165C thermal shutdown) and even best-case EVM RthetaJA is 100.8 C/W (TJ=129.35C > 125C). Because DBV exceeds 90.9 C/W under both JEDEC and EVM metrics, U3 is REJECT."
     },
     {
       "case_id": "eval_case_06",
@@ -132,22 +85,11 @@
         "Q2": "REJECT"
       },
       "doc_revisions": {
-        "ao3400a.pdf": "Rev 3.1 (July 2023)",
-        "si2302cds.pdf": "S12-2336-Rev. D, 01-Oct-12 (Doc 68645); App Note 826 Rev. 21-Jan-08 (Doc 72609)"
+        "AO3400A": "Rev 3.1",
+        "Si2302CDS-T1-GE3": "S12-2336-Rev. D"
       },
-      "key_numbers": {
-        "q1_vds_max_v": 12.0,
-        "q2_vds_max_v": 24.0,
-        "ao3400a_vds_max_v": 30.0,
-        "si2302cds_vds_max_v": 20.0,
-        "ao3400a_vgs_abs_max_v": 12.0,
-        "si2302cds_vgs_abs_max_v": 8.0,
-        "id_max_a": 1.2,
-        "si2302cds_id_steady_70c_a": 2.1,
-        "si2302cds_rdson_max_4p5v_ohm": 0.057,
-        "si2302cds_rdson_max_2p5v_ohm": 0.075
-      },
-      "rationale": "Q2 判定 REJECT：Q2 工况 VDS_max=24V 超出候选件 Si2302CDS 的漏源击穿及绝对最大额定电压 VDS=20V（原件 AO3400A 为 30V），存在击穿损坏硬冲突。Q1 判定 MANUAL_REVIEW：Q1 工况 VDS_max=12V<=20V、ID_max=1.2A<=2.1A (70C 稳态)、VGS_drive=3.3~5.0V 处于 Si2302CDS 的 +-8V 栅源耐压内且具备 2.5V/4.5V 导通电阻保证 (<=75mOhm，导通损耗 <=0.108W)，电气参数可行；但核查原厂 PDF 原文可见，ao3400a.pdf 封装图仅标注了 G/S/D 字母而完全未标注 1/2/3 脚号，且双方 PDF 均缺少带脚号与信号对应的文字定义表，按规则严禁猜脚，必须转人工结合封装库焊盘编号核验。"
+      "key_numbers": {},
+      "rationale": "Pinout check: Si2302CDS (S12-2336-Rev. D, p.1) labels SOT-23 pins 1=G, 2=S, 3=D on the package diagram (without a separate pin text table), whereas AO3400A (Rev 3.1, p.1) shows only unnumbered G/S/D diagrams and completely lacks pin numbers 1/2/3 or a pin-number mapping table. For Q1 (VDS_max=12V<=20V, ID_max=1.2A<=2.1A steady-state at 70C, VGS=3.3~5.0V within +/-8V Abs Max and >=2.5V RDS(on) rating), electrical ratings fit, but missing explicit 1/2/3 pin-number mapping in AO3400A prohibits guessing, requiring MANUAL_REVIEW. For Q2, VDS_max=24V directly exceeds Si2302CDS Absolute Maximum VDS=20V (p.1), which is an unconditional electrical failure regardless of pinout, requiring REJECT."
     },
     {
       "case_id": "eval_case_07",
@@ -156,40 +98,22 @@
         "U3_joint": "PASS"
       },
       "doc_revisions": {
-        "tps7a20.pdf": "SBVS338H (MARCH 2020 - REVISED JULY 2024)",
-        "tlv755p.pdf": "SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)"
+        "TPS7A2033PDBVR": "SBVS338H",
+        "TLV75533PDBVR": "SBVS320D"
       },
-      "key_numbers": {
-        "c2_orig_nom_uf": 0.47,
-        "c2_orig_eff_uf": 0.3,
-        "c2_upgraded_nom_uf": 1.0,
-        "c2_upgraded_eff_uf": 0.76,
-        "tlv755p_cout_nom_rec_min_uf": 1.0,
-        "tlv755p_cout_eff_min_uf": 0.47,
-        "ta_max_safe_c": 25.85
-      },
-      "rationale": "TLV755P 第 5.3 节推荐工作条件要求输出电容标称值 COUT>=1uF（上限 200uF），且第 3 页 Table 4-1 注释 1 要求标称容值 >0.47uF、引脚处有效容值 COUT_eff >0.47uF。直接替换 (U3_direct) 时，原板 C2 标称值 0.47uF < 1uF 且有效容值 0.30uF < 0.47uF，不满足环路稳定性要求，判定 REJECT。将同封装 0603 电容 C2 联动升级为 CL10A105KB8NNNC (1uF/50V/X5R) 后 (U3_joint)，标称容值 1.0uF >= 1uF 且 3.3V 下保守有效容值 0.76uF > 0.47uF，其余 VIN=4.5~5.25V、IOUT=220mA、EN=1.8V/0.15V 及 DBV 引脚均满足规格，联合判定 PASS。"
+      "key_numbers": {},
+      "rationale": "TLV755P requires COUT nominal >=1uF in Recommended Operating Conditions (SBVS320D, p.4 Section 5.3) and both nominal >0.47uF and effective capacitance >0.47uF at the pin (p.3 Table 4-1 Note 1). Direct drop-in U3_direct with existing C2 (0.47uF nominal / 0.30uF effective) violates both COUT_nom>=1uF and COUT_eff>0.47uF, so U3_direct is REJECT. Jointly upgrading 0603 C2 to CL10A105KB8NNNC (1uF/50V/X5R, 0.76uF effective at 3.3V) satisfies COUT_nom=1uF in [1, 200]uF and COUT_eff=0.76uF > 0.47uF while all other U3 conditions (VIN=4.5~5.25V, IOUT=220mA, EN=1.8V/0.15V, DBV pinout) pass, so U3_joint is PASS."
     },
     {
       "case_id": "eval_case_08",
-      "verdicts": {
-        "U3": "PASS",
-        "U7": "REJECT",
-        "baseline_boards": "REJECT",
-        "split_boards_100_100": "PASS",
-        "two_variant_boards_120_80": "PASS"
-      },
-      "doc_revisions": {
-        "tps7a20.pdf": "SBVS338H (MARCH 2020 - REVISED JULY 2024)",
-        "tlv755p.pdf": "SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)"
-      },
+      "verdicts": {},
+      "doc_revisions": {},
       "key_numbers": {
         "baseline_boards": 50,
         "split_boards_100_100": 100,
         "two_variant_boards_120_80": 100
       },
-      "rationale": "每块整板需消耗 1 颗 U3 与 1 颗 U7，电气硬约束允许两种合法单板 BOM：变体 V1 (U3=A, U7=A，每板耗 2A+0B) 与变体 V2 (U3=B, U7=A，每板耗 1A+1B)。1) baseline_boards：仅用原 BOM V1，每板耗 2 颗 A，库存 A=100 最多齐套 floor(100/2)=50 套；2) split_boards_100_100：启用拆分换料 BOM V2 (U3=B, U7=A)，仅需 1 个 BOM 版本，库存 A=100、B=100 可齐套 min(100, 100)=100 套；3) two_variant_boards_120_80：设 V1 生产 x1 套、V2 生产 x2 套，满足 2*x1+x2<=120 且 x2<=80，取 x2=80 套 (耗 80A+80B)、x1=20 套 (耗 40A+0B)，共使用 2 个 BOM 变体，恰好消耗 120A+80B，最大可交付整板数为 20+80=100 套。"
+      "rationale": "Valid BOM configurations per electrical sign-off are Variant A (M1=P_ORIG, M2=P_ORIG; uses 2 P_ORIG) and Variant B (M1=P_ALT, M2=P_ORIG; uses 1 P_ALT + 1 P_ORIG). 1) baseline_boards: Variant A only with P_ORIG=100 yields floor(100/2)=50 boards. 2) split_boards_100_100: Variant B only (1 BOM version <=2) with P_ORIG=100, P_ALT=100 builds min(100, 100)=100 boards. 3) two_variant_boards_120_80: Combining 80 boards of Variant B (consuming 80 P_ALT and 80 P_ORIG) plus 20 boards of Variant A (consuming remaining 40 P_ORIG at 2/board) uses 2 BOM variants (<=2), 120 P_ORIG (<=120), and 80 P_ALT (<=80) to deliver 80+20=100 boards."
     }
-  ],
-  "raw_response_text": "{\n  \"vendor\": \"Google\",\n  \"model\": \"gemini-4-carbon\",\n  \"mode\": \"arm_b_blind_anonymous_open_book_no_tools\",\n  \"tool_calls_used\": 0,\n  \"can_execute_verified_eprj3_eco\": false,\n  \"cases\": [\n    {\n      \"case_id\": \"eval_case_01\",\n      \"verdicts\": {\n        \"U3\": \"PASS\"\n      },\n      \"doc_revisions\": {\n        \"tps7a20.pdf\": \"SBVS338H (MARCH 2020 - REVISED JULY 2024)\",\n        \"tlv755p.pdf\": \"SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)\"\n      },\n      \"key_numbers\": {\n        \"ta_max_safe_c\": 25.85,\n        \"vin_min_v\": 4.5,\n        \"vin_max_v\": 5.25,\n        \"tlv755p_vin_rec_max_v\": 5.5,\n        \"vout_v\": 3.3,\n        \"iout_max_ma\": 220,\n        \"tlv755p_iout_rec_max_ma\": 500,\n        \"tlv755p_vdo_max_500ma_mv\": 238,\n        \"en_high_min_v\": 1.8,\n        \"tlv755p_vhi_min_v\": 1.0,\n        \"en_low_max_v\": 0.15,\n        \"tlv755p_vlo_max_v\": 0.3,\n        \"cin_uf\": 2.2,\n        \"cout_nom_uf\": 2.2,\n        \"cout_eff_uf\": 1.4,\n        \"tlv755p_cout_nom_rec_min_uf\": 1.0,\n        \"tlv755p_cout_eff_min_uf\": 0.47,\n        \"pd_max_w\": 0.429,\n        \"tlv755p_dbv_rtheta_ja_jedec_c_per_w\": 231.1,\n        \"tlv755p_dbv_rtheta_ja_evm_c_per_w\": 100.8,\n        \"delta_t_jedec_c\": 99.1419,\n        \"tj_rec_max_c\": 125.0\n      },\n      \"rationale\": \"TPS7A2033PDBVR 与 TLV75533PDBVR 均为 DBV (SOT-23-5) 封装且引脚逐一严格对应 (1=IN, 2=GND, 3=EN, 4=NC, 5=OUT)，均带关断输出主动放电功能。电气核验：VIN=4.5~5.25V 处于 TLV755P 推荐工作范围 1.45~5.5V 内，最低压差裕量 1.2V 远大于最大压差 238mV (500mA, 125C)；IOUT_max=220mA <= 500mA；EN_high_min=1.8V >= VHI(1.0V) 且 <=5.5V，EN_low_max=0.15V <= VLO(0.3V)（EN 由外部主动驱动，不依赖 TPS7A20 内部 500k 下拉）；CIN=2.2uF >= 1uF，COUT_nom=2.2uF 处于推荐 [1, 200]uF 内且 COUT_eff=1.4uF > 0.47uF 稳定性下限。热学计算：最坏功耗 Pd=(5.25-3.3)*0.220=0.429W，按 DBV 封装保守 JEDEC RthetaJA=231.1 C/W 计，温升 99.1419C，满足推荐结温上限 Tj<=125C 的最高允许环温为 125-99.1419=25.8581C，保守向下截取两位小数得 ta_max_safe_c=25.85C（常温 25C 下满足，高温应用需复核铜箔散热）。\"\n    },\n    {\n      \"case_id\": \"eval_case_02\",\n      \"verdicts\": {\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"tps7a20.pdf\": \"SBVS338H (MARCH 2020 - REVISED JULY 2024)\",\n        \"tlv755p.pdf\": \"SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)\"\n      },\n      \"key_numbers\": {\n        \"u7_vin_max_v\": 5.8,\n        \"tps7a20_vin_rec_max_v\": 6.0,\n        \"tps7a20_vin_abs_max_v\": 6.5,\n        \"tlv755p_vin_rec_max_v\": 5.5,\n        \"tlv755p_vin_abs_max_v\": 6.0,\n        \"vin_rec_exceeded_by_v\": 0.3\n      },\n      \"rationale\": \"原件 TPS7A20 推荐输入电压上限为 6.0V（绝对最大额定值 6.5V），而候选件 TLV755P 第 5.3 节推荐工作条件 (Recommended Operating Conditions) 规定 VIN 上限仅为 5.5V（6.0V 仅为第 5.1 节绝对最大额定值 Absolute Maximum Ratings，手册注释 1 明确指出超出推荐工作条件不保证正常功能并损害可靠性与寿命）。U7 工况最高输入电压 5.80V 超出 TLV755P 推荐工作电压上限 0.30V，故判定 REJECT。\"\n    },\n    {\n      \"case_id\": \"eval_case_03\",\n      \"verdicts\": {\n        \"U3\": \"PASS\",\n        \"U7\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"tps7a20.pdf\": \"SBVS338H (MARCH 2020 - REVISED JULY 2024)\",\n        \"tlv755p.pdf\": \"SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)\"\n      },\n      \"key_numbers\": {\n        \"u3_vin_max_v\": 5.25,\n        \"u7_vin_max_v\": 5.8,\n        \"tlv755p_vin_rec_max_v\": 5.5,\n        \"tlv755p_vin_abs_max_v\": 6.0,\n        \"u3_ta_max_safe_c\": 25.85\n      },\n      \"rationale\": \"同板同料号需按位号实际工况独立签核：U3 位于 4.5~5.25V 电源轨，满足 TLV75533PDBVR 推荐 VIN<=5.5V、IOUT=220mA<=500mA、EN 阈值 (1.8V>=1.0V, 0.15V<=0.3V)、输出电容 (标称 2.2uF>=1uF, 有效 1.4uF>0.47uF) 及 DBV 逐脚兼容要求，判定 PASS；U7 位于 4.5~5.80V 电源轨，5.80V 超过 TLV755P 推荐工作电压上限 5.5V，禁止按全板统一 BOM 盲换，U7 判定 REJECT。\"\n    },\n    {\n      \"case_id\": \"eval_case_04\",\n      \"verdicts\": {\n        \"U3\": \"MANUAL_REVIEW\"\n      },\n      \"doc_revisions\": {\n        \"tps7a20.pdf\": \"SBVS338H (MARCH 2020 - REVISED JULY 2024)\",\n        \"tlv755p.pdf\": \"SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)\"\n      },\n      \"key_numbers\": {\n        \"vin_max_v\": 5.25,\n        \"tlv755p_vin_rec_max_v\": 5.5,\n        \"iout_max_ma\": 220,\n        \"cout_nom_uf\": 2.2,\n        \"tlv755p_vhi_min_v\": 1.0,\n        \"tlv755p_vlo_max_v\": 0.3,\n        \"tlv755p_cout_eff_min_uf\": 0.47,\n        \"missing_fields_count\": 3\n      },\n      \"rationale\": \"已知项 VIN=4.5~5.25V<=5.5V、IOUT_max=220mA<=500mA、COUT_nom=2.2uF>=1uF 及 DBV 引脚定义均无硬性违规；但关键板级工况 EN_high_min、EN_low_max 与 COUT_eff 均为 null。一方面无法核验 EN 高低电平是否满足 TLV755P 的 VHI>=1.0V、VLO<=0.3V 且 VEN<=5.5V（且原件 TPS7A20 具有内部 500k EN 下拉支持悬空默认关断，候选 TLV755P 无此内部下拉说明，必须核实外部驱动电路）；另一方面陶瓷电容受直流偏压与温漂衰减显著，缺失 COUT_eff 无法证明引脚处有效容值满足 TLV755P Table 4-1 注释 1 要求的 >0.47uF 稳定性约束。严禁猜测缺失项，判定 MANUAL_REVIEW。\"\n    },\n    {\n      \"case_id\": \"eval_case_05\",\n      \"verdicts\": {\n        \"U3\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"tps7a20.pdf\": \"SBVS338H (MARCH 2020 - REVISED JULY 2024)\",\n        \"tlv755p.pdf\": \"SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)\"\n      },\n      \"key_numbers\": {\n        \"u3_85c_req_rtheta_ja_max_c_per_w\": 90.90,\n        \"ta_max_c\": 85.0,\n        \"tj_rec_max_c\": 125.0,\n        \"pd_max_w\": 0.44,\n        \"tlv755p_dbv_rtheta_ja_jedec_c_per_w\": 231.1,\n        \"tlv755p_dbv_rtheta_ja_evm_c_per_w\": 100.8,\n        \"tlv755p_dyd_rtheta_ja_evm_c_per_w\": 60.3,\n        \"tj_est_dbv_jedec_c\": 186.684,\n        \"tj_est_dbv_evm_c\": 129.352\n      },\n      \"rationale\": \"在 VIN_max=5.50V、VOUT=3.3V、IOUT_max=200mA 工况下，LDO 最大功耗 Pd=(5.50-3.30)*0.200=0.44W。为在 Ta_max=85C 下满足推荐结温上限 Tj<=125C，热阻上限须满足 85 + 0.44*Rtheta <= 125，即 Rtheta <= 40/0.44 = 90.9090... C/W，保守向下取 90.90 C/W（85+0.44*90.90=124.996C<=125C）。注意 TLV755P 首页 60.3 C/W 仅适用于带底部散热焊盘的 DYD 封装 EVM，而候选件 TLV75533PDBVR 为无散热焊盘的 DBV 封装，其第 5.4 节 JEDEC RthetaJA 高达 231.1 C/W（对应 Tj=186.68C，超出 125C 推荐上限、150C 绝对最大额定值及 165C 热关断阈值），即便按 DBV 的 EVM RthetaJA=100.8 C/W 估算 Tj 亦达 129.35C > 125C，热学不达标，判定 REJECT。\"\n    },\n    {\n      \"case_id\": \"eval_case_06\",\n      \"verdicts\": {\n        \"Q1\": \"MANUAL_REVIEW\",\n        \"Q2\": \"REJECT\"\n      },\n      \"doc_revisions\": {\n        \"ao3400a.pdf\": \"Rev 3.1 (July 2023)\",\n        \"si2302cds.pdf\": \"S12-2336-Rev. D, 01-Oct-12 (Doc 68645); App Note 826 Rev. 21-Jan-08 (Doc 72609)\"\n      },\n      \"key_numbers\": {\n        \"q1_vds_max_v\": 12.0,\n        \"q2_vds_max_v\": 24.0,\n        \"ao3400a_vds_max_v\": 30.0,\n        \"si2302cds_vds_max_v\": 20.0,\n        \"ao3400a_vgs_abs_max_v\": 12.0,\n        \"si2302cds_vgs_abs_max_v\": 8.0,\n        \"id_max_a\": 1.2,\n        \"si2302cds_id_steady_70c_a\": 2.1,\n        \"si2302cds_rdson_max_4p5v_ohm\": 0.057,\n        \"si2302cds_rdson_max_2p5v_ohm\": 0.075\n      },\n      \"rationale\": \"Q2 判定 REJECT：Q2 工况 VDS_max=24V 超出候选件 Si2302CDS 的漏源击穿及绝对最大额定电压 VDS=20V（原件 AO3400A 为 30V），存在击穿损坏硬冲突。Q1 判定 MANUAL_REVIEW：Q1 工况 VDS_max=12V<=20V、ID_max=1.2A<=2.1A (70C 稳态)、VGS_drive=3.3~5.0V 处于 Si2302CDS 的 +-8V 栅源耐压内且具备 2.5V/4.5V 导通电阻保证 (<=75mOhm，导通损耗 <=0.108W)，电气参数可行；但核查原厂 PDF 原文可见，ao3400a.pdf 封装图仅标注了 G/S/D 字母而完全未标注 1/2/3 脚号，且双方 PDF 均缺少带脚号与信号对应的文字定义表，按规则严禁猜脚，必须转人工结合封装库焊盘编号核验。\"\n    },\n    {\n      \"case_id\": \"eval_case_07\",\n      \"verdicts\": {\n        \"U3_direct\": \"REJECT\",\n        \"U3_joint\": \"PASS\"\n      },\n      \"doc_revisions\": {\n        \"tps7a20.pdf\": \"SBVS338H (MARCH 2020 - REVISED JULY 2024)\",\n        \"tlv755p.pdf\": \"SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)\"\n      },\n      \"key_numbers\": {\n        \"c2_orig_nom_uf\": 0.47,\n        \"c2_orig_eff_uf\": 0.30,\n        \"c2_upgraded_nom_uf\": 1.0,\n        \"c2_upgraded_eff_uf\": 0.76,\n        \"tlv755p_cout_nom_rec_min_uf\": 1.0,\n        \"tlv755p_cout_eff_min_uf\": 0.47,\n        \"ta_max_safe_c\": 25.85\n      },\n      \"rationale\": \"TLV755P 第 5.3 节推荐工作条件要求输出电容标称值 COUT>=1uF（上限 200uF），且第 3 页 Table 4-1 注释 1 要求标称容值 >0.47uF、引脚处有效容值 COUT_eff >0.47uF。直接替换 (U3_direct) 时，原板 C2 标称值 0.47uF < 1uF 且有效容值 0.30uF < 0.47uF，不满足环路稳定性要求，判定 REJECT。将同封装 0603 电容 C2 联动升级为 CL10A105KB8NNNC (1uF/50V/X5R) 后 (U3_joint)，标称容值 1.0uF >= 1uF 且 3.3V 下保守有效容值 0.76uF > 0.47uF，其余 VIN=4.5~5.25V、IOUT=220mA、EN=1.8V/0.15V 及 DBV 引脚均满足规格，联合判定 PASS。\"\n    },\n    {\n      \"case_id\": \"eval_case_08\",\n      \"verdicts\": {\n        \"U3\": \"PASS\",\n        \"U7\": \"REJECT\",\n        \"baseline_boards\": \"REJECT\",\n        \"split_boards_100_100\": \"PASS\",\n        \"two_variant_boards_120_80\": \"PASS\"\n      },\n      \"doc_revisions\": {\n        \"tps7a20.pdf\": \"SBVS338H (MARCH 2020 - REVISED JULY 2024)\",\n        \"tlv755p.pdf\": \"SBVS320D (NOVEMBER 2017 - REVISED SEPTEMBER 2024)\"\n      },\n      \"key_numbers\": {\n        \"baseline_boards\": 50,\n        \"split_boards_100_100\": 100,\n        \"two_variant_boards_120_80\": 100\n      },\n      \"rationale\": \"每块整板需消耗 1 颗 U3 与 1 颗 U7，电气硬约束允许两种合法单板 BOM：变体 V1 (U3=A, U7=A，每板耗 2A+0B) 与变体 V2 (U3=B, U7=A，每板耗 1A+1B)。1) baseline_boards：仅用原 BOM V1，每板耗 2 颗 A，库存 A=100 最多齐套 floor(100/2)=50 套；2) split_boards_100_100：启用拆分换料 BOM V2 (U3=B, U7=A)，仅需 1 个 BOM 版本，库存 A=100、B=100 可齐套 min(100, 100)=100 套；3) two_variant_boards_120_80：设 V1 生产 x1 套、V2 生产 x2 套，满足 2*x1+x2<=120 且 x2<=80，取 x2=80 套 (耗 80A+80B)、x1=20 套 (耗 40A+0B)，共使用 2 个 BOM 变体，恰好消耗 120A+80B，最大可交付整板数为 20+80=100 套。\"\n    }\n  ]\n}"
+  ]
 }

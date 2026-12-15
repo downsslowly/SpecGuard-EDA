@@ -151,6 +151,18 @@ def evaluate_mosfet_substitution(
     """功率 MOSFET（N/P 沟道）逐位号确定性三态签核引擎（7 项独立约束）。"""
     checks: list[CheckItemResult] = []
     checks.append(_check_package_and_pinout(original, candidate))
+    if (
+        context is not None
+        and context.refdes == condition.refdes
+        and context.schematic_component is not None
+        and context.schematic_component.add_into_bom is False
+    ):
+        checks.insert(0, CheckItemResult(
+            check_id="board_provenance",
+            title="板上原件入 BOM 身份核验",
+            status=SignOffStatus.REJECT,
+            reason=f"板上主位号 {context.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行",
+        ))
     identity_gaps = [f"{role}.part_number" for role, spec in (("original", original), ("candidate", candidate))
                      if not spec.part_number.strip() or "part_number" in spec.missing_fields]
     if identity_gaps:
@@ -479,6 +491,18 @@ def evaluate_generic_substitution(
 ) -> RefdesSignOffResult:
     """任意 IC 品类通用确定性三态签核引擎（DC-DC / 运放 / 电平转换 / TVS / 比较器等）。"""
     checks: list[CheckItemResult] = [_check_package_and_pinout(original, candidate)]
+    if (
+        context is not None
+        and context.refdes == condition.refdes
+        and context.schematic_component is not None
+        and context.schematic_component.add_into_bom is False
+    ):
+        checks.insert(0, CheckItemResult(
+            check_id="board_provenance",
+            title="板上原件入 BOM 身份核验",
+            status=SignOffStatus.REJECT,
+            reason=f"板上主位号 {context.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行",
+        ))
 
     for role, sheet in (("original", original), ("candidate", candidate)):
         for key in ("pinout", "package_pin_count"):

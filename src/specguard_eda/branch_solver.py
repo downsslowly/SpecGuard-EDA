@@ -40,174 +40,20 @@ from specguard_eda.models import (
     RefdesContext,
     SignOffStatus,
 )
-from specguard_eda.part_catalog import resolve_candidate_lcsc
+from specguard_eda.part_catalog import (
+    DEFAULT_MLCC_CATALOG,
+    DEFAULT_RESISTOR_CATALOG,
+    estimate_mlcc_effective_uf,
+    lookup_mlcc_catalog_entry,
+    normalize_smd_footprint,
+    resolve_candidate_lcsc,
+)
 from specguard_eda.signoff_engine import evaluate_ldo_substitution
 
 # 仅当直接签核仅因以下外围可调项被拒时，才允许尝试外围阻容联合求解
 _PERIPHERAL_FIXABLE_CHECKS = frozenset({"cout_stability", "en_threshold"})
 
 _GND_NET_RE = re.compile(r"^(?:[APDM]?GND|VSS|AGND|PGND|DGND|GND_[A-Z0-9_]+)$", re.I)
-
-# 同封装 MLCC 保守偏压折减参考目录（标称容值、耐压与不同直流偏压下的保守有效容值 uF）
-# 明确声明为保守工程参考目录，支持外部传入原厂实测 JSON 替换；绝不冒充实板电桥测试。
-DEFAULT_MLCC_CATALOG: list[dict[str, Any]] = [
-    {
-        "part_number": "CL05A105KA5NQNC",
-        "lcsc": "C52923",
-        "footprint": "0402",
-        "nominal_uf": 1.0,
-        "rated_voltage_v": 25.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 10.0,
-        "dc_bias_effective_uf": {0.0: 0.90, 1.8: 0.72, 3.3: 0.56, 5.0: 0.42, 6.3: 0.34},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL05A225MQ5NSNC",
-        "lcsc": "C12530",
-        "footprint": "0402",
-        "nominal_uf": 2.2,
-        "rated_voltage_v": 6.3,
-        "dielectric": "X5R",
-        "tolerance_pct": 20.0,
-        "dc_bias_effective_uf": {0.0: 1.76, 1.8: 1.25, 3.3: 0.85, 5.0: 0.52},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL05A475MP5NRNC",
-        "lcsc": "C23733",
-        "footprint": "0402",
-        "nominal_uf": 4.7,
-        "rated_voltage_v": 10.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 20.0,
-        "dc_bias_effective_uf": {0.0: 3.76, 1.8: 2.85, 3.3: 1.90, 5.0: 1.25, 6.3: 0.95},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL10A105KB8NNNC",
-        "lcsc": "C15849",
-        "footprint": "0603",
-        "nominal_uf": 1.0,
-        "rated_voltage_v": 50.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 10.0,
-        "dc_bias_effective_uf": {0.0: 0.90, 1.8: 0.84, 3.3: 0.76, 5.0: 0.68, 6.3: 0.62},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL10A225KO8NNNC",
-        "lcsc": "C23630",
-        "footprint": "0603",
-        "nominal_uf": 2.2,
-        "rated_voltage_v": 16.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 10.0,
-        "dc_bias_effective_uf": {0.0: 1.98, 1.8: 1.70, 3.3: 1.40, 5.0: 1.12, 6.3: 0.95},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL10A475KO8NNNC",
-        "lcsc": "C19666",
-        "footprint": "0603",
-        "nominal_uf": 4.7,
-        "rated_voltage_v": 16.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 10.0,
-        "dc_bias_effective_uf": {0.0: 4.23, 1.8: 3.50, 3.3: 2.70, 5.0: 2.05, 6.3: 1.70},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL10A106KP8NNNC",
-        "lcsc": "C19702",
-        "footprint": "0603",
-        "nominal_uf": 10.0,
-        "rated_voltage_v": 10.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 10.0,
-        "dc_bias_effective_uf": {0.0: 9.00, 1.8: 6.80, 3.3: 4.80, 5.0: 3.30, 6.3: 2.40},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL21A475KAQNNNE",
-        "lcsc": "C1779",
-        "footprint": "0805",
-        "nominal_uf": 4.7,
-        "rated_voltage_v": 25.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 10.0,
-        "dc_bias_effective_uf": {0.0: 4.23, 1.8: 3.90, 3.3: 3.45, 5.0: 2.95, 6.3: 2.60},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-    {
-        "part_number": "CL21A106KAYNNNE",
-        "lcsc": "C15850",
-        "footprint": "0805",
-        "nominal_uf": 10.0,
-        "rated_voltage_v": 25.0,
-        "dielectric": "X5R",
-        "tolerance_pct": 10.0,
-        "dc_bias_effective_uf": {0.0: 9.00, 1.8: 7.90, 3.3: 6.60, 5.0: 5.40, 6.3: 4.60},
-        "basis": "conservative_mlcc_reference_catalog",
-        "catalog_verified": True,
-        "verified_source": "jlcpcb.com/partdetail",
-        "verified_date": "2026-12-15",
-    },
-]
-
-# 同封装 1% 贴片电阻标准目录（全部 16 条已于 2026-12-15 逐条对照 jlcpcb.com/partdetail 官方器件页核验）
-DEFAULT_RESISTOR_CATALOG: list[dict[str, Any]] = [
-    {"part_number": "0603WAF1001T5E", "lcsc": "C21190", "footprint": "0603", "resistance_ohm": 1000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF2201T5E", "lcsc": "C4190", "footprint": "0603", "resistance_ohm": 2200.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF4701T5E", "lcsc": "C23162", "footprint": "0603", "resistance_ohm": 4700.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF1002T5E", "lcsc": "C25804", "footprint": "0603", "resistance_ohm": 10000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF1502T5E", "lcsc": "C22809", "footprint": "0603", "resistance_ohm": 15000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF2002T5E", "lcsc": "C4184", "footprint": "0603", "resistance_ohm": 20000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF3302T5E", "lcsc": "C4216", "footprint": "0603", "resistance_ohm": 33000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF4702T5E", "lcsc": "C25819", "footprint": "0603", "resistance_ohm": 47000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF5102T5E", "lcsc": "C23196", "footprint": "0603", "resistance_ohm": 51000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF1003T5E", "lcsc": "C25803", "footprint": "0603", "resistance_ohm": 100000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0603WAF2003T5E", "lcsc": "C25811", "footprint": "0603", "resistance_ohm": 200000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0402WGF4701TCE", "lcsc": "C25900", "footprint": "0402", "resistance_ohm": 4700.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0402WGF1002TCE", "lcsc": "C25744", "footprint": "0402", "resistance_ohm": 10000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0402WGF2002TCE", "lcsc": "C25765", "footprint": "0402", "resistance_ohm": 20000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0402WGF4702TCE", "lcsc": "C25792", "footprint": "0402", "resistance_ohm": 47000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-    {"part_number": "0402WGF1003TCE", "lcsc": "C25741", "footprint": "0402", "resistance_ohm": 100000.0, "tolerance_pct": 1.0, "catalog_verified": True, "verified_source": "jlcpcb.com/partdetail", "verified_date": "2026-12-15"},
-]
-
-
-def normalize_smd_footprint(footprint: Optional[str]) -> Optional[str]:
-    """将常见阻容封装名（如 C0603、R0603、CAP-SMD_0603、0603）规范化为统一封装尺寸码。"""
-    if not footprint:
-        return None
-    m = re.search(r"(?<![0-9])(0201|0402|0603|0805|1206|1210)(?![0-9])", footprint)
-    if m:
-        return m.group(1)
-    return footprint.strip().upper()
 
 
 def parse_resistance_ohm(value: Optional[str], device_name: Optional[str] = None) -> Optional[float]:
@@ -233,28 +79,6 @@ def parse_resistance_ohm(value: Optional[str], device_name: Optional[str] = None
     if m_code:
         sig, exp = int(m_code.group(1)), int(m_code.group(2))
         return round(float(sig * (10 ** exp)), 6)
-    return None
-
-
-def estimate_mlcc_effective_uf(entry: dict[str, Any], bias_v: float) -> Optional[float]:
-    """根据 MLCC 偏压曲线在 bias_v 下做分段线性插值；超耐压上限（>0.8×额定电压）拒绝返回有效值。"""
-    rated_v = entry.get("rated_voltage_v")
-    if rated_v is not None and bias_v > float(rated_v) * 0.80:
-        return None
-    curve_raw = entry.get("dc_bias_effective_uf") or {}
-    points = sorted((float(k), float(v)) for k, v in curve_raw.items())
-    if not points:
-        return None
-    if bias_v <= points[0][0]:
-        return round(points[0][1], 4)
-    if bias_v > points[-1][0]:
-        return None
-    for (v0, c0), (v1, c1) in zip(points, points[1:]):
-        if v0 <= bias_v <= v1:
-            if v1 == v0:
-                return round(c0, 4)
-            ratio = (bias_v - v0) / (v1 - v0)
-            return round(c0 + (c1 - c0) * ratio, 4)
     return None
 
 
@@ -288,20 +112,32 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
     output_caps: list[dict[str, Any]] = []
     other_caps: list[dict[str, Any]] = []
     dnp_caps: list[dict[str, Any]] = []
+    net_conflict_caps: list[dict[str, Any]] = []
 
     for cap in ctx.associated_caps:
         c_ref = cap["refdes"]
         c_comp = snapshot.components[c_ref]
+        sch_nets = cap.get("sch_nets") if "sch_nets" in cap else list(dict.fromkeys(c_comp.pin_nets.values()))
+        pcb_nets = cap.get("pcb_nets") if "pcb_nets" in cap else (
+            list(dict.fromkeys(snapshot.pcb_components[c_ref].pad_nets.values()))
+            if c_ref in snapshot.pcb_components else []
+        )
         c_nets = list(dict.fromkeys(_component_nets(snapshot, c_ref).values()))
         nom_uf = _parse_cap_nominal_uf(cap)
         fp_norm = normalize_smd_footprint(cap.get("footprint"))
-        to_gnd = any(_is_gnd_net(n, gnd_net) for n in c_nets)
+        net_conflict = bool(cap.get("net_conflict", False))
+        sch_to_gnd = not sch_nets or any(_is_gnd_net(n, gnd_net) for n in sch_nets)
+        pcb_to_gnd = not pcb_nets or any(_is_gnd_net(n, gnd_net) for n in pcb_nets)
+        to_gnd = bool((sch_nets or pcb_nets) and not net_conflict and sch_to_gnd and pcb_to_gnd)
         in_bom = bool(c_comp.add_into_bom)
         entry = {
             **cap,
             "manufacturer_part": c_comp.manufacturer_part,
             "add_into_bom": in_bom,
             "nets": c_nets,
+            "sch_nets": sch_nets,
+            "pcb_nets": pcb_nets,
+            "net_conflict": net_conflict,
             "nominal_uf": nom_uf,
             "footprint_norm": fp_norm,
             "to_gnd": to_gnd,
@@ -309,9 +145,24 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
         if not in_bom:
             dnp_caps.append(entry)
             continue
-        if supply_net and supply_net in c_nets and to_gnd:
+        if net_conflict:
+            net_conflict_caps.append(entry)
+            continue
+        on_supply = bool(
+            supply_net
+            and (not sch_nets or supply_net in sch_nets)
+            and (not pcb_nets or supply_net in pcb_nets)
+            and (supply_net in c_nets)
+        )
+        on_output = bool(
+            output_net
+            and (not sch_nets or output_net in sch_nets)
+            and (not pcb_nets or output_net in pcb_nets)
+            and (output_net in c_nets)
+        )
+        if on_supply and to_gnd:
             input_caps.append(entry)
-        elif output_net and output_net in c_nets and to_gnd:
+        elif on_output and to_gnd:
             output_caps.append(entry)
         else:
             other_caps.append(entry)
@@ -401,6 +252,8 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
         "output_caps": output_caps,
         "other_caps": other_caps,
         "dnp_caps": dnp_caps,
+        "net_conflict_caps": net_conflict_caps,
+        "primary_add_into_bom": bool(ctx.schematic_component.add_into_bom),
         "en_network": {
             "topology": en_topology,
             "resistors": en_resistors,
@@ -806,8 +659,8 @@ def solve_ldo_branch_substitution(
         "reason": f"主器件 {condition.refdes} 替换：{original.part_number} → {candidate.part_number}",
     }
 
-    # 检查输入侧去耦电容：若候选手册明确给出了推荐输入电容下限 cin_min_uf（如 TLV755P >= 1.0uF），
-    # 且板上无回流至同地网的入 BOM 输入电容，或标称合计低于下限，则阻断 DIRECT_PASS 并要求同封装联动升级或拦截！
+    # 检查输入侧去耦电容：若候选手册明确给出了推荐输入电容下限 cin_min_uf / cin_eff_min_uf，
+    # 核验板上回流至同地网的入 BOM 输入电容标称合计与直流偏压有效容值，违背时阻断 DIRECT_PASS 并触发同封装联动升级
     input_cap_notes: list[str] = []
     cin_req_uf = _param_min_uf(candidate, "cin_min_uf")
     cin_eff_req_uf = _param_min_uf(candidate, "cin_eff_min_uf")
@@ -830,11 +683,42 @@ def solve_ldo_branch_substitution(
                     input_cap_notes.append(
                         f"输入侧电容标称合计仅 {in_nom_total:g} µF（低于常见 LDO 手册推荐 ≥1.0 µF 输入去耦），建议核对瞬态阻抗。"
                     )
+                if cin_eff_req_uf is not None:
+                    vin_bias = condition.vin_max_v if condition.vin_max_v is not None else condition.vin_min_v
+                    if vin_bias is not None:
+                        in_effs: list[float] = []
+                        all_matched = True
+                        for ic in in_caps:
+                            if ic.get("effective_uf") is not None:
+                                in_effs.append(float(ic["effective_uf"]))
+                                continue
+                            entry = lookup_mlcc_catalog_entry(ic, mlcc_cat) or lookup_mlcc_catalog_entry(ic, DEFAULT_MLCC_CATALOG)
+                            if entry is None:
+                                all_matched = False
+                                break
+                            ev = estimate_mlcc_effective_uf(entry, float(vin_bias))
+                            if ev is None:
+                                cin_blocked = True
+                                input_cap_notes.append(
+                                    f"输入电容 {ic.get('refdes', '?')} ({entry['part_number']}) 在 {vin_bias:g}V 下超出额定电压折减上限。"
+                                )
+                                all_matched = False
+                                break
+                            in_effs.append(ev)
+                        if all_matched and in_effs:
+                            in_eff_total = round(sum(in_effs), 4)
+                            if (cin_strict_eff and in_eff_total <= cin_eff_req_uf) or (not cin_strict_eff and in_eff_total < cin_eff_req_uf):
+                                cin_blocked = True
+                                input_cap_notes.append(
+                                    f"板上实装输入电容在 {vin_bias:g}V 下参考有效容值仅 {in_eff_total:g} µF，"
+                                    f"不满足手册有效下限 {'>' if cin_strict_eff else '≥'} {cin_eff_req_uf:g} µF，已触发同封装输入电容联动升级要求。"
+                                )
         else:
-            if cin_req_uf is not None:
+            if cin_req_uf is not None or cin_eff_req_uf is not None:
                 cin_blocked = True
+                req_lbl = cin_req_uf if cin_req_uf is not None else cin_eff_req_uf
                 input_cap_notes.append(
-                    f"输入供电轨未检测到回流至主器件地网且入 BOM 的有效输入去耦电容，不满足手册 CIN ≥ {cin_req_uf:g} µF 要求。"
+                    f"输入供电轨未检测到回流至主器件地网且入 BOM 的有效输入去耦电容，不满足手册 CIN ≥ {req_lbl:g} µF 要求。"
                 )
             else:
                 input_cap_notes.append("未在供电网络检测到对地输入去耦电容，建议核实前级本地退耦。")
@@ -951,7 +835,38 @@ def solve_ldo_branch_substitution(
         ))
         or (req_nom_out is not None and condition.cout_nominal_uf is not None and condition.cout_nominal_uf < req_nom_out)
     )
-    need_cout_solve = ("cout_stability" in rejected_ids) and (over_cout_max or under_cout_min or not cin_blocked)
+    board_cout_blocked = False
+    if branch is not None and (req_eff_out is not None or req_nom_out is not None):
+        b_out_caps = branch.get("output_caps") or []
+        if not b_out_caps:
+            board_cout_blocked = True
+        else:
+            b_out_vals = [c.get("nominal_uf") for c in b_out_caps]
+            if all(v is not None for v in b_out_vals):
+                b_out_nom = round(sum(float(v) for v in b_out_vals), 6)
+                if (req_nom_out is not None and b_out_nom < req_nom_out - 1e-9) or (
+                    req_eff_out is not None and ((b_out_nom <= req_eff_out) if strict_eff else (b_out_nom < req_eff_out))
+                ):
+                    board_cout_blocked = True
+                elif req_eff_out is not None and condition.vout_expected_v is not None:
+                    b_effs: list[float] = []
+                    all_m = True
+                    for oc in b_out_caps:
+                        e_oc = lookup_mlcc_catalog_entry(oc, mlcc_cat) or lookup_mlcc_catalog_entry(oc, DEFAULT_MLCC_CATALOG)
+                        if e_oc is None:
+                            all_m = False
+                            break
+                        ev_oc = estimate_mlcc_effective_uf(e_oc, float(condition.vout_expected_v))
+                        if ev_oc is None:
+                            board_cout_blocked = True
+                            all_m = False
+                            break
+                        b_effs.append(ev_oc)
+                    if all_m and b_effs:
+                        b_eff_sum = round(sum(b_effs), 4)
+                        if (b_eff_sum <= req_eff_out) if strict_eff else (b_eff_sum < req_eff_out):
+                            board_cout_blocked = True
+    need_cout_solve = ("cout_stability" in rejected_ids) and (over_cout_max or under_cout_min or board_cout_blocked or not cin_blocked)
 
     if need_cout_solve:
         vout_v = condition.vout_expected_v
@@ -1076,12 +991,14 @@ def solve_ldo_branch_substitution(
                                 c_item["value"] = f"{cap_ch['new_cap_nominal_uf']:g}uF"
                                 c_item["manufacturer_part"] = cap_ch["to_part"]
                                 c_item["lcsc_part"] = cap_ch.get("to_lcsc")
+                                c_item["effective_uf"] = cap_ch.get("new_cap_effective_uf_at_vout")
                 if cin_ch is not None and trial_ctx is not None:
                     for c_item in trial_ctx.associated_caps:
                         if c_item.get("refdes") == cin_ch["refdes"]:
                             c_item["value"] = f"{cin_ch['new_cap_nominal_uf']:g}uF"
                             c_item["manufacturer_part"] = cin_ch["to_part"]
                             c_item["lcsc_part"] = cin_ch.get("to_lcsc")
+                            c_item["effective_uf"] = cin_ch.get("new_cap_effective_uf_at_vin")
                 if en_ch is not None:
                     trial_cond.en_high_min_v = en_ch["new_en_high_min_v"]
                 trial_cond.source_note = f"{condition.source_note} + branch_solver_joint_peripheral_upgrade"

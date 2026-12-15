@@ -178,6 +178,8 @@ def _apply_context_provenance_gate(
         return result
     comp = context.schematic_component
     mismatches: list[str] = []
+    if comp.add_into_bom is False:
+        mismatches.append(f"{context.refdes} PRIMARY_COMPONENT_DNP 板上器件已设为不入 BOM (Add into BOM=no / DNP)")
     placed = (comp.manufacturer_part or comp.device_name or "").strip()
     if placed.casefold() != original.part_number.strip().casefold():
         mismatches.append(f"{context.refdes} ORIGINAL_MPN_MISMATCH 板上 {placed or '?'} / 手册 {original.part_number}")

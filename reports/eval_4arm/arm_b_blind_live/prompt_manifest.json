@@ -1,10 +1,11 @@
 {
-  "suite": "arm_b_blind_anonymous_8cases_v1",
-  "blind_anonymous": true,
+  "protocol": "arm_b_blind_anonymous_open_book_no_tools_v2",
+  "created_at": "2026-12-16T01:35:04+08:00",
   "prompt_file": "blind_prompt.txt",
-  "prompt_chars": 32366,
-  "prompt_sha256": "d740735cf8ad791395c620dc7c0217b2696993b5549e0cb636801b9551aece05",
-  "eval_case_ids": [
+  "prompt_sha256": "e45623b9f58c2dd7035ccb01075b8249667237280153df84f82a84cbef6da452",
+  "prompt_chars": 24157,
+  "prompt_bytes_utf8_lf": 25238,
+  "case_ids": [
     "eval_case_01",
     "eval_case_02",
     "eval_case_03",
@@ -14,17 +15,40 @@
     "eval_case_07",
     "eval_case_08"
   ],
-  "pdfs_included": [
-    "tps7a20.pdf",
-    "tlv755p.pdf",
-    "ao3400a.pdf",
-    "si2302cds.pdf"
-  ],
-  "verified_zero_case_id_leakage": true,
-  "verified_tlv755p_rtheta_ja_231_1_included": true,
+  "cross_case_hints_removed": true,
+  "pre_filled_eco_flag_removed": true,
   "models_archived": [
+    "OpenAI__gpt-6.3-astra.json",
     "Anthropic__claude-sonnet-5-5.json",
-    "Google__gemini-4-carbon.json",
-    "OpenAI__gpt-6.3-astra.json"
-  ]
+    "Google__gemini-4-carbon.json"
+  ],
+  "threads": {
+    "OpenAI__gpt-6.3-astra.json": {
+      "vendor": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "provider_instance_id": "codex_c4a49420",
+      "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-openai-gpt63-astra",
+      "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · OpenAI gpt-6.3-astra (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-openai-gpt63-astra)",
+      "raw_response_sha256": "02e6821b8d0a82ae54f8cee5be260fc7ae97fb41f0ef44265db7d7c1348945fb",
+      "tool_calls_used": 0
+    },
+    "Anthropic__claude-sonnet-5-5.json": {
+      "vendor": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "provider_instance_id": "claudeAgent",
+      "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-anthropic-sonnet55",
+      "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · Anthropic claude-sonnet-5-5 (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-anthropic-sonnet55)",
+      "raw_response_sha256": "528c98c9278c7ed3eb32163f52ce686ad30eb35600a5a2450912b1b41ab1e1dc",
+      "tool_calls_used": 0
+    },
+    "Google__gemini-4-carbon.json": {
+      "vendor": "Google",
+      "model": "gemini-4-carbon",
+      "provider_instance_id": "antigravity",
+      "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-google-gemini4-carbon",
+      "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · Google gemini-4-carbon (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-google-gemini4-carbon)",
+      "raw_response_sha256": "3c65b58f71627bd2c9e014e54e83d56b485b3e090e2aaf7e3ba63cabe90ea112",
+      "tool_calls_used": 0
+    }
+  }
 }

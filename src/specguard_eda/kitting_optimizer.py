@@ -21,6 +21,7 @@
 """
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_CEILING
 import itertools
 import math
 from typing import Any, Optional
@@ -45,12 +46,13 @@ def compute_required_and_purchase_qty(
         raise ValueError("损耗率与飞达抛料余量不能为负数")
     moq_eff = max(1, int(moq or 1))
     mult_eff = max(1, int(order_multiple or 1))
-    # 避免浮点精度导致 100 * 1.00 = 100.00000000000001 误进位
-    scaled = raw_qty * (1.0 + float(attrition_pct) / 100.0)
-    req_qty = int(math.ceil(scaled - 1e-12)) + int(feeder_loss_qty)
+    # 使用十进制 Decimal 精确向上取整，彻底杜绝大批量下浮点误差（如 20000*1.11 误进位成 22201）
+    d_attr = Decimal(str(attrition_pct))
+    scaled = Decimal(int(raw_qty)) * (Decimal(100) + d_attr) / Decimal(100)
+    req_qty = int(scaled.to_integral_value(rounding=ROUND_CEILING)) + int(feeder_loss_qty)
     # 采购量必须同时满足 >= req_qty、>= moq，且严格为 order_multiple 的整数倍
     base_qty = max(req_qty, moq_eff)
-    order_qty = int(math.ceil(base_qty / mult_eff)) * mult_eff
+    order_qty = ((base_qty + mult_eff - 1) // mult_eff) * mult_eff
     return req_qty, order_qty
 
 
@@ -701,18 +703,44 @@ def _solve_pair_exact(
 ) -> tuple[Optional[dict[str, Any]], bool]:
     """在二维整数可行多边形上对双 BOM 变体 (p1, p2) 执行精确顶点与阶梯价/MOQ/包装倍数临界点搜索。
 
-    返回 `(best_scored, is_proven_exact)`；仅当全区间扫描或全部离散台阶（含 MOQ 吃满上沿）均被精确覆盖时才声明精确最优。
+    返回 `(best_scored, is_proven_exact)`；仅当全区间整数扫描或全部单系数/离散台阶均被精确覆盖时才声明精确最优。
     """
     b1_max = _max_boards_for_profile(p1, max_raw, target_qty, inv)
+    b2_max = _max_boards_for_profile(p2, max_raw, target_qty, inv)
+    if b2_max < b1_max:
+        p1, p2 = p2, p1
+        b1_max, b2_max = b2_max, b1_max
+
     skus = sorted(set(p1["demand"].keys()) | set(p2["demand"].keys()))
     candidate_b1: set[int] = {0, 1, b1_max - 1, b1_max, target_qty - 1, target_qty}
 
-    full_scanned = bool(allow_full_scan and b1_max <= 2000)
+    full_scanned = bool(allow_full_scan and b1_max <= 4000)
     all_steps_covered = True
+    has_non_unit_coeff = any(
+        p1["demand"].get(sku, 0) > 1 or p2["demand"].get(sku, 0) > 1
+        for sku in skus
+    )
+
+    def _b2_ub_for(b1_val: int) -> int:
+        if b1_val < 0 or b1_val > b1_max:
+            return -1
+        ub = target_qty - b1_val
+        for sku in skus:
+            a1 = p1["demand"].get(sku, 0)
+            a2 = p2["demand"].get(sku, 0)
+            rem = max_raw.get(sku, 0) - a1 * b1_val
+            if rem < 0:
+                return -1
+            if a2 > 0:
+                ub = min(ub, rem // a2)
+        return ub
 
     if full_scanned:
         candidate_b1.update(range(0, b1_max + 1))
     else:
+        if has_non_unit_coeff:
+            # 非单位系数二维整数规划的最优解可能落在连续 LP 交点之外的整数格点，未全扫时禁止伪报 EXACT_OPTIMAL
+            all_steps_covered = False
         lines: list[tuple[int, int, int]] = [(1, 1, target_qty)]
         for sku in skus:
             a1 = p1["demand"].get(sku, 0)
@@ -762,31 +790,41 @@ def _solve_pair_exact(
                                     q_thr = r_val // a1
                                     candidate_b1.update({q_thr - 1, q_thr, q_thr + 1})
 
-        for i in range(len(lines)):
-            a1, a2, c1 = lines[i]
-            for j in range(i + 1, len(lines)):
-                b1_c, b2_c, c2 = lines[j]
-                det = a1 * b2_c - a2 * b1_c
-                if det != 0:
-                    x = (c1 * b2_c - c2 * a2) / det
-                    if -1 <= x <= target_qty + 1:
-                        xf = int(math.floor(x))
-                        candidate_b1.update({xf - 1, xf, xf + 1, xf + 2})
+        def _add_line_intersections(line_list: list[tuple[int, int, int]]) -> None:
+            for i in range(len(line_list)):
+                a1, a2, c1 = line_list[i]
+                for j in range(i + 1, len(line_list)):
+                    b1_c, b2_c, c2 = line_list[j]
+                    det = a1 * b2_c - a2 * b1_c
+                    if det != 0:
+                        x = (c1 * b2_c - c2 * a2) / det
+                        if -2 <= x <= b1_max + 2:
+                            xf = int(math.floor(x))
+                            candidate_b1.update({xf - 2, xf - 1, xf, xf + 1, xf + 2})
+
+        _add_line_intersections(lines)
+        # 补充真实最大可交付等值线 b1 + b2 = K_max，覆盖 target_qty 不可达时的最优整数边界点（如 3a+4b<=6002, K_max=2000）
+        k_max_est = 0
+        for b1_probe in list(candidate_b1):
+            ub_probe = _b2_ub_for(b1_probe)
+            if ub_probe >= 0 and b1_probe + ub_probe > k_max_est:
+                k_max_est = b1_probe + ub_probe
+        if 0 < k_max_est < target_qty:
+            k_lines = [(1, 1, k_max_est)]
+            if k_max_est > 1:
+                k_lines.append((1, 1, k_max_est - 1))
+            for a1, a2, c1 in lines:
+                for b1_c, b2_c, c2 in k_lines:
+                    det = a1 * b2_c - a2 * b1_c
+                    if det != 0:
+                        x = (c1 * b2_c - c2 * a2) / det
+                        if -2 <= x <= b1_max + 2:
+                            xf = int(math.floor(x))
+                            candidate_b1.update({xf - 2, xf - 1, xf, xf + 1, xf + 2})
 
     best: Optional[dict[str, Any]] = None
     for b1 in sorted(candidate_b1):
-        if b1 < 0 or b1 > b1_max:
-            continue
-        b2_ub = target_qty - b1
-        for sku in skus:
-            a1 = p1["demand"].get(sku, 0)
-            a2 = p2["demand"].get(sku, 0)
-            rem = max_raw.get(sku, 0) - a1 * b1
-            if rem < 0:
-                b2_ub = -1
-                break
-            if a2 > 0:
-                b2_ub = min(b2_ub, rem // a2)
+        b2_ub = _b2_ub_for(b1)
         if b2_ub < 0:
             continue
         for b2 in (b2_ub, max(0, b2_ub - 1)):
@@ -875,8 +913,13 @@ def _solve_board_core(
     # 2. 双 BOM 变体二维凸多边形精确求解
     is_exact = True
     if max_bom_variants >= 2 and len(profiles) >= 2:
-        n_pairs = len(profiles) * (len(profiles) - 1) // 2
-        allow_scan = target_qty <= 2000 and n_pairs * (target_qty + 1) <= 250000
+        prof_bmax = [_max_boards_for_profile(p, max_raw, target_qty, inv) for p in profiles]
+        total_pair_scan_cost = sum(
+            min(prof_bmax[i], prof_bmax[j]) + 1
+            for i in range(len(profiles))
+            for j in range(i + 1, len(profiles))
+        )
+        allow_scan = total_pair_scan_cost <= 250000
         for i in range(len(profiles)):
             for j in range(i + 1, len(profiles)):
                 pair_res, pair_exact = _solve_pair_exact(

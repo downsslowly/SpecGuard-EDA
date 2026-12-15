@@ -408,6 +408,7 @@ class _MockMultipartBridge:
                 continue
 
             out_lines: list[str] = []
+            seen_devname_attr: set[str] = set()
             for line in lines:
                 if "||" not in line:
                     out_lines.append(line)
@@ -427,18 +428,17 @@ class _MockMultipartBridge:
                         body["partId"] = body["partId"].replace(old_part, new_part)
                         changed = True
                     if isinstance(body.get("attrs"), dict):
+                        body["attrs"]["DeviceName"] = new_part
                         if fpath.suffix.lower() == ".epcb2":
-                            body["attrs"]["DeviceName"] = new_part
                             body["attrs"]["Supplier Part"] = new_lcsc
                             body["attrs"]["Manufacturer Part"] = new_part
-                            changed = True
-                        elif isinstance(body["attrs"].get("DeviceName"), str):
-                            body["attrs"]["DeviceName"] = body["attrs"]["DeviceName"].replace(old_part, new_part)
-                            changed = True
+                        changed = True
                 elif head.get("type") == "ATTR" and str(body.get("parentId")) in target_ids:
                     k = body.get("key")
-                    if k == "Manufacturer Part":
+                    if k in ("Manufacturer Part", "DeviceName"):
                         body["value"] = new_part
+                        if k == "DeviceName":
+                            seen_devname_attr.add(str(body.get("parentId")))
                         changed = True
                     elif k == "Supplier Part":
                         body["value"] = new_lcsc
@@ -453,6 +453,14 @@ class _MockMultipartBridge:
                     )
                 else:
                     out_lines.append(line)
+            if fpath.suffix.lower() == ".esch2":
+                for tid in sorted(target_ids - seen_devname_attr):
+                    out_lines.append(
+                        json.dumps({"type": "ATTR", "id": f"mock_dev_{tid}"}, separators=(",", ":"))
+                        + "||"
+                        + json.dumps({"parentId": tid, "key": "DeviceName", "value": new_part}, separators=(",", ":"))
+                        + "|"
+                    )
             fpath.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
 
     def format_validate(self, fpath: Path) -> dict[str, Any]:
@@ -484,7 +492,6 @@ def test_multipart_transactional_eco_dry_run_success_and_step2_partial_rollback(
 
     u3_pass = evaluate_ldo_substitution(orig, cand, _u3_base_condition())
     u7_rej = evaluate_ldo_substitution(orig, cand, _u3_base_condition(refdes="U7", vin_max_v=5.80))
-    signoff_results = apply_board_provenance_gate(snap, [u3_pass, u7_rej])
 
     eco_plan = [
         {
@@ -500,6 +507,9 @@ def test_multipart_transactional_eco_dry_run_success_and_step2_partial_rollback(
             "to_lcsc": "C19666",
         },
     ]
+    # 绑定经签核授权的外围联动计划，验证默认严格模式（strict_peripheral_plan=True）下的多物料事务闭环
+    u3_pass.required_peripheral_plan = [eco_plan[1]]
+    signoff_results = apply_board_provenance_gate(snap, [u3_pass, u7_rej])
 
     # 1. Dry-Run 预检
     dry_report = execute_multipart_transactional_eco(

@@ -422,8 +422,19 @@ def _extract_pcb_file(
                     via_count += 1
                 elif rt in ("POUR", "POURED", "POLY", "COPPER", "REGION", "FILL"):
                     copper_count += 1
-                # 排除与渲染视图无关的临时字段，只哈希真实几何数据
-                routing_canonical.append((rt, id_key, json.dumps(body, sort_keys=True, ensure_ascii=False)))
+                # 仅哈希物理铜皮几何、层、宽与网络；忽略编辑器 importChanges 对未动走线重生成的随机图元 UUID 及无向直线端点互换
+                canon_body = dict(body)
+                if (
+                    rt in ("LINE", "TRACK")
+                    and all(k in canon_body for k in ("startX", "startY", "endX", "endY"))
+                    and all(isinstance(canon_body[k], (int, float)) for k in ("startX", "startY", "endX", "endY"))
+                ):
+                    p1 = (float(canon_body["startX"]), float(canon_body["startY"]))
+                    p2 = (float(canon_body["endX"]), float(canon_body["endY"]))
+                    if p2 < p1:
+                        canon_body["startX"], canon_body["startY"] = body["endX"], body["endY"]
+                        canon_body["endX"], canon_body["endY"] = body["startX"], body["startY"]
+                routing_canonical.append((rt, "", json.dumps(canon_body, sort_keys=True, ensure_ascii=False)))
 
         for cid, cbody in raw_comps.items():
             inst_attrs = attrs_by_parent.get(cid, {})
@@ -449,6 +460,10 @@ def _extract_pcb_file(
                 or str(dmeta.get("title") or "")
                 or None
             )
+            pcb_mpn = (
+                str(merged.get("Manufacturer Part") or d_attrs.get("Manufacturer Part") or "").strip()
+                or None
+            )
             lcsc = str(merged.get("Supplier Part") or d_attrs.get("Supplier Part") or "").strip() or None
 
             pcb_comps[des] = PcbComponentSnapshot(
@@ -456,6 +471,7 @@ def _extract_pcb_file(
                 refdes=des,
                 footprint=fp_name,
                 device_name=dev_name,
+                manufacturer_part=pcb_mpn,
                 lcsc_part=lcsc,
                 x=round(float(cbody.get("x") or 0), 4),
                 y=round(float(cbody.get("y") or 0), 4),
@@ -638,6 +654,7 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
                           net_members: Optional[dict[str, set[str]]] = None,
                           include_neighbors: bool = True) -> RefdesContext:
     """定位指定位号及其上游供电、输出、EN 使能网络与关联输出电容等外围器件。"""
+    refdes = refdes.strip()
     if refdes not in snapshot.components:
         raise KeyError(f"工程 {snapshot.project_name} ({snapshot.board_name}) 中未找到位号: {refdes}")
 
@@ -724,12 +741,26 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
         if other_ref == refdes:
             continue
         other_comp = snapshot.components[other_ref]
-        other_nets = set(other_comp.pin_nets.values())
-        if other_ref in snapshot.pcb_components:
-            other_nets.update(snapshot.pcb_components[other_ref].pad_nets.values())
+        sch_map = dict(other_comp.pin_nets)
+        pcb_comp_o = snapshot.pcb_components.get(other_ref)
+        pcb_map = dict(pcb_comp_o.pad_nets) if pcb_comp_o else {}
+        sch_nets = sorted(set(sch_map.values()))
+        pcb_nets = sorted(set(pcb_map.values()))
+        other_nets = set(sch_nets) | set(pcb_nets)
         shared = sorted(watched_nets & other_nets)
         if not shared:
             continue
+        pin_conflicts = [
+            p for p in (set(sch_map) & set(pcb_map))
+            if sch_map[p].strip().casefold() != pcb_map[p].strip().casefold()
+        ]
+        set_conflict = bool(
+            pcb_comp_o is not None
+            and sch_nets
+            and pcb_nets
+            and {n.strip().casefold() for n in sch_nets} != {n.strip().casefold() for n in pcb_nets}
+        )
+        net_conflict = bool(pin_conflicts or set_conflict)
         entry = {
             "refdes": other_ref,
             "device_name": other_comp.device_name,
@@ -740,6 +771,9 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
             "add_into_bom": other_comp.add_into_bom,
             "shared_nets": shared,
             "other_nets": sorted(other_nets),
+            "sch_nets": sch_nets,
+            "pcb_nets": pcb_nets,
+            "net_conflict": net_conflict,
         }
         if other_ref.upper().startswith("C"):
             associated_caps.append(entry)
@@ -871,20 +905,36 @@ def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
             "groups": groups}
 
 
-def _parse_cap_nominal_uf(cap_info: dict[str, Any]) -> Optional[float]:
-    value = str(cap_info.get("value") or "").strip()
-    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([uµμnp])F", value, re.I)
-    if match:
-        scale = {"n": 1e-3, "p": 1e-6}.get(match[2].lower(), 1.)
-        return float(match[1]) * scale
-    # Only decode a known capacitance slot, never package sizes or stock numbers.
-    code = re.fullmatch(r"[0-9]{3}", value)
-    if not code and not value:
-        code = re.fullmatch(r"CL[0-9]{2}[A-Z]([0-9]{3})[A-Z][A-Z0-9]+", cap_info.get("device_name") or "", re.I)
-    if code:
-        digits = code[1] if code.lastindex else code[0]
-        if digits[2] in "01234567":
-            return int(digits[:2]) * 10 ** int(digits[2]) / 1e6
+def _parse_cap_nominal_uf(cap_info: Any) -> Optional[float]:
+    """统一电容标称值解码器：支持 uF/µF/μF/nF/pF/mF、EIA 3 位数字码（如 104=0.1uF、105=1uF、225=2.2uF）及空值时的三星 CL 料号解码。"""
+    if isinstance(cap_info, str):
+        value = cap_info.strip()
+        dev_name = ""
+        mpn = ""
+    elif isinstance(cap_info, dict):
+        value = str(cap_info.get("value") or "").strip()
+        dev_name = str(cap_info.get("device_name") or "").strip()
+        mpn = str(cap_info.get("manufacturer_part") or "").strip()
+    else:
+        return None
+
+    if value:
+        match = re.search(r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*([uµμnpm])F(?![A-Za-z])", value, re.I)
+        if match:
+            unit_ch = match.group(2).lower()
+            scale = {"m": 1e3, "n": 1e-3, "p": 1e-6}.get(unit_ch, 1.0)
+            return round(float(match.group(1)) * scale, 9)
+        # EIA 3-digit capacitance code (e.g. 104 -> 0.1uF, 105 -> 1uF, 225 -> 2.2uF, 474 -> 0.47uF)
+        eia = re.match(r"^([1-9][0-9])([0-7])(?:\s|[/,_(\[]|$)", value)
+        if eia:
+            return round(int(eia.group(1)) * (10 ** int(eia.group(2))) / 1e6, 9)
+        return None
+
+    # Only decode a known capacitance slot when value is empty, never package sizes or stock numbers.
+    for candidate_name in (mpn, dev_name):
+        code = re.fullmatch(r"CL[0-9]{2}[A-Z]([1-9][0-9])([0-7])[A-Z][A-Z0-9]+", candidate_name, re.I)
+        if code:
+            return round(int(code.group(1)) * (10 ** int(code.group(2))) / 1e6, 9)
     return None
 
 
@@ -902,12 +952,28 @@ def draft_conditions_from_snapshot(snapshot: BoardSnapshot, refdes_list: list[st
         rails = [("vds_max_v" if kind == "mosfet" else "vin_max_v", ctx.supply_net, "供电")]
         if kind == "ldo":
             rails.append(("vout_expected_v", ctx.output_net, "输出"))
-            caps = [c for c in ctx.associated_caps if ctx.output_net in c["shared_nets"]]
+            gnd_cf = ctx.gnd_net.strip().casefold() if ctx.gnd_net else None
+
+            def _active_output_cap_ok(c: dict[str, Any]) -> bool:
+                if ctx.output_net not in (c.get("shared_nets") or []):
+                    return False
+                if c.get("add_into_bom", True) is False or c.get("net_conflict", False):
+                    return False
+                if gnd_cf:
+                    sch_n = c.get("sch_nets") if "sch_nets" in c else (c.get("other_nets") or [])
+                    pcb_n = c.get("pcb_nets") or []
+                    if sch_n and not any(str(n).strip().casefold() == gnd_cf for n in sch_n):
+                        return False
+                    if pcb_n and not any(str(n).strip().casefold() == gnd_cf for n in pcb_n):
+                        return False
+                return True
+
+            caps = [c for c in ctx.associated_caps if _active_output_cap_ok(c)]
             values = [_parse_cap_nominal_uf(c) for c in caps]
             if values and all(v is not None for v in values):
                 cond["cout_nominal_uf"] = math.fsum(values)
                 sources = "、".join(f"{c['refdes']} ({c['device_name']}, {v:g} uF)" for c, v in zip(caps, values))
-                inferred["cout_nominal_uf"] = f"由输出侧电容 {sources} 得标称合计 {cond['cout_nominal_uf']:g} uF"
+                inferred["cout_nominal_uf"] = f"由输出侧有效入 BOM 电容 {sources} 得标称合计 {cond['cout_nominal_uf']:g} uF"
         else:
             part = ctx.schematic_component.manufacturer_part or ctx.schematic_component.device_name or ""
             if re.fullmatch(r"(?:AO3400A?|SI2302(?:CDS)?|DMG2302(?:U|UK)?)(?:_C\d+)?", part, re.I):
@@ -939,6 +1005,12 @@ def diff_board_snapshots(
     def _norm_id(s: Optional[str]) -> str:
         return "".join(ch for ch in (s or "").upper() if ch.isalnum())
 
+    def _strip_lcsc_suffix(s: Optional[str]) -> str:
+        text = (s or "").strip()
+        # 仅允许立创系统库器件名末尾附加的 _C12345 / -C12345 / (C12345) 编号后缀，禁止吞掉真实料号后缀（如 X/18）
+        text = re.sub(r"(?:[_\-\s]+C[1-9][0-9]{3,}|\(\s*C[1-9][0-9]{3,}\s*\))$", "", text, flags=re.I)
+        return _norm_id(text)
+
     bom_checks: list[dict[str, Any]] = []
     bom_ok = True
     for r in replaced_refdes:
@@ -959,7 +1031,7 @@ def diff_board_snapshots(
             exp_part = _norm_id(exp.get("part"))
             act_lcsc = (a_c.lcsc_part or "").strip().upper()
             act_mpn = _norm_id(a_c.manufacturer_part)
-            act_dev = _norm_id(a_c.device_name)
+            act_dev_clean = _strip_lcsc_suffix(a_c.device_name)
             if exp_lcsc and not act_lcsc:
                 target_match = False
                 target_mismatch_reason = f"改后立创编号缺失：期望 {exp_lcsc}，实际为空"
@@ -967,12 +1039,12 @@ def diff_board_snapshots(
                 target_match = False
                 target_mismatch_reason = f"改后立创编号不符：期望 {exp_lcsc}，实际 {act_lcsc}"
             elif exp_part:
-                # 若改后存在明确 manufacturer_part，则必须与期望料号精确匹配，
-                # 禁止用较短的 device_name（如 "TLV755"）掩盖错误 MPN（如 "TLV75518PDBVR"）。
+                # 严格精确匹配：存在明确 manufacturer_part 时必须完全一致；
+                # 仅以 device_name 核对时仅剥离立创编号后缀（_Cxxxxx），严禁子串/后缀放行（如 TLV75533PDBVRX）。
                 if act_mpn:
                     part_ok = act_mpn == exp_part
-                elif act_dev:
-                    part_ok = act_dev == exp_part or (len(act_dev) >= len(exp_part) and exp_part in act_dev)
+                elif act_dev_clean:
+                    part_ok = act_dev_clean == exp_part
                 else:
                     part_ok = False
                 if not part_ok:
@@ -980,11 +1052,11 @@ def diff_board_snapshots(
                     target_mismatch_reason = (
                         f"改后料号不符：期望 {exp.get('part')}，实际 {a_c.manufacturer_part or a_c.device_name}"
                     )
-        if a_c and b_c and b_c.add_into_bom and not a_c.add_into_bom:
+        if target_match and a_c and a_c.add_into_bom is False:
             target_match = False
-            target_mismatch_reason = "改后目标位号被移出 BOM (add_into_bom=False)"
+            target_mismatch_reason = "改后目标位号未入 BOM (add_into_bom=False / DNP)"
 
-        # 若工程包含 PCB，改后 PCB 目标位号必须真实同步更新且与期望立创编号/器件名一致（杜绝仅改 SCH、PCB 留旧料）
+        # 若工程包含 PCB，改后 PCB 目标位号必须真实同步更新且与期望立创编号/显式 MPN/器件名严格一致
         if target_match and r in before.pcb_components:
             bp = before.pcb_components[r]
             ap = after.pcb_components.get(r)
@@ -992,7 +1064,11 @@ def diff_board_snapshots(
                 target_match = False
                 target_mismatch_reason = "改后 PCB 缺失目标位号"
             else:
-                pcb_changed = (bp.device_name != ap.device_name) or (bp.lcsc_part != ap.lcsc_part)
+                pcb_changed = (
+                    (bp.device_name != ap.device_name)
+                    or (bp.lcsc_part != ap.lcsc_part)
+                    or (bp.manufacturer_part != ap.manufacturer_part)
+                )
                 if not pcb_changed:
                     target_match = False
                     target_mismatch_reason = (
@@ -1002,16 +1078,20 @@ def diff_board_snapshots(
                     exp_lcsc = (exp.get("lcsc") or "").strip().upper()
                     exp_part = _norm_id(exp.get("part"))
                     act_pcb_lcsc = (ap.lcsc_part or "").strip().upper()
-                    act_pcb_dev = _norm_id(ap.device_name)
+                    act_pcb_mpn = _norm_id(ap.manufacturer_part)
+                    act_pcb_dev_clean = _strip_lcsc_suffix(ap.device_name)
                     if exp_lcsc and not act_pcb_lcsc:
                         target_match = False
                         target_mismatch_reason = f"改后 PCB 立创编号缺失：期望 {exp_lcsc}，实际为空"
                     elif exp_lcsc and exp_lcsc != act_pcb_lcsc:
                         target_match = False
                         target_mismatch_reason = f"改后 PCB 立创编号不符：期望 {exp_lcsc}，实际 {act_pcb_lcsc}"
-                    elif exp_part and act_pcb_dev and not (
-                        act_pcb_dev == exp_part or (len(act_pcb_dev) >= len(exp_part) and exp_part in act_pcb_dev)
-                    ):
+                    elif exp_part and act_pcb_mpn and act_pcb_mpn != exp_part:
+                        target_match = False
+                        target_mismatch_reason = (
+                            f"改后 PCB 制造商料号不符：期望 {exp.get('part')}，实际 {ap.manufacturer_part}"
+                        )
+                    elif exp_part and act_pcb_dev_clean and act_pcb_dev_clean != exp_part:
                         target_match = False
                         target_mismatch_reason = f"改后 PCB 器件名不符：期望 {exp.get('part')}，实际 {ap.device_name}"
 
@@ -1048,21 +1128,46 @@ def diff_board_snapshots(
         if not same:
             bom_ok = False
 
-    # 2. 焊盘→网络等价审计（覆盖全部 PCB 器件，特别是目标位号与同板保留位号）
+    # 2. 焊盘/引脚→网络等价审计（覆盖全部 PCB 焊盘与目标位号原理图引脚，严防改后 SCH 改网/缺脚或 SCH/PCB 失步）
     pad_net_mismatches: list[dict[str, Any]] = []
     all_pcb_refs = sorted(set(before.pcb_components.keys()) | set(after.pcb_components.keys()))
     for r in all_pcb_refs:
         bp = before.pcb_components.get(r)
         ap = after.pcb_components.get(r)
         if bp is None or ap is None:
-            pad_net_mismatches.append({"refdes": r, "reason": "PCB 位号缺失或意外新增"})
+            pad_net_mismatches.append({"refdes": r, "scope": "PCB", "reason": "PCB 位号缺失或意外新增"})
             continue
         if bp.pad_nets != ap.pad_nets:
             pad_net_mismatches.append({
                 "refdes": r,
+                "scope": "PCB_PAD_NETS",
                 "before_pad_nets": bp.pad_nets,
                 "after_pad_nets": ap.pad_nets,
             })
+    for r in replaced_refdes:
+        bc = before.components.get(r)
+        ac = after.components.get(r)
+        if bc is None or ac is None:
+            pad_net_mismatches.append({"refdes": r, "scope": "SCH", "reason": "目标原理图位号缺失"})
+        elif bc.pin_nets != ac.pin_nets:
+            pad_net_mismatches.append({
+                "refdes": r,
+                "scope": "SCH_PIN_NETS",
+                "before_pin_nets": bc.pin_nets,
+                "after_pin_nets": ac.pin_nets,
+            })
+        ap = after.pcb_components.get(r)
+        if ac is not None and ap is not None:
+            for pnum, snet in ac.pin_nets.items():
+                pnet = ap.pad_nets.get(pnum)
+                if pnet is not None and pnet != snet:
+                    pad_net_mismatches.append({
+                        "refdes": r,
+                        "scope": "AFTER_SCH_PCB_NET_MISMATCH",
+                        "pin": pnum,
+                        "sch_net": snet,
+                        "pcb_net": pnet,
+                    })
     pad_net_ok = len(pad_net_mismatches) == 0
 
     # 3. 非目标器件布局与布线零旁改审计
@@ -1082,6 +1187,9 @@ def diff_board_snapshots(
             bc.footprint,
             bc.value,
             bc.add_into_bom,
+            bc.x,
+            bc.y,
+            bc.rotation,
             bc.pin_nets,
         ) != (
             ac.device_name,
@@ -1090,6 +1198,9 @@ def diff_board_snapshots(
             ac.footprint,
             ac.value,
             ac.add_into_bom,
+            ac.x,
+            ac.y,
+            ac.rotation,
             ac.pin_nets,
         ):
             collateral_drifts.append({
@@ -1097,11 +1208,13 @@ def diff_board_snapshots(
                 "refdes": r,
                 "before": (
                     bc.device_name, bc.manufacturer_part, bc.lcsc_part,
-                    bc.footprint, bc.value, bc.add_into_bom, bc.pin_nets,
+                    bc.footprint, bc.value, bc.add_into_bom,
+                    bc.x, bc.y, bc.rotation, bc.pin_nets,
                 ),
                 "after": (
                     ac.device_name, ac.manufacturer_part, ac.lcsc_part,
-                    ac.footprint, ac.value, ac.add_into_bom, ac.pin_nets,
+                    ac.footprint, ac.value, ac.add_into_bom,
+                    ac.x, ac.y, ac.rotation, ac.pin_nets,
                 ),
             })
 
@@ -1111,14 +1224,14 @@ def diff_board_snapshots(
         bp = before.pcb_components.get(r)
         ap = after.pcb_components.get(r)
         if bp and ap:
-            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.lcsc_part) != (
-                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.lcsc_part
+            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part) != (
+                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part
             ):
                 collateral_drifts.append({
                     "scope": "PCB_COMPONENT",
                     "refdes": r,
-                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.lcsc_part),
-                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.lcsc_part),
+                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part),
+                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part),
                 })
 
     # 目标位号在 PCB 上的坐标与层也不应漂移（同封装原地替换）

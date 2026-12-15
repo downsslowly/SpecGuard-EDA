@@ -264,6 +264,7 @@ class PcbComponentSnapshot(BaseModel):
     refdes: str
     footprint: Optional[str] = None
     device_name: Optional[str] = None
+    manufacturer_part: Optional[str] = None
     lcsc_part: Optional[str] = None
     x: Optional[float] = None
     y: Optional[float] = None

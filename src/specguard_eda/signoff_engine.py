@@ -11,10 +11,12 @@ from .datasheet_evidence import (
     _CURRENT_EXCLUSIONS, _fallback_rated_load_current, dropout_current_ma, dropout_temperature, dropout_voltage_applies,
     quantity_in, rated_load_current,
 )
+from .eprj3_parser import _parse_cap_nominal_uf
 from .models import (
     CheckItemResult, DeviceSpecSheet, EngineerAttestation, EvidenceRef, OperatingCondition, RefdesContext,
     RefdesSignOffResult, SignOffStatus, SpecValueType,
 )
+from .part_catalog import DEFAULT_MLCC_CATALOG, estimate_mlcc_effective_uf, lookup_mlcc_catalog_entry
 
 _MIN = SpecValueType.GUARANTEED_MIN
 _MAX = SpecValueType.GUARANTEED_MAX
@@ -263,23 +265,46 @@ def _dropout(candidate, condition):
     return c.result("最低输入时的压差裕量满足相应负载、电压及手册保证值")
 
 
-def _parse_board_cap_uf(value: Optional[str]) -> Optional[float]:
-    if not value:
-        return None
-    m = re.search(r"(\d+(?:\.\d+)?)\s*(uF|µF|μF|nF|pF|mF)", value, re.I)
-    if not m:
-        return None
-    v = float(m.group(1))
-    u = m.group(2).lower()
-    if u in ("uf", "µf", "μf"):
-        return v
-    if u == "nf":
-        return v / 1000.0
-    if u == "pf":
-        return v / 1_000_000.0
-    if u == "mf":
-        return v * 1000.0
-    return None
+def _active_caps_on_rail(
+    caps: list[dict],
+    rail_net: str,
+    gnd_net: str,
+) -> tuple[list[dict], list[dict]]:
+    """按严格 SCH/PCB 一致性筛选挂载在 (rail_net, gnd_net) 上的入 BOM 电容，并分离网络冲突电容。"""
+    rail_cf = rail_net.strip().casefold()
+    gnd_cf = gnd_net.strip().casefold()
+    valid: list[dict] = []
+    conflicts: list[dict] = []
+    for cap in caps or []:
+        if cap.get("add_into_bom", True) is False:
+            continue
+        shared = cap.get("shared_nets") or []
+        all_nets = cap.get("other_nets") or []
+        sch_nets = cap.get("sch_nets") if "sch_nets" in cap else all_nets
+        pcb_nets = cap.get("pcb_nets") or []
+        touches_rail = any(str(n).strip().casefold() == rail_cf for n in (*shared, *sch_nets, *pcb_nets))
+        if not touches_rail:
+            continue
+        if cap.get("net_conflict", False):
+            conflicts.append(cap)
+            continue
+        sch_ok = (
+            not sch_nets
+            or (
+                any(str(n).strip().casefold() == rail_cf for n in sch_nets)
+                and any(str(n).strip().casefold() == gnd_cf for n in sch_nets)
+            )
+        )
+        pcb_ok = (
+            not pcb_nets
+            or (
+                any(str(n).strip().casefold() == rail_cf for n in pcb_nets)
+                and any(str(n).strip().casefold() == gnd_cf for n in pcb_nets)
+            )
+        )
+        if (sch_nets or pcb_nets) and sch_ok and pcb_ok:
+            valid.append(cap)
+    return valid, conflicts
 
 
 def _enable(candidate, condition):
@@ -392,7 +417,18 @@ def _capacitor(candidate, condition, context=None):
             strict = bool(re.search(r">(?!=)|greater than(?! or equal)|(?<!不)大于(?!等于)", basis))
             c.compare(effective, minimum, "COUT_effective - COUT_min", "有效输出电容未满足稳定性下限", strict=strict)
         else:
+            strict = False
             c.gaps["candidate.cout_min_uf.effective"] = "缺少说明有效电容量下限的手册证据"
+    else:
+        strict = False
+    cout_nom_min = None
+    cout_nom_min_p = candidate.params.get("cout_nominal_min_uf")
+    if cout_nom_min_p is not None and "cout_nominal_min_uf" not in candidate.missing_fields:
+        cout_nom_min = quantity_in(
+            cout_nom_min_p.min_value if cout_nom_min_p.min_value is not None else cout_nom_min_p.value,
+            cout_nom_min_p.unit,
+            "uF",
+        )
     if condition.cout_nominal_uf is not None:
         nominal = c.board(condition, "cout_nominal_uf", nonnegative=True)
         if "cout_nominal_min_uf" in candidate.params:
@@ -415,50 +451,229 @@ def _capacitor(candidate, condition, context=None):
             if effective is not None and effective > cout_max:
                 c.cite(cout_max_p.evidence)
                 c.compare(cout_max, effective, "COUT_max - COUT_effective", f"有效输出电容 {effective:g} uF 超出手册推荐上限 {cout_max:g} uF")
-    # 当关联真实工程位号拓扑时，同步核验输入侧去耦电容回流地网与手册 CIN 下限，确保普通签核/支路求解/齐套口径完全一致
-    cin_min_p = candidate.params.get("cin_min_uf")
-    if (
+
+    has_real_board_topology = bool(
         context is not None
         and context.refdes == condition.refdes
         and context.schematic_component is not None
-        and context.supply_net
+        and (context.schematic_component.pin_nets or context.pcb_component is not None)
+    )
+
+    # 当关联真实工程位号拓扑时，同步核验实板输出电容（防止 C2 设为 DNP 或改为 100nF 时仍被旧工况误放行）
+    if (
+        has_real_board_topology
+        and context.output_net
         and context.gnd_net
-        and cin_min_p is not None
-        and "cin_min_uf" not in candidate.missing_fields
+        and (minimum is not None or cout_nom_min is not None)
     ):
-        cin_min = quantity_in(
+        out_caps, out_conflicts = _active_caps_on_rail(
+            context.associated_caps or [], context.output_net, context.gnd_net,
+        )
+        if out_conflicts:
+            c.failures.append(
+                f"输出侧电容 {[cap['refdes'] for cap in out_conflicts]} 存在原理图与 PCB 网络冲突，无法确认有效回流，禁止放行"
+            )
+        elif not out_caps:
+            if p is not None:
+                c.cite(p.evidence)
+            elif cout_nom_min_p is not None:
+                c.cite(cout_nom_min_p.evidence)
+            req_out_ref = cout_nom_min if cout_nom_min is not None else minimum
+            c.compare(
+                0.0,
+                req_out_ref,
+                "COUT_board - COUT_min",
+                f"输出轨 {context.output_net} 未检测到回流至同地网 {context.gnd_net} 且入 BOM 的有效输出电容（可能已设为 DNP 或接至异地网）",
+            )
+        else:
+            out_vals = [_parse_cap_nominal_uf(cap) for cap in out_caps]
+            if any(v is None for v in out_vals):
+                unk = [cap.get("refdes", "?") for cap, v in zip(out_caps, out_vals) if v is None]
+                c.gaps["board.output_caps.value"] = f"板上输出电容 {unk} 标称容值无法解析，需人工核实"
+            else:
+                out_nom_total = round(sum(float(v) for v in out_vals), 6)
+                if cout_nom_min is not None and out_nom_total < cout_nom_min - 1e-9:
+                    if cout_nom_min_p is not None:
+                        c.cite(cout_nom_min_p.evidence)
+                    c.compare(
+                        out_nom_total,
+                        cout_nom_min,
+                        "COUT_board_nom - COUT_nominal_min",
+                        f"板上实装输出电容标称合计仅 {out_nom_total:g} uF，低于手册推荐下限 {cout_nom_min:g} uF（以实板为准，覆盖旧工况声明）",
+                    )
+                if minimum is not None and (
+                    (strict and out_nom_total <= minimum + 1e-12)
+                    or (not strict and out_nom_total < minimum - 1e-12)
+                ):
+                    if p is not None:
+                        c.cite(p.evidence)
+                    c.compare(
+                        out_nom_total,
+                        minimum,
+                        "COUT_board_nom - COUT_min",
+                        f"板上实装输出电容标称合计仅 {out_nom_total:g} uF，物理上无法满足有效容值下限 {'>' if strict else '≥'} {minimum:g} uF",
+                        strict=strict,
+                    )
+                if minimum is not None and condition.vout_expected_v is not None:
+                    out_effs: list[float] = []
+                    all_out_matched = True
+                    out_over_v = False
+                    for cap in out_caps:
+                        if cap.get("effective_uf") is not None:
+                            out_effs.append(float(cap["effective_uf"]))
+                            continue
+                        entry = lookup_mlcc_catalog_entry(cap, DEFAULT_MLCC_CATALOG)
+                        if entry is None:
+                            all_out_matched = False
+                            break
+                        eff_val = estimate_mlcc_effective_uf(entry, float(condition.vout_expected_v))
+                        if eff_val is None:
+                            out_over_v = True
+                            c.failures.append(
+                                f"板上输出电容 {cap.get('refdes', '?')} ({entry['part_number']}) 在 {condition.vout_expected_v:g} V 下超出耐压折减上限"
+                            )
+                            break
+                        out_effs.append(eff_val)
+                    if all_out_matched and not out_over_v and out_effs:
+                        out_eff_total = round(sum(out_effs), 4)
+                        if (strict and out_eff_total <= minimum) or (not strict and out_eff_total < minimum):
+                            if p is not None:
+                                c.cite(p.evidence)
+                            c.compare(
+                                out_eff_total,
+                                minimum,
+                                "COUT_board_eff - COUT_min",
+                                f"板上实装输出电容在 {condition.vout_expected_v:g} V 偏压下参考有效容值合计仅 {out_eff_total:g} uF，"
+                                f"不满足手册下限 {'>' if strict else '≥'} {minimum:g} uF",
+                                strict=strict,
+                            )
+
+    # 当关联真实工程位号拓扑时，同步核验输入侧去耦电容标称、EIA 码、回流地网及偏压有效容值
+    cin_min_p = candidate.params.get("cin_min_uf")
+    cin_eff_p = candidate.params.get("cin_eff_min_uf")
+    cin_min = (
+        quantity_in(
             cin_min_p.min_value if cin_min_p.min_value is not None else cin_min_p.value,
             cin_min_p.unit,
             "uF",
         )
-        if cin_min is not None:
-            gnd_cf = context.gnd_net.strip().casefold()
-            in_caps = [
-                cap for cap in (context.associated_caps or [])
-                if context.supply_net in (cap.get("shared_nets") or [])
-                and cap.get("add_into_bom", True) is not False
-                and any(str(n).strip().casefold() == gnd_cf for n in (cap.get("other_nets") or []))
-            ]
-            if not in_caps:
+        if cin_min_p is not None and "cin_min_uf" not in candidate.missing_fields
+        else None
+    )
+    cin_eff_min = (
+        quantity_in(
+            cin_eff_p.min_value if cin_eff_p.min_value is not None else cin_eff_p.value,
+            cin_eff_p.unit,
+            "uF",
+        )
+        if cin_eff_p is not None and "cin_eff_min_uf" not in candidate.missing_fields
+        else None
+    )
+    cin_eff_basis = (
+        ((cin_eff_p.condition or "") + " " + (cin_eff_p.evidence.quote if cin_eff_p.evidence else "")).lower()
+        if cin_eff_p is not None else ""
+    )
+    cin_strict_eff = bool(re.search(r">(?!=)|greater than(?! or equal)|(?<!不)大于(?!等于)", cin_eff_basis))
+
+    if (
+        has_real_board_topology
+        and context.supply_net
+        and context.gnd_net
+        and (cin_min is not None or cin_eff_min is not None)
+    ):
+        in_caps, in_conflicts = _active_caps_on_rail(
+            context.associated_caps or [], context.supply_net, context.gnd_net,
+        )
+        if in_conflicts:
+            c.failures.append(
+                f"输入侧电容 {[cap['refdes'] for cap in in_conflicts]} 存在原理图与 PCB 网络冲突，无法确认有效回流，禁止放行"
+            )
+        elif not in_caps:
+            if cin_min_p is not None:
                 c.cite(cin_min_p.evidence)
-                c.compare(
-                    0.0,
-                    cin_min,
-                    "CIN_board - CIN_min",
-                    f"输入轨 {context.supply_net} 未检测到回流至同地网 {context.gnd_net} 且入 BOM 的输入去耦电容，低于手册下限 CIN ≥ {cin_min:g} uF",
-                )
+            elif cin_eff_p is not None:
+                c.cite(cin_eff_p.evidence)
+            req_in_ref = cin_min if cin_min is not None else cin_eff_min
+            c.compare(
+                0.0,
+                req_in_ref,
+                "CIN_board - CIN_min",
+                f"输入轨 {context.supply_net} 未检测到回流至同地网 {context.gnd_net} 且入 BOM 的输入去耦电容，低于手册下限 CIN ≥ {req_in_ref:g} uF",
+            )
+        else:
+            vals = [_parse_cap_nominal_uf(cap) for cap in in_caps]
+            if any(v is None for v in vals):
+                unk = [cap.get("refdes", "?") for cap, v in zip(in_caps, vals) if v is None]
+                c.gaps["board.input_caps.value"] = f"板上输入电容 {unk} 标称容值无法解析，需人工核实"
             else:
-                vals = [_parse_board_cap_uf(cap.get("value")) for cap in in_caps]
-                if all(v is not None for v in vals):
-                    in_total = round(sum(float(v) for v in vals), 6)
-                    if in_total < cin_min - 1e-9:
+                in_total = round(sum(float(v) for v in vals), 6)
+                if cin_min is not None and in_total < cin_min - 1e-9:
+                    if cin_min_p is not None:
                         c.cite(cin_min_p.evidence)
-                        c.compare(
-                            in_total,
-                            cin_min,
-                            "CIN_board - CIN_min",
-                            f"板上输入去耦电容标称合计 {in_total:g} uF，低于手册推荐下限 CIN ≥ {cin_min:g} uF",
-                        )
+                    c.compare(
+                        in_total,
+                        cin_min,
+                        "CIN_board - CIN_min",
+                        f"板上输入去耦电容标称合计 {in_total:g} uF，低于手册推荐下限 CIN ≥ {cin_min:g} uF",
+                    )
+                if cin_eff_min is not None and (
+                    (cin_strict_eff and in_total <= cin_eff_min + 1e-12)
+                    or (not cin_strict_eff and in_total < cin_eff_min - 1e-12)
+                ):
+                    if cin_eff_p is not None:
+                        c.cite(cin_eff_p.evidence)
+                    c.compare(
+                        in_total,
+                        cin_eff_min,
+                        "CIN_board_nom - CIN_eff_min",
+                        f"板上输入去耦电容标称合计 {in_total:g} uF，无法满足手册有效容值下限 {'>' if cin_strict_eff else '≥'} {cin_eff_min:g} uF",
+                        strict=cin_strict_eff,
+                    )
+                if cin_eff_min is not None:
+                    vin_bias = condition.vin_max_v if condition.vin_max_v is not None else condition.vin_min_v
+                    if vin_bias is None:
+                        c.gaps["board.input_caps.vin_bias"] = "缺少输入工作电压，无法核算实装输入电容的直流偏压有效容值"
+                    else:
+                        in_effs: list[float] = []
+                        unverified_in_refs: list[str] = []
+                        in_over_v = False
+                        for cap in in_caps:
+                            if cap.get("effective_uf") is not None:
+                                in_effs.append(float(cap["effective_uf"]))
+                                continue
+                            entry = lookup_mlcc_catalog_entry(cap, DEFAULT_MLCC_CATALOG)
+                            if entry is None:
+                                unverified_in_refs.append(str(cap.get("refdes", "?")))
+                                continue
+                            eff_val = estimate_mlcc_effective_uf(entry, float(vin_bias))
+                            if eff_val is None:
+                                in_over_v = True
+                                c.failures.append(
+                                    f"板上实装输入电容 {cap.get('refdes', '?')} ({entry['part_number']}) 在 {vin_bias:g} V 偏压下超出额定耐压折减上限"
+                                )
+                                break
+                            in_effs.append(eff_val)
+                        if not in_over_v:
+                            if not unverified_in_refs and in_effs:
+                                in_eff_total = round(sum(in_effs), 4)
+                                if (cin_strict_eff and in_eff_total <= cin_eff_min) or (
+                                    not cin_strict_eff and in_eff_total < cin_eff_min
+                                ):
+                                    if cin_eff_p is not None:
+                                        c.cite(cin_eff_p.evidence)
+                                    c.compare(
+                                        in_eff_total,
+                                        cin_eff_min,
+                                        "CIN_eff_board - CIN_eff_min",
+                                        f"板上实装输入电容在 {vin_bias:g} V 直流偏压下参考有效容值仅 {in_eff_total:g} uF，"
+                                        f"低于手册有效下限 {'>' if cin_strict_eff else '≥'} {cin_eff_min:g} uF",
+                                        strict=cin_strict_eff,
+                                    )
+                            elif unverified_in_refs and not c.failures:
+                                c.gaps["board.input_caps.effective_uf"] = (
+                                    f"板上输入电容 {unverified_in_refs} 未命中偏压参考目录且缺少有效容值实测证据，"
+                                    f"无法确认 {vin_bias:g} V 下是否满足 {'>' if cin_strict_eff else '≥'} {cin_eff_min:g} uF"
+                                )
     return c.result("有效输出电容满足手册稳定性下限")
 
 
@@ -475,6 +690,32 @@ def _sources(original, candidate, condition, context):
         c.gaps["condition.vin_range"] = "位号输入下限高于输入上限，需核实工况"
     if context and context.refdes != condition.refdes:
         c.gaps["context.refdes"] = "工程上下文与工况位号不一致"
+    elif context and context.schematic_component is not None:
+        if context.schematic_component.add_into_bom is False:
+            c.failures.append(f"板上主位号 {context.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行")
+        if context.pcb_component is not None:
+            sch_p = context.schematic_component.pin_nets
+            pcb_p = context.pcb_component.pad_nets
+            pin_conflicts = sorted(
+                p for p in (set(sch_p) & set(pcb_p))
+                if sch_p[p].strip().casefold() != pcb_p[p].strip().casefold()
+            )
+            if pin_conflicts:
+                c.failures.append(
+                    f"主位号 {context.refdes} 原理图与 PCB 引脚网络冲突（引脚 {pin_conflicts}），请先同步工程再签核"
+                )
+        rail_nets = {n for n in (context.supply_net, context.output_net) if n}
+        cap_conflicts = [
+            cap["refdes"]
+            for cap in (context.associated_caps or [])
+            if cap.get("add_into_bom", True) is not False
+            and cap.get("net_conflict", False)
+            and any(n in rail_nets for n in (cap.get("shared_nets") or []))
+        ]
+        if cap_conflicts:
+            c.failures.append(
+                f"电源支路关联电容 {cap_conflicts} 存在原理图与 PCB 网络冲突（SCH/PCB 异网未同步），禁止签核放行"
+            )
     return c.result("完整料号、手册版本、额定值来源及位号工况已核对")
 
 
