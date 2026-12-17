@@ -513,6 +513,13 @@ _BLIND_MODELS = {
     "Google__gemini-4-carbon.json": ("Google", "gemini-4-carbon"),
     "OpenAI__gpt-6.3-astra.json": ("OpenAI", "gpt-6.3-astra"),
 }
+# 审核过的 v2 原文锚点独立于待复验目录。更新实验必须单独评审这些常量。
+_BLIND_PROMPT_SHA256 = "e45623b9f58c2dd7035ccb01075b8249667237280153df84f82a84cbef6da452"
+_BLIND_RESPONSE_SHA256 = {
+    "Anthropic__claude-sonnet-5-5.json": "528c98c9278c7ed3eb32163f52ce686ad30eb35600a5a2450912b1b41ab1e1dc",
+    "Google__gemini-4-carbon.json": "3c65b58f71627bd2c9e014e54e83d56b485b3e090e2aaf7e3ba63cabe90ea112",
+    "OpenAI__gpt-6.3-astra.json": "02e6821b8d0a82ae54f8cee5be260fc7ae97fb41f0ef44265db7d7c1348945fb",
+}
 _BLIND_CASE_IDS = tuple(f"eval_case_{i:02d}" for i in range(1, 9))
 
 
@@ -524,6 +531,15 @@ def _validate_blind_manifest(root: Path, files: set[str], errors: list[str]) -> 
     except (OSError, ValueError) as exc:
         errors.append(f"prompt_manifest.json 缺失或损坏，{exc}")
         manifest = {}
+    if manifest.get("protocol") != "arm_b_blind_anonymous_open_book_no_tools_v2":
+        errors.append("匿名协议版本不符")
+    for flag in ("cross_case_hints_removed", "pre_filled_eco_flag_removed"):
+        if manifest.get(flag) is not True:
+            errors.append(f"{flag} 必须为 true")
+    if "answer_leaking_case_names_removed" in manifest and manifest["answer_leaking_case_names_removed"] is not True:
+        errors.append("answer_leaking_case_names_removed 必须为 true")
+    if "tool_calls_allowed" in manifest and (type(manifest["tool_calls_allowed"]) is not int or manifest["tool_calls_allowed"] != 0):
+        errors.append("tool_calls_allowed 必须为整数 0")
     declared = manifest.get("models_archived")
     if not isinstance(declared, list) or sorted(map(str, declared)) != sorted(_BLIND_MODELS):
         errors.append("models_archived 与固定三家模型清单不一致")
@@ -539,11 +555,16 @@ def _validate_blind_manifest(root: Path, files: set[str], errors: list[str]) -> 
     if manifest.get("prompt_file") != "blind_prompt.txt":
         errors.append("prompt_file 必须指向 blind_prompt.txt")
     try:
-        prompt = (root / "blind_prompt.txt").read_text(encoding="utf-8")
+        prompt = (root / "blind_prompt.txt").read_bytes().decode("utf-8")
     except (OSError, UnicodeError) as exc:
         errors.append(f"blind_prompt.txt 缺失或无法读取，{exc}")
         prompt = ""
     prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    if prompt_sha != _BLIND_PROMPT_SHA256:
+        errors.append("blind_prompt.txt 与冻结的官方提示词 SHA-256 不一致")
+    for field, length in (("prompt_chars", len(prompt)), ("prompt_bytes_utf8_lf", len(prompt.encode("utf-8")))):
+        if type(manifest.get(field)) is not int or manifest[field] != length:
+            errors.append(f"匿名提示词长度声明 {field} 不符")
     if not prompt or prompt_sha != manifest.get("prompt_sha256"):
         errors.append("blind_prompt.txt 与 prompt_manifest.json 的 prompt_sha256 不一致")
     if any(tok in prompt for tok in ("case1_u3_pass", "case2_u7_reject_rec_vs_abs", "50_to_100")):
@@ -569,6 +590,8 @@ def _validate_blind_model(fname: str, data: dict, thread: Any, prompt_sha: str, 
     for key in ("thread_id", "provider_instance_id", "thread_link"):
         if not thread.get(key) or thread[key] != data.get(key):
             errors.append(f"{fname} threads.{key} 与模型归档不一致")
+    if data.get("mode") != "arm_b_blind_anonymous_open_book_no_tools" or data.get("can_execute_verified_eprj3_eco") is not False:
+        errors.append(f"{fname} 不符合匿名无工具实验协议")
     if data.get("raw_unedited") is not True:
         errors.append(f"{fname} raw_unedited 不为 True")
     raw = data.get("raw_response_text")
@@ -576,10 +599,12 @@ def _validate_blind_model(fname: str, data: dict, thread: Any, prompt_sha: str, 
         errors.append(f"{fname} 缺少原始回答 raw_response_text")
         return
     sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    if sha != _BLIND_RESPONSE_SHA256[fname]:
+        errors.append(f"{fname} 原文与冻结的官方 raw_response_sha256 不一致")
     if sha != data.get("raw_response_sha256") or sha != thread.get("raw_response_sha256"):
         errors.append(f"{fname} threads、模型文件与原文的 raw_response_sha256 不一致")
     parsed = _extract_json_from_raw_response(raw)
-    if parsed is None or parsed.get("cases") != data["cases"]:
+    if parsed is None or json.dumps(parsed.get("cases"), sort_keys=True) != json.dumps(data["cases"], sort_keys=True):
         errors.append(f"{fname} raw_response_text 解析出的 cases 与结构化 cases 不一致")
     ids = [str(row.get("case_id")) for row in data["cases"] if isinstance(row, dict)]
     if len(data["cases"]) != len(_BLIND_CASE_IDS) or sorted(ids) != list(_BLIND_CASE_IDS):
@@ -903,10 +928,20 @@ def run_4arm_offline_eval(
 
     # ---------------- Arm A (frozen archive) & Arm B (blind live archive / legacy archive / callback) ----------------
     arm_a_summary = summarize_frozen_arm_a_baseline(root / "reports" / "benchmark_live" / "ablation_bare")
-    blind_arm_b = summarize_frozen_arm_b_open_book(root / "reports" / "eval_4arm" / "arm_b_blind_live")
+    blind_dir = root / "reports" / "eval_4arm" / "arm_b_blind_live"
+    blind_arm_b = summarize_frozen_arm_b_open_book(blind_dir)
+    if require_blind_arm_b or blind_dir.exists():
+        try:
+            rebuilt = build_arm_b_combined_blind_prompt(root).encode("utf-8")
+            if rebuilt != (blind_dir / "blind_prompt.txt").read_bytes():
+                blind_arm_b["integrity_errors"].append("从工程与手册重建的匿名提示词与冻结原文逐字节不符")
+        except (OSError, ValueError, RuntimeError) as exc:
+            blind_arm_b["integrity_errors"].append(f"无法重建或读取匿名提示词，{exc}")
+        if blind_arm_b["integrity_errors"]:
+            blind_arm_b.update(blind_anonymous_verified=False, source="blind_archive_integrity_failed")
     legacy_arm_b = summarize_frozen_arm_b_open_book(root / "reports" / "eval_4arm" / "arm_b_live")
 
-    if require_blind_arm_b or (root / "reports" / "eval_4arm" / "arm_b_blind_live").exists():
+    if require_blind_arm_b or blind_dir.exists():
         arm_b_summary: dict[str, Any] = {
             **blind_arm_b,
             "legacy_labeled_archive_summary": {

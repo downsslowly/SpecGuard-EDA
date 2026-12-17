@@ -244,6 +244,7 @@ class RefdesSignOffResult(BaseModel):
     required_peripheral_plan: list[dict[str, Any]] = Field(default_factory=list)
     # 仅保留交付复核所需的原签核电容边界，避免重读已变化的手册或丢失人工核验证据。
     board_cap_limits: dict[str, SpecParameter] = Field(default_factory=dict)
+    board_pinout: dict[str, str] = Field(default_factory=dict)
 
 
 class ComponentInstance(BaseModel):
@@ -276,6 +277,8 @@ class PcbComponentSnapshot(BaseModel):
     device_name: Optional[str] = None
     manufacturer_part: Optional[str] = None
     lcsc_part: Optional[str] = None
+    value: Optional[str] = None
+    raw_identity_texts: list[str] = Field(default_factory=list)
     x: Optional[float] = None
     y: Optional[float] = None
     rotation: Optional[float] = None
@@ -283,6 +286,9 @@ class PcbComponentSnapshot(BaseModel):
     pad_nets: dict[str, str] = Field(default_factory=dict)
     pad_geometries: list[dict[str, Any]] = Field(default_factory=list)
     footprint_pad_digest: str = ""
+    # 仅保存编号、网络与实际绑定的物理焊盘摘要。编辑器可重新生成图元 ID。
+    pad_net_bindings: list[tuple[str, str, str]] = Field(default_factory=list)
+    pad_net_integrity_issues: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class BoardSnapshot(BaseModel):
@@ -312,6 +318,8 @@ class RefdesContext(BaseModel):
     refdes: str
     schematic_component: ComponentInstance
     pcb_component: Optional[PcbComponentSnapshot] = None
+    board_has_pcb: bool = False
+    pad_net_integrity_issues: list[dict[str, Any]] = Field(default_factory=list)
     sch_pin_nets: dict[str, str] = Field(default_factory=dict)
     pcb_pad_nets: dict[str, str] = Field(default_factory=dict)
     net_integrity_issues: list[dict[str, Any]] = Field(default_factory=list)
@@ -330,7 +338,20 @@ class RefdesContext(BaseModel):
     @property
     def has_board_topology(self) -> bool:
         comp = self.schematic_component
-        return bool(comp.pin_names or comp.pin_nets or self.pcb_component is not None)
+        return bool(self.board_has_pcb or comp.pin_names or comp.pin_nets or self.pcb_component is not None)
+
+
+def normalize_refdes_contexts(contexts: Optional[dict[str, RefdesContext]]) -> dict[str, RefdesContext]:
+    """允许只提供部分位号。校验整个映射，防止空键、覆盖或绑定到其他位号。"""
+    normalized = {}
+    for key, ctx in (contexts or {}).items():
+        ref = key.strip() if isinstance(key, str) else ""
+        if not ref or ref in normalized:
+            raise ValueError(f"上下文位号为空或重复，{key!r}")
+        if not isinstance(ctx, RefdesContext) or ref != ctx.refdes.strip():
+            raise ValueError(f"上下文键与位号不匹配，{key!r}")
+        normalized[ref] = ctx
+    return normalized
 
 
 class EcoAuditReport(BaseModel):

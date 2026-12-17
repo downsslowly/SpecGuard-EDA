@@ -739,9 +739,10 @@ def test_r2_p0_02_isolated_return_net_cin_min_and_cout_max_rejected():
 
     # 2. C1 改为 100nF (< 1uF 手册最小输入电容) → 绝不能 DIRECT_PASS；空目录须 INFEASIBLE，默认目录须联动升级 C1
     snap_cin = load_board_snapshot(CASE1_DIR)
-    snap_cin.components["C1"].value = "100nF"
-    snap_cin.components["C1"].manufacturer_part = "CL10B104KB8NNNC"
-    snap_cin.components["C1"].lcsc_part = "C1591"
+    for component in (snap_cin.components["C1"], snap_cin.pcb_components["C1"]):
+        component.value = "100nF"
+        component.device_name = component.manufacturer_part = "CL10B104KB8NNNC"
+        component.lcsc_part = "C1591"
     sol_cin_empty = solve_ldo_branch_substitution(
         orig, cand, _u3_cond(cout_effective_uf=1.4, ambient_temp_max_c=25.0),
         snapshot=snap_cin, require_thermal_check=True, peripheral_catalog={"mlcc": []},
@@ -1058,9 +1059,10 @@ def test_r2_p0_08_same_part_noop_cap_blocked_and_pre_eco_baseline_preserved():
 
     # 2. 板上 C2 原本就是 C15849 → 默认目录绝不得输出 C15849→C15849
     snap_c15849 = load_board_snapshot(CASE1_DIR)
-    snap_c15849.components["C2"].lcsc_part = "C15849"
-    snap_c15849.components["C2"].manufacturer_part = "CL10A105KB8NNNC"
-    snap_c15849.components["C2"].value = "1uF"
+    for component in (snap_c15849.components["C2"], snap_c15849.pcb_components["C2"]):
+        component.lcsc_part = "C15849"
+        component.device_name = component.manufacturer_part = "CL10A105KB8NNNC"
+        component.value = "1uF"
     sol_c15849 = solve_ldo_branch_substitution(
         orig, cand, _u3_cond(cout_nominal_uf=1.0, cout_effective_uf=0.30, ambient_temp_max_c=25.0),
         snapshot=snap_c15849, require_thermal_check=True,
@@ -1521,10 +1523,12 @@ def test_r3_p0_03_cin_isolation_cross_entry_and_0402_eff_cap(tmp_path: Path):
 
     # (C) C1 改为 0402 100nF → 禁止选用 C52923 (5.25V 下有效仅 0.4046uF <= 0.47uF)；仅给 C52923 时必须 INFEASIBLE，默认目录必须跳过 C52923 选 C23733 (1.1923uF > 0.47uF)
     snap_0402 = load_board_snapshot(CASE1_DIR)
-    snap_0402.components["C1"].value = "100nF"
-    snap_0402.components["C1"].footprint = "C0402"
-    snap_0402.components["C1"].manufacturer_part = "CL05B104KO5NNNC"
-    snap_0402.components["C1"].lcsc_part = "C1525"
+    # 本例模拟已同步的 0402 实板，单侧修改属于身份冲突，另由 Round-7 回归覆盖。
+    for component in (snap_0402.components["C1"], snap_0402.pcb_components["C1"]):
+        component.value = "100nF"
+        component.footprint = "C0402"
+        component.device_name = component.manufacturer_part = "CL05B104KO5NNNC"
+        component.lcsc_part = "C1525"
     only_c52923 = [m for m in DEFAULT_MLCC_CATALOG if m["lcsc"] == "C52923"]
     sol_0402_bad = solve_ldo_branch_substitution(
         orig, cand, _u3_cond(ambient_temp_max_c=25.0),
@@ -1547,9 +1551,10 @@ def test_r3_p0_04_missing_lcsc_same_mpn_noop_blocked():
     orig = extract_datasheet(DATASHEETS_DIR / "tps7a20.pdf", "TPS7A2033PDBVR")
     cand = extract_datasheet(DATASHEETS_DIR / "tlv755p.pdf", "TLV75533PDBVR")
     snap = load_board_snapshot(CASE1_DIR)
-    snap.components["C2"].device_name = "Capacitor"
-    snap.components["C2"].manufacturer_part = "CL10A225KO8NNNC"
-    snap.components["C2"].lcsc_part = ""
+    for component in (snap.components["C2"], snap.pcb_components["C2"]):
+        component.device_name = "Capacitor"
+        component.manufacturer_part = "CL10A225KO8NNNC"
+        component.lcsc_part = ""
     only_c23630 = [m for m in DEFAULT_MLCC_CATALOG if m["lcsc"] == "C23630"]
     sol = solve_ldo_branch_substitution(
         orig, cand, _u3_cond(cout_nominal_uf=2.2, cout_effective_uf=0.30, ambient_temp_max_c=25.0),
@@ -3216,3 +3221,542 @@ def test_r6_p2_02_case1_digest_documentation_matches_current_algorithm():
         doc = path.read_text(encoding="utf-8")
         assert "v1.0.0" in doc and "5ecc07febdf9" in doc and "11/24 = 45.83%" in doc
         assert all(h[:12] in doc for h in (snap.pcb_copper_digest, snap.pcb_routing_digest, snapshot_fingerprint(snap)))
+
+
+# ==================== Round 7 · 双侧证据、交付终检与匿名归档 ====================
+
+
+def _r7_set_attr(path, pid, key, value, *, inline=True):
+    records = list(_r6_records(path))
+    if inline:
+        component = next(b for h, b in records if h["type"] == "COMPONENT" and h["id"] == pid)
+        component.setdefault("attrs", {})[key] = value
+    else:
+        records.append(({"type": "ATTR", "id": f"r7_{pid}_{key}"},
+                        {"parentId": pid, "key": key, "value": value}))
+    _r6_write(path, records)
+
+
+def _r7_pcb_fault(proj, before, ref, fault):
+    pcb = next(proj.rglob("*.epcb2"))
+    pid = before.pcb_components[ref].primitive_id
+    records = list(_r6_records(pcb))
+    if fault == "missing":
+        records = [(h, b) for h, b in records if not (h["type"] == "COMPONENT" and h["id"] == pid)]
+    elif fault == "en":
+        sch = next(proj.rglob("*.esch2"))
+        rows = list(_r6_records(sch))
+        line = next(b for h, b in rows if h.get("id") == "32f906df93438acc")
+        assert line["endX"] == 275
+        line["endX"] = 270
+        _r6_write(sch, rows)
+    elif fault in ("sku", "value", "value_attr"):
+        if fault == "sku":
+            _r7_set_attr(pcb, pid, "Supplier Part", "C15849")
+        else:
+            _patch_comp_attrs(proj, ref, val="1uF", mpn="CL10A105KB8NNNC", lcsc="C15849")
+            _r7_set_attr(pcb, pid, "Value", "100nF", inline=fault == "value")
+        return
+    elif fault == "delete_pad":
+        for h, b in records:
+            if h["type"] == "DOCHEAD":
+                doc = b["uuid"]
+            elif h["type"] == "PAD" and doc == before.components[ref].properties["Footprint"] and b["num"] == "2":
+                records.remove((h, b))
+                break
+        else:
+            pytest.fail("未找到焊盘 2")
+    for head, body in records:
+        if head["type"] != "PAD_NET":
+            continue
+        rid = json.loads(head["id"])
+        if rid[1] != pid:
+            continue
+        if fault == "en" and rid[2] == "3":
+            body["padNet"] = ""
+        if fault == "swap":
+            rid[3] = {"e14": "e16", "e16": "e14"}.get(rid[3], rid[3])
+            head["id"] = json.dumps(rid)
+        if fault == "unknown" and rid[2] == "2":
+            rid[3] = "e999"
+            head["id"] = json.dumps(rid)
+        if fault.startswith("duplicate") and rid[2] == "2":
+            new_head, new_body = copy.deepcopy((head, body))
+            if "same_id" not in fault:
+                rid[3] = "e999"
+                new_head["id"] = json.dumps(rid)
+            new_body["padNet"] = "CONFLICT"
+            index = records.index((head, body))
+            records.insert(index if fault.endswith("first") else index + 1, (new_head, new_body))
+            break
+    _r6_write(pcb, records)
+
+
+@pytest.mark.parametrize("ref,fault", [
+    ("U3", "en"), ("U3", "missing"), ("C1", "missing"), ("C2", "missing"),
+    ("C1", "sku"), ("C2", "value"), ("C2", "value_attr"),
+    ("U3", "swap"), ("U3", "unknown"), ("U3", "delete_pad"),
+    ("U3", "duplicate_first"), ("U3", "duplicate_last"), ("U3", "duplicate_same_id_first"),
+    ("U3", "duplicate_same_id_last"), ("C1", "unknown"), ("C2", "delete_pad"),
+])
+def test_r7_board_evidence_blocks_signoff_branch_kitting_and_eco(tmp_path, monkeypatch, r6_sheets, ref, fault):
+    from specguard_eda import agent_runner, cli, compare_engine, web_workbench
+
+    proj = shutil.copytree(CASE1_DIR, tmp_path / "board")
+    before = load_board_snapshot(proj)
+    _r7_pcb_fault(proj, before, ref, fault)
+    snap = load_board_snapshot(proj)
+    ctx = locate_refdes_context(snap, "U3")
+    assert ctx.board_has_pcb and snapshot_fingerprint(before) != snapshot_fingerprint(snap)
+    caps = {c["refdes"]: c for c in ctx.associated_caps}
+    diff = diff_board_snapshots(before, snap, [], [])
+    if fault == "en":
+        assert "3" not in ctx.sch_pin_nets and "3" not in ctx.pcb_pad_nets and not ctx.net_conflict
+    elif fault == "missing":
+        assert ref not in snap.pcb_components and not diff["pad_net_ok"]
+        if ref != "U3":
+            assert caps[ref]["board_has_pcb"] and not caps[ref]["pcb_component_present"]
+    elif fault in ("sku", "value", "value_attr"):
+        assert not diff["bom_ok"] and not diff["zero_collateral_drift"]
+        cap = caps[ref]
+        if fault == "sku":
+            assert (cap["lcsc_part"], cap["pcb_lcsc_part"]) == ("C23630", "C15849")
+        else:
+            assert (cap["value"], cap["pcb_value"]) == ("1uF", "100nF")
+    else:
+        assert snap.pcb_components[ref].pad_net_integrity_issues
+        assert not diff["pad_net_ok"] and not diff["zero_collateral_drift"]
+        assert before.pcb_routing_digest != snap.pcb_routing_digest
+        if fault.startswith("duplicate"):
+            reverse = shutil.copytree(CASE1_DIR, tmp_path / "reverse")
+            _r7_pcb_fault(reverse, before, ref, fault.rsplit("_", 1)[0] + ("_last" if fault.endswith("first") else "_first"))
+            assert snapshot_fingerprint(load_board_snapshot(reverse)) == snapshot_fingerprint(snap)
+    if fault != "en":
+        assert check_pending_sch_pcb_sync_drift(snap)
+    cond = _u3_cond(ambient_temp_max_c=25.0)
+    result = evaluate_ldo_substitution(*r6_sheets, cond, ctx, require_thermal_check=True)
+    assert result.status == SignOffStatus.REJECT
+    assert any(c.check_id == "board_provenance" and c.status == SignOffStatus.REJECT for c in result.checks)
+    sol = solve_ldo_branch_substitution(*r6_sheets, cond, snapshot=snap, require_thermal_check=True)
+    assert sol["resolution"] == "INFEASIBLE" and sol["multi_part_eco_plan"] == []
+    unbound = evaluate_ldo_substitution(*r6_sheets, cond)
+    assert unbound.status == SignOffStatus.PASS
+    report = execute_transactional_eco(proj, [unbound], "C404027", tmp_path / "out", dry_run=True, allow_dirty_pcb=True)
+    assert report.rolled_back and report.errors and not report.sandbox_project_dir
+
+    def cached_sheet(path, part, **kwargs):
+        return {s.part_number: s for s in r6_sheets}[part].model_copy(deep=True)
+
+    for module in (agent_runner, cli, compare_engine, web_workbench):
+        monkeypatch.setattr(module, "extract_datasheet", cached_sheet)
+    _assert_3entry_kitting_zero(proj, cond, stocked_original=True)
+
+
+def test_r7_regenerated_pad_ids_keep_bindings(tmp_path):
+    proj = shutil.copytree(CASE1_DIR, tmp_path / "board")
+    before = load_board_snapshot(proj)
+    path = next(proj.rglob("*.epcb2"))
+    # 完整重命名同一封装及其所有引用，不改变焊盘几何或网络。
+    old = before.components["U3"].properties["Footprint"]
+    records = list(_r6_records(path))
+    for h, b in records:
+        if h["type"] == "DOCHEAD":
+            doc = b["uuid"]
+        elif h["type"] == "PAD" and doc == old:
+            h["id"] = "regen_" + h["id"]
+        elif h["type"] == "PAD_NET":
+            rid = json.loads(h["id"])
+            if rid[1] in {before.pcb_components[r].primitive_id for r in ("U3", "U7")}:
+                rid[3] = "regen_" + rid[3]
+                h["id"] = json.dumps(rid)
+    _r6_write(path, records)
+    path.write_text(path.read_text("utf-8").replace(old, "r7_footprint_uuid"), encoding="utf-8")
+    after = load_board_snapshot(proj)
+    assert not check_pending_sch_pcb_sync_drift(after)
+    assert before.pcb_routing_digest == after.pcb_routing_digest
+    assert snapshot_fingerprint(before) == snapshot_fingerprint(after)
+    assert diff_board_snapshots(before, after, [], [])["zero_collateral_drift"]
+
+
+@pytest.mark.parametrize("value", [
+    "0.1/2.2uF", "0.1/1uF", "104/2.2uF", "0.1-2.2uF", "2.2uF (DNI)", "-2.2uF",
+    "TBD 2.2uF?", "2.2uF DNP", "2.2uF (NC)", "2.2uF NF", "2.2uF NM", "TBC 2.2uF",
+    "2.2uF ~", "2.2uF OR 225", "APPROX 2.2uF", "待定 2.2uF", "2.2uF 备选",
+    "2.2uF 1", "0.1 2.2uF", "2.2uF (104)", "2.2uF 2.2uF", "2.2uF 0603 0805",
+])
+def test_r7_cap_value_requires_full_consumption(r6_sheets, value):
+    from specguard_eda.part_catalog import _parse_cap_nominal_uf
+
+    assert _parse_cap_nominal_uf(value) is None
+    snap = load_board_snapshot(CASE1_DIR)
+    for side in (snap.components, snap.pcb_components):
+        cap = side["C1"]
+        old, cap.value = cap.value, value
+        ctx = locate_refdes_context(snap, "U3")
+        assert evaluate_ldo_substitution(*r6_sheets, _u3_cond(), ctx).status == SignOffStatus.MANUAL_REVIEW
+        assert solve_ldo_branch_substitution(*r6_sheets, _u3_cond(), snapshot=snap)["resolution"] == "MANUAL_REVIEW"
+        cap.value = old
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("100nF (104)", .1), ("225K", 2.2), ("2.2 µF 6.3V X5R ±10% 0201 85C", 2.2),
+    ("16V X7R 0402 2.2uF 5% 125C", 2.2), ("225 25V C0G J 0603", 2.2),
+    ("2200nF 50V NP0 M 0805", 2.2), ("2.2μF 20% Y5V 1206", 2.2), ("105 10%", 1.0),
+])
+def test_r7_cap_modifier_whitelist(value, expected):
+    from specguard_eda.part_catalog import _parse_cap_nominal_uf
+
+    assert _parse_cap_nominal_uf(value) == expected
+
+
+@pytest.mark.parametrize("category", ["ldo", "mosfet"])
+def test_r7_context_keys_and_required_pins(r6_sheets, category):
+    from specguard_eda.multi_category_signoff import evaluate_multi_mosfet, evaluate_multi_mosfet_refdes
+    from specguard_eda.pdf_grounding import extract_mosfet_datasheet
+    from specguard_eda.signoff_engine import evaluate_multi_refdes
+
+    if category == "mosfet":
+        snap = load_board_snapshot(CASES_DIR / "Case2_Dual_MOSFET_LoadSwitch_Board")
+        sheets = (extract_mosfet_datasheet(DATASHEETS_DIR / "ao3400a.pdf", "AO3400A"),
+                  extract_mosfet_datasheet(DATASHEETS_DIR / "si2302cds.pdf", "Si2302CDS-T1-GE3"))
+        cond = MosfetOperatingCondition(refdes=" Q1 ")
+        assert evaluate_multi_mosfet_refdes is evaluate_multi_mosfet
+        evaluate = evaluate_multi_mosfet
+        pins = {"1": "GATE", "2": "SOURCE", "3": "DRAIN"}
+    else:
+        snap = load_board_snapshot(CASE1_DIR)
+        sheets, cond, evaluate = r6_sheets, _u3_cond(refdes=" U3 "), evaluate_multi_refdes
+        pins = {"1": "VIN", "2": "VSS", "3": "CE", "5": "VOUT"}
+    ref = cond.refdes
+    spaced = f" {ref} "
+    ctx = locate_refdes_context(snap, ref)
+    ctx.refdes = spaced
+    result, = evaluate(*sheets, [cond], {spaced: ctx})
+    assert result.supply_net == ctx.supply_net and result.supply_net
+    assert not any(c.check_id == "board_provenance" for c in result.checks)
+    for invalid in ({" ": ctx}, {ref: ctx, spaced: ctx}, {"OTHER": ctx}):
+        with pytest.raises(ValueError):
+            evaluate(*sheets, [cond], invalid)
+        with pytest.raises(ValueError):
+            prune_and_rank_follow_up_questions([], contexts_by_refdes=invalid)
+    for pin in pins:
+        faulty = snap.model_copy(deep=True)
+        sc = faulty.components[ref]
+        sc.pin_names.update(pins)
+        sc.pin_nets.pop(pin)
+        faulty.pcb_components[ref].pad_nets.pop(pin)
+        sc.properties.setdefault("_explicit_no_connect_pins", {})[pin] = pins[pin]
+        for symbol_name in (pins[pin], "NC"):  # 手册仍声明必连，实例标记无权豁免。
+            sc.pin_names[pin] = symbol_name
+            blocked, = evaluate(*sheets, [cond], {spaced: locate_refdes_context(faulty, ref)})
+            assert blocked.status == SignOffStatus.REJECT
+            assert any(c.check_id == "board_provenance" and "缺失关键网络" in c.reason for c in blocked.checks)
+    if category == "ldo":
+        for nc in ("NC", "N/C", "DNC"):
+            snap.components[ref].pin_names.update({"3": "SHDN", "4": nc})
+            assert evaluate(*sheets, [cond], {spaced: locate_refdes_context(snap, ref)})[0].status == SignOffStatus.PASS
+
+
+@pytest.mark.parametrize("suffix", ["_C404028", " C404028", "(C404028)"])
+@pytest.mark.parametrize("as_json", [True, False])
+def test_r7_inline_sch_conflict_survives_all_identity_layers(tmp_path, suffix, as_json):
+    proj = shutil.copytree(CASE1_DIR, tmp_path / "board")
+    before = load_board_snapshot(proj)
+    pid = before.components["U3"].primitive_id
+    part = "TLV75533PDBVR"
+    _patch_comp_attrs(proj, "U3", mpn=part, lcsc="C404027")
+    sch = next(proj.rglob("*.esch2"))
+    name = part + suffix
+    _r7_set_attr(sch, pid, "DeviceName", json.dumps({"name": name}) if as_json else name)
+    rows = [(h, b) for h, b in _r6_records(sch) if not (
+        h["type"] == "ATTR" and b and b.get("parentId") == pid and b.get("key") == "DeviceName")]
+    for with_override in (False, True):
+        if with_override:
+            rows.append(({"type": "ATTR", "id": "r7_device"},
+                         {"key": "DeviceName", "value": part, "parentId": pid}))
+        _r6_write(sch, rows)
+        after = load_board_snapshot(proj)
+        assert name in after.components["U3"].properties["_raw_identity_texts"]
+        diff = diff_board_snapshots(before, after, ["U3"], [], {"U3": {"part": part, "lcsc": "C404027"}})
+        assert not diff["bom_ok"] and "C404028" in str(diff["bom_checks"])
+        assert check_pending_sch_pcb_sync_drift(after)
+
+
+@pytest.mark.parametrize("mode", ["manual", "pcb_value", "late_write", "manufacturer"])
+def test_r7_final_delivery_rechecks_evidence_and_last_write(tmp_path, r6_sheets, monkeypatch, mode):
+    from specguard_eda import eco_transaction as eco
+
+    promote, digest, capacitor = eco._promote_staging_dir, eco.directory_digest, eco._capacitor
+    events = []
+
+    def promoted(*args, **kwargs):
+        target = promote(*args, **kwargs)
+        events.append(target)
+        if mode in {"pcb_value", "manufacturer"}:
+            board = load_board_snapshot(target)
+            if mode == "pcb_value":
+                _r7_set_attr(next(target.rglob("*.epcb2")), board.pcb_components["C2"].primitive_id, "Value", "100nF")
+            else:
+                _r7_set_attr(next(target.rglob("*.esch2")), board.components["U3"].primitive_id,
+                             "Manufacturer", "Samsung", inline=False)
+            # 即便提供与变更后文件完全一致的摘要，也必须靠交付副本语义核验拒绝。
+            args[3].update(eco._per_file_sha256(target))
+        return target
+
+    def late_write(path):
+        result = digest(path)
+        if mode == "late_write" and len(events) == 1:
+            (events[0] / "late_write.txt").write_bytes(b"unexpected")
+            events.append("late_write")
+        return result
+
+    def cap_review(*args):
+        events.append("manual")
+        return capacitor(*args).model_copy(update={"status": SignOffStatus.MANUAL_REVIEW, "reason": "待补证"})
+
+    monkeypatch.setattr(eco, "_promote_staging_dir", promoted)
+    monkeypatch.setattr(eco, "directory_digest", late_write)
+    if mode == "manual":
+        monkeypatch.setattr(eco, "_capacitor", cap_review)
+    report = _r6_execute(tmp_path, r6_sheets, mode == "pcb_value", _R6SaveBridge())
+    assert events and report.rolled_back and not report.success and report.sandbox_project_dir is None
+    assert not list(tmp_path.iterdir()) and report.diffs["aborted_staging_cleaned"]
+    error = {"manual": "MANUAL_REVIEW", "late_write": "SHA-256", "pcb_value": "交付副本",
+             "manufacturer": "MANUFACTURER_MISMATCH"}[mode]
+    assert error in str(report.errors)
+
+
+def _r7_hold_file(stack, path, monkeypatch):
+    """Windows 普通文件句柄不共享删除权限。POSIX 上等效注入禁止 unlink 的行为。"""
+    import os
+
+    stack.enter_context(path.open("rb"))
+    if os.name != "nt":
+        unlink = os.unlink
+
+        def deny_locked_file(name, *args, **kwargs):
+            if Path(name).name == path.name:
+                raise PermissionError("file in use")
+            return unlink(name, *args, **kwargs)
+
+        monkeypatch.setattr(os, "unlink", deny_locked_file)
+
+
+@pytest.mark.parametrize("stage", ["delivery", "staging", "promote_tmp"])
+def test_r7_real_locked_rollback_reports_actual_residual(tmp_path, r6_sheets, monkeypatch, stage):
+    from contextlib import ExitStack
+    from specguard_eda import eco_transaction as eco
+
+    promote, rename, copytree = eco._promote_staging_dir, Path.rename, shutil.copytree
+    with ExitStack() as stack:
+        def hold(path):
+            locked = path / "locked.dat"
+            locked.write_bytes(b"not deliverable")
+            _r7_hold_file(stack, locked, monkeypatch)
+
+        def promoted(*args, **kwargs):
+            if stage == "staging":
+                hold(args[0])
+                raise RuntimeError("abort while staging")
+            final = promote(*args, **kwargs)
+            hold(final)
+            return final
+
+        def force_copy(src, dst):
+            if src.name.startswith("_staging_"):
+                raise PermissionError("rename unavailable")
+            return rename(src, dst)
+
+        def copy_locked(src, dst, *args, **kwargs):
+            if Path(dst).name.startswith("_promote_tmp_"):
+                Path(dst).mkdir()
+                hold(Path(dst))
+                raise OSError("partial copy")
+            return copytree(src, dst, *args, **kwargs)
+
+        if stage == "promote_tmp":
+            monkeypatch.setattr(Path, "rename", force_copy)
+            monkeypatch.setattr(shutil, "copytree", copy_locked)
+        monkeypatch.setattr(eco.time, "sleep", lambda _: None)
+        monkeypatch.setattr(eco, "_promote_staging_dir", promoted)
+        report = _r6_execute(tmp_path, r6_sheets, False, _R6SaveBridge())
+        assert report.rolled_back and not report.success and report.sandbox_project_dir is None
+        assert report.diffs["aborted_staging_cleaned"] is False
+        residual = [Path(p) for p in report.diffs["residual_locked_paths"]]
+        assert residual == list(tmp_path.iterdir()) and len(residual) == 1
+        assert (residual[0] / "locked.dat").exists() and str(residual[0]) in " ".join(report.errors)
+        if stage == "delivery" and not residual[0].name.startswith("_ABORTED_LOCKED_"):
+            # 若仍处正式名，必须确实是 Windows 拒绝了改名。
+            with pytest.raises(PermissionError):
+                residual[0].rename(tmp_path / "quarantine")
+        elif stage != "delivery":
+            assert residual[0].name.startswith(f"_{stage}_")
+    monkeypatch.undo()
+    assert eco._cleanup_paths(residual) == [] and not list(tmp_path.iterdir())
+
+
+def test_r7_bom_uses_delivered_library_footprints_for_ic_and_cap(tmp_path, r6_sheets):
+    class LibraryBridge(_R6SaveBridge):
+        def replace_component_and_sync(self, **kwargs):
+            result = super().replace_component_and_sync(**kwargs)
+            ref = kwargs["refdes"]
+            _patch_comp_attrs(self.opened_eprj3.parent, ref, fp=footprints[ref])
+            return result
+
+    footprints = {"U3": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR", "C2": "C0603_ALT"}
+    snap = load_board_snapshot(CASE1_DIR)
+    report = _r6_execute(tmp_path, r6_sheets, True, LibraryBridge())
+    assert report.success, report.errors
+
+    def read_bom():
+        text = render_lcsc_bom_csv(snap, eco_report=report)
+        return {row["Designator"]: row["Footprint"] for row in csv.DictReader(io.StringIO(text[1:]))}
+
+    rows = read_bom()
+    for ref, fp in footprints.items():
+        assert rows[ref] == report.diffs["delivered_parts"][ref]["footprint"] == fp
+        assert fp != snap.components[ref].footprint
+    assert rows["U7"] == snap.components["U7"].footprint
+    report.success = False
+    report.diffs.update(dry_run=True, planned_replace_refdes=["U3", "C2"])
+    rows = read_bom()
+    assert all(rows[r] == snap.components[r].footprint for r in footprints)
+
+
+def test_r7_locked_old_markdown_clears_all_other_managed_exports(tmp_path, monkeypatch, r6_sheets):
+    from contextlib import ExitStack
+
+    session = SpecGuardToolSession(allowed_base_dirs=[REPO_ROOT, tmp_path])
+    session.sheets.update({s.part_number: s for s in r6_sheets})
+    result = session.dispatch("run_ldo_signoff", {
+        "original_part": r6_sheets[0].part_number, "candidate_part": r6_sheets[1].part_number,
+        "project_dir": str(CASE1_DIR), "conditions": [_u3_cond().model_dump()],
+    })
+    assert result["ok"]
+    names = ("signoff_report.md", "eco_order.md", "signoff_audit.html", "split_bom_lcsc.csv", "agent_trace.json")
+    for name in (*names, "notes.md"):
+        (tmp_path / name).write_bytes(b"old")
+    locked = [tmp_path / name for name in names[:2]]
+    with ExitStack() as stack:
+        for path in locked:
+            _r7_hold_file(stack, path, monkeypatch)
+        out = session.dispatch("export_signoff_deliverables", {"out_dir": str(tmp_path)})
+        assert not out["ok"] and out["error"]
+        assert out["locked_stale_files"] == list(map(str, locked))
+        assert set(tmp_path.iterdir()) == {*locked, tmp_path / "notes.md"}
+        assert all(p.read_bytes() == b"old" for p in tmp_path.iterdir())
+    monkeypatch.undo()
+    assert session.dispatch("export_signoff_deliverables", {"out_dir": str(tmp_path)})["ok"]
+    assert (tmp_path / "split_bom_lcsc.csv").read_bytes() != b"old"
+
+
+@pytest.mark.parametrize("fault", [
+    "cross_case_hints_removed", "pre_filled_eco_flag_removed", "prompt_hash", "answer_hash", "rebuild",
+])
+def test_r7_blind_archive_independent_anchors_and_cli(tmp_path, monkeypatch, fault):
+    import hashlib
+    import runpy
+    import sys
+    from specguard_eda import ablation_4arm as a4
+
+    for rel in ("cases", "datasheets", "reports/eval_4arm/arm_b_blind_live"):
+        shutil.copytree(REPO_ROOT / rel, tmp_path / rel)
+    archive = tmp_path / "reports/eval_4arm/arm_b_blind_live"
+    manifest_path = archive / "prompt_manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    if fault == "prompt_hash":
+        prompt = archive / "blind_prompt.txt"
+        data = prompt.read_bytes().replace(b"eval_case_01", b"eval_CASE_01", 1)
+        assert data != prompt.read_bytes()
+        prompt.write_bytes(data)
+        sha = hashlib.sha256(data).hexdigest()
+        manifest["prompt_sha256"] = sha
+        for name in manifest["models_archived"]:
+            path = archive / name
+            model = json.loads(path.read_bytes())
+            model["prompt_sha256"] = sha
+            manifest["threads"][name]["prompt_sha256"] = sha
+            path.write_text(json.dumps(model), encoding="utf-8")
+    elif fault == "answer_hash":
+        for name in manifest["models_archived"]:
+            path = archive / name
+            model = json.loads(path.read_bytes())
+            model["cases"][0]["verdicts"]["U3"] = "MANUAL_REVIEW"
+            model["raw_response_text"] = json.dumps({"cases": model["cases"]})
+            sha = hashlib.sha256(model["raw_response_text"].encode()).hexdigest()
+            manifest["threads"][name]["raw_response_sha256"] = model["raw_response_sha256"] = sha
+            path.write_text(json.dumps(model), encoding="utf-8")
+    elif fault == "rebuild":
+        original = a4.build_arm_b_combined_blind_prompt
+        monkeypatch.setattr(a4, "build_arm_b_combined_blind_prompt", lambda root: original(root) + "\n")
+    else:
+        assert manifest[fault] is True
+        manifest[fault] = False
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    base = summarize_frozen_arm_b_open_book(archive)
+    assert base["blind_anonymous_verified"] is (fault == "rebuild")
+    if fault == "answer_hash":
+        assert len([e for e in base["integrity_errors"] if "raw_response_sha256" in e]) == 3
+    script = REPO_ROOT / "scripts/run_4arm_eval.py"
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", [str(script), "--repo-root", str(tmp_path), "--out-dir", str(out)])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(script), run_name="__main__")
+    assert exc.value.code == 1
+    report = json.loads((out / "4arm_eval_report.json").read_bytes())
+    assert not report["ok"] and not report["arm_b"]["blind_anonymous_verified"]
+    assert report["arm_b"]["integrity_errors"] and report["arm_b"]["trials"] == 24
+    if fault == "rebuild":
+        assert "逐字节" in str(report["arm_b"]["integrity_errors"])
+
+
+@pytest.mark.parametrize("ref,value,mpn,sku,footprint", [
+    ("C1", "100nF", "CL10B104KB8NNNC", "C1591", "C0603"),
+    ("C1", "100nF", "CL05B104KO5NNNC", "C1525", "C0402"),
+    ("C2", "1uF", "CL10A105KB8NNNC", "C15849", "C0603"),
+])
+def test_r7_sch_only_cap_replacement_cannot_authorize_joint_eco(r6_sheets, ref, value, mpn, sku, footprint):
+    snap = load_board_snapshot(CASE1_DIR)
+    cap = snap.components[ref]
+    cap.value, cap.device_name, cap.manufacturer_part, cap.lcsc_part, cap.footprint = value, mpn, mpn, sku, footprint
+    cond = _u3_cond(ambient_temp_max_c=25.0)
+    assert evaluate_ldo_substitution(*r6_sheets, cond, locate_refdes_context(snap, "U3")).status == SignOffStatus.REJECT
+    branch = extract_power_branch(snap, "U3")
+    for kwargs in ({"snapshot": snap}, {"branch_override": branch}):
+        sol = solve_ldo_branch_substitution(*r6_sheets, cond, **kwargs)
+        assert sol["resolution"] == "INFEASIBLE" and not sol["multi_part_eco_plan"]
+
+
+def test_r7_ambiguous_cap_cannot_be_repaired_by_trial_or_baseline_ack(tmp_path, r6_sheets, monkeypatch):
+    from specguard_eda import agent_runner, cli, compare_engine, web_workbench
+    from specguard_eda.part_catalog import lookup_mlcc_catalog_entry
+
+    proj = shutil.copytree(CASE1_DIR, tmp_path / "board")
+    _patch_comp_attrs(proj, "C2", val="2.2uF (DNI)")
+    snap = load_board_snapshot(proj)
+    assert lookup_mlcc_catalog_entry(snap.components["C2"].model_dump()) is None
+    cond = _u3_cond(ambient_temp_max_c=25.0)
+    trial = cond.model_copy(update={"cout_effective_uf": .30})
+    for kwargs in ({"snapshot": snap}, {"branch_override": extract_power_branch(snap, "U3")}):
+        assert solve_ldo_branch_substitution(*r6_sheets, cond, **kwargs)["resolution"] == "MANUAL_REVIEW"
+        assert not solve_ldo_branch_substitution(*r6_sheets, trial, **kwargs)["multi_part_eco_plan"]
+
+    def cached_sheet(path, part, **kwargs):
+        return {s.part_number: s for s in r6_sheets}[part].model_copy(deep=True)
+
+    for module in (agent_runner, cli, compare_engine, web_workbench):
+        monkeypatch.setattr(module, "extract_datasheet", cached_sheet)
+    _assert_3entry_kitting_zero(proj, cond, stocked_original=True)
+
+
+def test_r7_each_sample_pad_net_has_unique_physical_binding():
+    boards = list(CASES_DIR.glob("*/pcb/*.epcb2"))
+    assert len(boards) == 5
+    for path in boards:
+        snap = load_board_snapshot(path.parents[1])
+        assert not check_pending_sch_pcb_sync_drift(snap)
+        for placed in snap.pcb_components.values():
+            assert not placed.pad_net_integrity_issues
+            assert len(placed.pad_net_bindings) == len(placed.pad_geometries) > 0
+            assert all(len(digest) == 64 for _, _, digest in placed.pad_net_bindings)
+            assert {pin: net for pin, net, _ in placed.pad_net_bindings if net} == placed.pad_nets

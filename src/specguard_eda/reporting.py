@@ -9,6 +9,7 @@ import html
 import io
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 from specguard_eda.models import (
@@ -17,7 +18,8 @@ from specguard_eda.models import (
     RefdesSignOffResult,
     SignOffStatus,
 )
-from .eco_transaction import check_signoff_board_provenance
+from .eco_transaction import _verify_manifest, check_signoff_board_provenance, delivered_parts
+from .eprj3_parser import load_board_snapshot
 from .part_catalog import is_verified_catalog_lcsc, resolve_candidate_lcsc
 from .supply_intel import lookup_quote
 
@@ -67,14 +69,24 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
     replacements = set(allowed_replace)
     basis = "签核替换计划"
     measured_parts = {}
+    delivered = {}
     targets = set(by_ref) | set(signed_peripherals.keys())
     if eco_report is not None:
         targets.update(eco_report.target_refdes_preserved)
         targets.update(eco_report.target_refdes_replaced)
         if eco_report.rolled_back or eco_report.errors:
             replacements, basis = set(), "事务已拦截，保留原件"
-        elif eco_report.success:
+        elif eco_report.success and not eco_report.diffs.get("dry_run"):
             replacements, basis = set(eco_report.target_refdes_replaced), "ECO 已执行"
+            if eco_report.sandbox_project_dir:
+                path = Path(eco_report.sandbox_project_dir)
+                manifest = eco_report.diffs.get("audited_manifest")
+                # 旧版归档可能只有历史路径。新事务须有可重读且清单匹配的交付副本。
+                if path.is_dir() or manifest:
+                    board = load_board_snapshot(path, board_name=snapshot.pcb_uuid)
+                    delivered = delivered_parts(board, sorted(replacements))
+                    if manifest:
+                        _verify_manifest(path, manifest)
             for part, refs in eco_report.diffs.get("bom_after", {}).items():
                 code = re.search(r" \((C[1-9][0-9]{3,})\)$", part)
                 measured_parts.update(dict.fromkeys(refs, (part[:code.start()] if code else part, code[1] if code else "")))
@@ -132,6 +144,12 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
             action, notes = ("KEPT_ORIGINAL" if targeted else "UNCHANGED"), []
             if ref in replacements:
                 measured_part, measured_code = measured_parts.get(ref, ("", ""))
+                if ref in delivered:
+                    actual = delivered[ref]
+                    if ((measured_part and measured_part != actual["part"])
+                            or (measured_code and measured_code != actual["lcsc"])):
+                        raise ValueError(f"{ref} 交付副本与 ECO 实测 BOM 不符")
+                    measured_part, measured_code = actual["part"], actual["lcsc"]
                 if periph_spec is not None:
                     part = periph_spec["to_part"] or measured_part
                     if not part:
@@ -178,15 +196,15 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
                 notes.append(basis if result.status == SignOffStatus.PASS else result.status.value)
             if result:
                 notes.extend(w for w in result.warnings if "人工核对补证" in w)
-            key = (code, part, action)
+            footprint = delivered[ref]["footprint"] if ref in delivered else component.footprint
+            key = (code, part, action, footprint)
             group_refs, group_notes = groups.setdefault(key, ([], []))
             group_refs.append(ref)
             group_notes.extend(n for n in notes if n not in group_notes)
-        for (code, part, action), (group_refs, notes) in groups.items():
-            footprints = dict.fromkeys(snapshot.components[r].footprint for r in group_refs if snapshot.components[r].footprint)
+        for (code, part, action, footprint), (group_refs, notes) in groups.items():
             values = {snapshot.components[r].value for r in group_refs}
             comment = values.pop() if action != "REPLACED" and len(values) == 1 else part
-            fields = [comment or part, ",".join(group_refs), " / ".join(footprints), code, part,
+            fields = [comment or part, ",".join(group_refs), footprint or "", code, part,
                       str(len(group_refs)), action, " · ".join(notes)]
             if pricing_catalog is not None:
                 quote = lookup_quote(pricing_catalog, part, code)

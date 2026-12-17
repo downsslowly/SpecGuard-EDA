@@ -29,6 +29,7 @@ from specguard_eda.models import (
     RefdesSignOffResult,
     SignOffStatus,
     SpecValueType,
+    normalize_refdes_contexts,
 )
 
 _ABS_RE = re.compile(r"absolute\s+max|maximum\s+ratings|极限参数|绝对最大", re.I)
@@ -143,13 +144,14 @@ def _ambient_limit(sheet: DeviceSpecSheet, key: str, ambient: float | None) -> t
     return None, f"candidate.{key}.steady_state 缺少 TA {'=' if ambient is None else '>='} {required:g} °C 的稳态额定值"
 
 
-def _check_board_context(context: Optional[RefdesContext], refdes: str, category: str) -> list[CheckItemResult]:
+def _check_board_context(context: Optional[RefdesContext], refdes: str, category: str,
+                         *pinouts: dict[str, str]) -> list[CheckItemResult]:
     if context is None:
         return []
     if context.refdes.strip() != refdes.strip():
         errors = ["工程上下文与工况位号不一致"]
     else:
-        errors = primary_topology_errors(context, category)
+        errors = primary_topology_errors(context, category, *pinouts)
     return [CheckItemResult(
         check_id="board_provenance", title="板上原件入 BOM 与网络核验",
         status=SignOffStatus.REJECT, reason="。".join(errors),
@@ -165,7 +167,7 @@ def evaluate_mosfet_substitution(
     """功率 MOSFET（N/P 沟道）逐位号确定性三态签核引擎（7 项独立约束）。"""
     checks: list[CheckItemResult] = []
     checks.append(_check_package_and_pinout(original, candidate))
-    checks.extend(_check_board_context(context, condition.refdes, "mosfet"))
+    checks.extend(_check_board_context(context, condition.refdes, "mosfet", original.pinout, candidate.pinout))
     identity_gaps = [f"{role}.part_number" for role, spec in (("original", original), ("candidate", candidate))
                      if not spec.part_number.strip() or "part_number" in spec.missing_fields]
     if identity_gaps:
@@ -414,6 +416,7 @@ def evaluate_mosfet_substitution(
         candidate_part=candidate.part_number,
         original_manufacturer=original.manufacturer,
         candidate_manufacturer=candidate.manufacturer,
+        board_pinout=original.pinout | candidate.pinout,
         status=status,
         summary="。".join(notes) if notes else "该 MOSFET 位号的全部核验项通过",
         checks=checks,
@@ -433,7 +436,11 @@ def evaluate_multi_mosfet(
     conditions: list[MosfetOperatingCondition],
     contexts: Optional[dict[str, RefdesContext]] = None,
 ) -> list[RefdesSignOffResult]:
-    return [evaluate_mosfet_substitution(original, candidate, c, (contexts or {}).get(c.refdes)) for c in conditions]
+    by_ref = normalize_refdes_contexts(contexts)
+    return [evaluate_mosfet_substitution(original, candidate, c, by_ref.get(c.refdes.strip())) for c in conditions]
+
+
+evaluate_multi_mosfet_refdes = evaluate_multi_mosfet
 
 
 def _mechanical_field(key: str) -> bool:
@@ -494,7 +501,7 @@ def evaluate_generic_substitution(
 ) -> RefdesSignOffResult:
     """任意 IC 品类通用确定性三态签核引擎（DC-DC / 运放 / 电平转换 / TVS / 比较器等）。"""
     checks: list[CheckItemResult] = [_check_package_and_pinout(original, candidate)]
-    checks.extend(_check_board_context(context, condition.refdes, "generic"))
+    checks.extend(_check_board_context(context, condition.refdes, "generic", original.pinout, candidate.pinout))
 
     for role, sheet in (("original", original), ("candidate", candidate)):
         for key in ("pinout", "package_pin_count"):
@@ -607,6 +614,7 @@ def evaluate_generic_substitution(
         candidate_part=candidate.part_number,
         original_manufacturer=original.manufacturer,
         candidate_manufacturer=candidate.manufacturer,
+        board_pinout=original.pinout | candidate.pinout,
         status=status,
         summary="。".join(notes) if notes else "该位号的全部通用约束核验项通过",
         checks=checks,

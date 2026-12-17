@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from specguard_eda.part_catalog import _parse_cap_nominal_uf, validate_mlcc_identity
+from specguard_eda.part_catalog import _parse_cap_nominal_uf, unresolved_cap_values, validate_mlcc_identity
 from specguard_eda.models import (
     BoardSnapshot,
     ComponentInstance,
@@ -45,6 +45,8 @@ def parse_v3_log_file(path: Path) -> V3Documents:
     """
     docs: V3Documents = {}
     deleted_docs: set[tuple[str, str]] = set()
+    # 同一最高 ticket 的并列焊盘记录也必须交给绑定校验，不能由行序裁决。
+    tied_pads: dict[tuple[tuple[str, str], tuple[str, str]], list[tuple[int, Any, Any]]] = {}
     cur_doc: Optional[tuple[str, str]] = None
 
     with path.open("r", encoding="utf-8", errors="replace") as f:
@@ -83,8 +85,16 @@ def parse_v3_log_file(path: Path) -> V3Documents:
             id_key = json.dumps(rec_id, sort_keys=True, ensure_ascii=False)
             rec_key = (str(rec_type), id_key)
             bucket = docs[cur_doc]
-            if rec_key not in bucket or ticket >= bucket[rec_key][0]:
+            previous = bucket.get(rec_key)
+            if rec_type in ("PAD_NET", "PAD") and previous and ticket == previous[0] and body is not None and previous[2] is not None:
+                tied_pads.setdefault((cur_doc, rec_key), []).append((ticket, rec_id, body))
+            elif previous is None or ticket >= previous[0]:
+                tied_pads.pop((cur_doc, rec_key), None)
                 bucket[rec_key] = (ticket, rec_id, body)
+
+    for (doc, (rt, key)), rows in tied_pads.items():
+        for i, row in enumerate(rows):
+            docs[doc][rt, f"{key}#{i}"] = row
 
     for dd in deleted_docs:
         docs.pop(dd, None)
@@ -107,6 +117,19 @@ def _parse_json_name(raw_val: Any) -> Optional[str]:
                 pass
         return s or None
     return str(raw_val)
+
+
+def _identity_texts(meta: dict, *layers: dict) -> list[str]:
+    """保留每层物料名称证据，排除 DeviceName JSON 中随机生成的库 UUID。"""
+    texts = [meta.get("title")]
+    for layer in layers:
+        texts.extend(_parse_json_name(layer.get(k)) for k in ("DeviceName", "Manufacturer Part"))
+    return sorted({str(s).strip() for s in texts if s})
+
+
+def _component_attrs(body: dict, attrs: dict) -> dict:
+    inline = body.get("attrs") if isinstance(body.get("attrs"), dict) else {}
+    return {**inline, **{k: v for k, v in attrs.items() if v is not None and v != ""}}
 
 
 def _transform_pin(
@@ -238,7 +261,7 @@ def _extract_schematic_page(
         # 收集网络符号（GND / Power NetFlag）对端点的网络命名
         netflag_comp_ids: set[str] = set()
         for cid, cbody in raw_comps.items():
-            inst_attrs = attrs_by_parent.get(cid, {})
+            inst_attrs = _component_attrs(cbody, attrs_by_parent.get(cid, {}))
             dev_uuid = str(inst_attrs.get("Device") or "")
             dmeta = device_meta.get(dev_uuid, {})
             dtags = set(dmeta.get("tags") or [])
@@ -268,7 +291,7 @@ def _extract_schematic_page(
         for cid, cbody in raw_comps.items():
             if cid in netflag_comp_ids:
                 continue
-            inst_attrs = attrs_by_parent.get(cid, {})
+            inst_attrs = _component_attrs(cbody, attrs_by_parent.get(cid, {}))
             dev_uuid = str(inst_attrs.get("Device") or "")
             dmeta = device_meta.get(dev_uuid, {})
             d_attrs = dmeta.get("attributes") if isinstance(dmeta.get("attributes"), dict) else {}
@@ -338,6 +361,8 @@ def _extract_schematic_page(
                     no_connect_pins[sp["number"]] = sp["name"]
 
             merged_props = {k: v for k, v in merged.items() if v is not None}
+            inline = cbody.get("attrs") if isinstance(cbody.get("attrs"), dict) else {}
+            merged_props["_raw_identity_texts"] = _identity_texts(dmeta, d_attrs, inline, attrs_by_parent.get(cid, {}))
             bom_flag = str(merged.get("Add into BOM", "yes")).strip().casefold()
             add_into_bom = bom_flag not in ("no", "false", "0")
             if no_connect_pins:
@@ -393,12 +418,48 @@ def _record_id(rid: Any) -> Any:
     return rid
 
 
+def _bind_pad_nets(
+    pads: list[tuple[str, dict[str, Any]]], records: dict[str, list[tuple[str, Optional[str]]]],
+) -> tuple[dict[str, str], list[tuple[str, str, str]], list[dict[str, Any]]]:
+    """按器件内外键连接物理铜区和网络。只对唯一且一致的绑定提供网络证据。"""
+    by_id: dict[str, list[tuple[str, str]]] = {}
+    numbers: dict[str, int] = {}
+    issues = []
+    bindings = []
+    nets = {}
+    for elem_id, pad in pads:
+        num = str(pad.get("num", ""))
+        by_id.setdefault(elem_id, []).append((num, _geometry_digest(pad)))
+        numbers[num] = numbers.get(num, 0) + 1
+    if not pads:
+        issues.append({"reason": "MISSING_FOOTPRINT_PADS"})
+    for num in sorted(numbers.keys() | records.keys()):
+        rows = records.get(num, [])
+        if not num.strip() or numbers.get(num, 0) > 1:
+            issues.append({"pin": num, "reason": "INVALID_PAD_NUMBER"})
+        if len(rows) != 1:
+            issues.append({"pin": num, "reason": "DUPLICATE_PAD_NET" if rows else "MISSING_PAD_NET"})
+        for elem_id, net in rows:
+            physical = by_id.get(elem_id, [])
+            actual_num, digest = physical[0] if len(physical) == 1 else ("", "")
+            bindings.append((num, net or "", digest))
+            if not elem_id or len(physical) != 1:
+                issues.append({"pin": num, "reason": "INVALID_PAD_ELEMENT"})
+            elif actual_num != num:
+                issues.append({"pin": num, "reason": "PAD_NUMBER_MISMATCH", "physical_num": actual_num})
+            elif net is None:
+                issues.append({"pin": num, "reason": "INVALID_PAD_NET"})
+            elif len(rows) == numbers[num] == 1 and net:
+                nets[num] = net
+    return nets, sorted(bindings), sorted(issues, key=_canonical_json)
+
+
 def _extract_pcb_file(
     docs: V3Documents,
 ) -> tuple[dict[str, PcbComponentSnapshot], int, int, int, str]:
     """解析单个 `.epcb2` 文件，提取所有器件的坐标、封装、权威 `pad→net` 映射及布线几何指纹。"""
     device_meta: dict[str, dict[str, Any]] = {}
-    footprint_pads: dict[str, list[dict[str, Any]]] = {}
+    footprint_pads: dict[str, list[tuple[str, dict[str, Any]]]] = {}
     footprint_titles: dict[str, str] = {}
     for (doc_type, doc_uuid), recs in docs.items():
         if doc_type == "DEVICE":
@@ -406,10 +467,10 @@ def _extract_pcb_file(
                 if rt == "META" and isinstance(body, dict):
                     device_meta[doc_uuid] = body
         elif doc_type == "FOOTPRINT":
-            footprint_pads[doc_uuid] = sorted(
-                (_geometry(body) for (rt, _), (_, _, body) in recs.items()
-                 if rt == "PAD" and isinstance(body, dict)), key=_canonical_json,
-            )
+            footprint_pads[doc_uuid] = [
+                (str(rid), _geometry(body)) for (rt, _), (_, rid, body) in recs.items()
+                if rt == "PAD" and isinstance(body, dict)
+            ]
             for (rt, _), (_, _, body) in recs.items():
                 if rt == "META" and isinstance(body, dict):
                     title = body.get("title") or body.get("name")
@@ -428,7 +489,7 @@ def _extract_pcb_file(
 
         attrs_by_parent: dict[str, dict[str, Any]] = {}
         raw_comps: dict[str, dict[str, Any]] = {}
-        pad_nets_by_comp: dict[str, dict[str, str]] = {}
+        pad_nets_by_comp: dict[str, dict[str, list[tuple[str, Optional[str]]]]] = {}
         # 先按几何与电气属性签名，再绑定填充结果。图元 ID 仅用作本文件内的外键。
         pours = {
             str(rid): _geometry_digest(_geometry(body))
@@ -444,15 +505,15 @@ def _extract_pcb_file(
                     attrs_by_parent.setdefault(str(pid), {})[str(body.get("key") or "")] = body.get("value")
             elif rt == "COMPONENT" and isinstance(body, dict):
                 raw_comps[str(rid)] = body
-            elif rt == "PAD_NET" and isinstance(body, dict):
-                # id 格式: ["PAD_NET", comp_primitive_id, pad_number, pad_elem_id]（V3 中通常以 JSON 字符串存储）
-                rid_parsed = _record_id(rid)
-                if isinstance(rid_parsed, list) and len(rid_parsed) >= 3:
-                    comp_pid = str(rid_parsed[1])
-                    pad_num = str(rid_parsed[2])
-                    pnet = str(body.get("padNet") or "").strip()
-                    if pnet:
-                        pad_nets_by_comp.setdefault(comp_pid, {})[pad_num] = pnet
+            elif rt == "PAD_NET":
+                parts = _record_id(rid)
+                if isinstance(parts, list) and len(parts) >= 2:
+                    cid = str(parts[1])
+                    num = str(parts[2]) if len(parts) >= 3 else ""
+                    elem_id = str(parts[3]) if len(parts) == 4 and parts[0] == "PAD_NET" else ""
+                    net = body.get("padNet") if isinstance(body, dict) else None
+                    rows = pad_nets_by_comp.setdefault(cid, {}).setdefault(num, [])
+                    rows.append((elem_id, net.strip() if isinstance(net, str) else None))
             elif rt in PCB_ROUTING_TYPES and isinstance(body, dict):
                 if rt in ("LINE", "ARC", "TRACK"):
                     track_count += 1
@@ -482,8 +543,7 @@ def _extract_pcb_file(
         for cid, cbody in raw_comps.items():
             inst_attrs = attrs_by_parent.get(cid, {})
             inline_attrs = cbody.get("attrs") if isinstance(cbody.get("attrs"), dict) else {}
-            merged = dict(inline_attrs)
-            merged.update({k: v for k, v in inst_attrs.items() if v is not None})
+            merged = _component_attrs(cbody, inst_attrs)
 
             des = str(merged.get("Designator") or "").strip()
             if not des:
@@ -509,7 +569,9 @@ def _extract_pcb_file(
             )
             lcsc = str(merged.get("Supplier Part") or d_attrs.get("Supplier Part") or "").strip() or None
 
-            pads = footprint_pads.get(fp_uuid, [])
+            physical = footprint_pads.get(fp_uuid, [])
+            pads = sorted((pad for _, pad in physical), key=_canonical_json)
+            nets, bindings, pad_issues = _bind_pad_nets(physical, pad_nets_by_comp.get(cid, {}))
             pcb_comps[des] = PcbComponentSnapshot(
                 primitive_id=cid,
                 refdes=des,
@@ -521,7 +583,12 @@ def _extract_pcb_file(
                 y=round(float(cbody.get("y") or 0), 4),
                 rotation=round(float(cbody.get("angle") or 0), 4),
                 layer=str(cbody.get("layerId") or ""),
-                pad_nets=dict(sorted(pad_nets_by_comp.get(cid, {}).items())),
+                # PCB 的 Value 只取该实例显式证据，禁止以共享 DEVICE 库默认值冒充板上标注。
+                value=str(merged["Value"]).strip() if merged.get("Value") is not None else None,
+                raw_identity_texts=_identity_texts(dmeta, d_attrs, inline_attrs, inst_attrs),
+                pad_nets=nets,
+                pad_net_bindings=bindings,
+                pad_net_integrity_issues=pad_issues,
                 pad_geometries=pads,
                 footprint_pad_digest=_geometry_digest(pads),
             )
@@ -658,7 +725,10 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
             part_key = f"{part_key} ({comp.lcsc_part})"
         bom_groups.setdefault(part_key, []).append(refdes)
 
-    pad_digests = [(ref, pc.footprint_pad_digest) for ref, pc in sorted(all_pcb_comps.items())]
+    pad_digests = [
+        (ref, pc.footprint_pad_digest, pc.pad_net_bindings, pc.pad_net_integrity_issues)
+        for ref, pc in sorted(all_pcb_comps.items())
+    ]
     combined_digest = _geometry_digest([copper_digest, pad_digests]) if copper_digest else ""
 
     return BoardSnapshot(
@@ -697,30 +767,114 @@ def analyze_component_net_integrity(
     return issues
 
 
-def primary_topology_errors(ctx: RefdesContext, category: str) -> list[str]:
-    """仅对真实拓扑检查关键端子。通用 IC 按符号明确声明的电源和地脚检查。"""
-    comp = ctx.schematic_component
+def component_identity(comp: ComponentInstance, pcb: Optional[PcbComponentSnapshot]) -> dict[str, Any]:
+    """SCH 字段沿用原接口，PCB 字段独立保存，不跨侧补齐。"""
+    fields = ("lcsc_part", "manufacturer_part", "device_name", "footprint", "value")
+    return {
+        **{key: getattr(comp, key) for key in fields},
+        **{f"pcb_{key}": getattr(pcb, key, None) for key in fields},
+        "pcb_component_present": pcb is not None,
+    }
+
+
+def embedded_lcsc_errors(
+    comp: ComponentInstance, pcb: Optional[PcbComponentSnapshot], expected: Optional[str] = None,
+) -> list[str]:
+    errors = []
+    for side, instance, texts in (
+        ("SCH", comp, comp.properties.get("_raw_identity_texts", [])),
+        ("PCB", pcb, pcb.raw_identity_texts if pcb else []),
+    ):
+        if instance is None:
+            continue
+        code = (expected or instance.lcsc_part or "").strip().upper()
+        embedded = {
+            token.upper() for field in (instance.device_name, instance.manufacturer_part, *texts)
+            for token in re.findall(r"(?<![A-Z0-9])C[1-9][0-9]{3,}(?![A-Z0-9])", field or "", re.I)
+        }
+        if code and embedded - {code}:
+            errors.append(f"{side} 名称内嵌立创编号 {sorted(embedded)} 与 {code} 冲突")
+    return errors
+
+
+def installed_rail_caps(ctx: RefdesContext) -> list[dict[str, Any]]:
+    rails = {n for n in (ctx.supply_net, ctx.output_net) if n}
+    return [
+        cap for cap in ctx.associated_caps if cap.get("add_into_bom", True)
+        and any(rails.intersection(cap.get(field) or []) for field in ("shared_nets", "sch_nets", "pcb_nets"))
+    ]
+
+
+_LDO_PINS = {"IN", "VIN", "VDD", "VCC", "OUT", "VOUT", "GND", "VSS", "GROUND", "EN", "ENABLE", "CE", "SHDN"}
+_MOS_PINS = {"G", "GATE", "S", "SOURCE", "D", "DRAIN"}
+_NC_PINS = {"NC", "N/C", "DNC"}
+
+
+def primary_topology_errors(ctx: RefdesContext, category: str, *pinouts: dict[str, str]) -> list[str]:
+    """逐脚核实符号和手册所声明的必连端子。双侧同为空不能证明已连接。"""
+    comp, pcb = ctx.schematic_component, ctx.pcb_component
     errors = []
     if not comp.add_into_bom:
         errors.append(f"板上主位号 {ctx.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行")
     if not ctx.has_board_topology:
         return errors
-    issues = analyze_component_net_integrity(comp, ctx.pcb_component) or ctx.net_integrity_issues
+    if ctx.board_has_pcb and pcb is None:
+        errors.append(f"主位号 {ctx.refdes} 缺失 PCB 组件")
+    if pcb is not None:
+        for key in ("lcsc_part", "manufacturer_part", "device_name"):
+            sch_text = (getattr(comp, key) or "").strip().casefold()
+            pcb_text = (getattr(pcb, key) or "").strip().casefold()
+            if sch_text and pcb_text and sch_text != pcb_text:
+                errors.append(f"主位号 {ctx.refdes} SCH/PCB {key} 冲突")
+    errors.extend(embedded_lcsc_errors(comp, pcb))
+    issues = analyze_component_net_integrity(comp, pcb) or ctx.net_integrity_issues
     if issues or ctx.net_conflict:
         errors.append(f"主位号 {ctx.refdes} 原理图与 PCB 引脚网络缺失或冲突：{issues}")
+    pad_issues = (pcb.pad_net_integrity_issues if pcb else []) or ctx.pad_net_integrity_issues
+    if pad_issues:
+        errors.append(f"主位号 {ctx.refdes} 焊盘绑定异常：{pad_issues}")
+
+    definitions = [(pin.strip(), name.strip().upper()) for pins in (comp.pin_names, *pinouts)
+                   for pin, name in pins.items()]
+    names = {name for _, name in definitions}
     if category == "ldo":
+        required = _LDO_PINS
         missing = [name for name in ("supply_net", "output_net", "gnd_net") if not getattr(ctx, name)]
     elif category == "mosfet":
+        required = _MOS_PINS
         missing = [name for name in ("gate_net", "source_net", "drain_net") if not getattr(ctx, name)]
     else:
         required = {"VIN", "VCC", "VDD", "GND", "VSS", "AGND", "PGND", "VOUT"}
-        # 通用入口也可能用于 LDO；只在符号明确具有 IN/GND/OUT 时要求这对引脚。
-        if {"IN", "GND", "OUT"} <= {name.strip().upper() for name in comp.pin_names.values()}:
-            required.update(("IN", "OUT"))
-        missing = [name for pin, name in comp.pin_names.items()
-                   if name.strip().upper() in required and not (comp.pin_nets.get(pin) or "").strip()]
+        if names & {"IN", "VIN"} and names & {"OUT", "VOUT"}:
+            required.update(_LDO_PINS)
+        if names & {"G", "GATE"} and names & {"D", "DRAIN"}:
+            required.update(_MOS_PINS)
+        missing = []
+    # 实例 NO_CONNECT 不能把 EN、地脚等功能端子改成真正的 NC。
+    explicit_nc = comp.properties.get("_explicit_no_connect_pins") or {}
+    for pin, name in sorted(set(definitions)):
+        if name in _NC_PINS:
+            if (comp.pin_nets.get(pin) or "").strip() or (pcb and (pcb.pad_nets.get(pin) or "").strip()):
+                errors.append(f"{ctx.refdes}.{pin} {name} 不应接网")
+        elif name in required and (
+            pin in explicit_nc or not (comp.pin_nets.get(pin) or "").strip()
+            or (pcb is not None and not (pcb.pad_nets.get(pin) or "").strip())
+        ):
+            missing.append(f"{pin}({name})")
     if missing:
         errors.append(f"主位号 {ctx.refdes} 缺失关键网络 {', '.join(missing)}，无法确认有效连接与回流")
+    for cap in ctx.associated_caps:
+        if not cap.get("add_into_bom", True):
+            continue
+        ref = cap["refdes"]
+        if (ctx.board_has_pcb or cap.get("board_has_pcb")) and not cap.get("pcb_component_present"):
+            errors.append(f"支路电容 {ref} 缺失 PCB 组件")
+        if cap.get("net_conflict"):
+            errors.append(f"支路电容 {ref} 原理图与 PCB 网络缺失或冲突：{cap.get('net_integrity_issues')}")
+        if cap.get("pad_net_integrity_issues"):
+            errors.append(f"支路电容 {ref} 焊盘绑定异常：{cap['pad_net_integrity_issues']}")
+        for issue in [*validate_mlcc_identity(cap), *cap.get("embedded_lcsc_errors", [])]:
+            errors.append(f"支路电容 {ref} 物料身份冲突：{issue}")
     return errors
 
 
@@ -735,7 +889,9 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
     comp = snapshot.components[refdes]
     pcomp = snapshot.pcb_components.get(refdes)
 
+    board_has_pcb = bool(snapshot.pcb_files or snapshot.pcb_components)
     issues = analyze_component_net_integrity(comp, pcomp)
+    pad_issues = pcomp.pad_net_integrity_issues if pcomp else []
     # 派生拓扑以原理图为准，PCB 证据只参与独立核验，不能修补断线。
     pin_nets = dict(comp.pin_nets)
 
@@ -825,11 +981,10 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
         other_issues = analyze_component_net_integrity(other_comp, pcb_comp_o)
         entry = {
             "refdes": other_ref,
-            "device_name": other_comp.device_name,
-            "manufacturer_part": other_comp.manufacturer_part,
-            "lcsc_part": other_comp.lcsc_part,
-            "value": other_comp.value,
-            "footprint": other_comp.footprint,
+            **component_identity(other_comp, pcb_comp_o),
+            "board_has_pcb": board_has_pcb,
+            "embedded_lcsc_errors": embedded_lcsc_errors(other_comp, pcb_comp_o),
+            "pad_net_integrity_issues": pcb_comp_o.pad_net_integrity_issues if pcb_comp_o else [],
             "add_into_bom": other_comp.add_into_bom,
             "shared_nets": shared,
             "other_nets": sorted(other_nets),
@@ -838,7 +993,8 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
             "sch_pin_nets": sch_map,
             "pcb_pad_nets": pcb_map,
             "net_integrity_issues": other_issues,
-            "net_conflict": bool(other_issues),
+            "net_conflict": bool(other_issues or (board_has_pcb and pcb_comp_o is None)
+                                 or (pcb_comp_o and pcb_comp_o.pad_net_integrity_issues)),
         }
         if other_ref.upper().startswith("C"):
             associated_caps.append(entry)
@@ -849,10 +1005,12 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
         refdes=refdes,
         schematic_component=comp,
         pcb_component=pcomp,
+        board_has_pcb=board_has_pcb,
+        pad_net_integrity_issues=pad_issues,
         sch_pin_nets=comp.pin_nets,
         pcb_pad_nets=pcomp.pad_nets if pcomp else {},
         net_integrity_issues=issues,
-        net_conflict=bool(issues),
+        net_conflict=bool(issues or pad_issues or (board_has_pcb and pcomp is None)),
         pin_nets=pin_nets,
         supply_net=supply_net,
         output_net=output_net,
@@ -990,7 +1148,8 @@ def draft_conditions_from_snapshot(snapshot: BoardSnapshot, refdes_list: list[st
             def _active_output_cap_ok(c: dict[str, Any]) -> bool:
                 if not gnd_cf or ctx.output_net not in (c.get("shared_nets") or []):
                     return False
-                if not c.get("add_into_bom", True) or c.get("net_conflict") or validate_mlcc_identity(c):
+                if (not c.get("add_into_bom", True) or c.get("net_conflict")
+                        or validate_mlcc_identity(c) or unresolved_cap_values(c)):
                     return False
                 return any(n.strip().casefold() == gnd_cf for n in c["sch_nets"])
 
@@ -1292,23 +1451,18 @@ def diff_board_snapshots(
                         target_match = False
                         target_mismatch_reason = f"改后 PCB 器件名不符：期望 {exp.get('part')}，实际 {ap.device_name}"
 
-        if target_match and a_c and exp:
-            for side, comp in (("SCH", a_c), ("PCB", after.pcb_components.get(r))):
-                if not comp:
-                    continue
-                embedded = {token.upper() for field in (comp.device_name, comp.manufacturer_part)
-                            for token in re.findall(r"(?<![A-Z0-9])C[1-9][0-9]{3,}(?![A-Z0-9])", field or "", re.I)}
-                if exp_lcsc and embedded - {exp_lcsc}:
-                    target_match = False
-                    target_mismatch_reason = f"{side} 名称内嵌立创编号 {sorted(embedded)} 与 {exp_lcsc} 冲突"
-                    break
-        if target_match and a_c and r.upper().startswith("C"):
-            issues = validate_mlcc_identity(a_c.model_dump())
-            if a_c.value and _parse_cap_nominal_uf(a_c.value) is None:
-                issues.append("改后电容 Value 无法确认")
+        if target_match and a_c:
+            ap = after.pcb_components.get(r)
+            issues = embedded_lcsc_errors(a_c, ap, exp.get("lcsc") if exp else None)
+            if (after.pcb_files or after.pcb_components) and ap is None:
+                issues.append("改后 PCB 缺失目标位号")
+            if r.upper().startswith("C"):
+                cap = component_identity(a_c, ap)
+                issues.extend(validate_mlcc_identity(cap))
+                issues.extend(f"改后电容 {key} 无法确认" for key in unresolved_cap_values(cap))
             if issues:
                 target_match = False
-                target_mismatch_reason = f"改后电容 {r} 身份核验失败，{'，'.join(issues)}"
+                target_mismatch_reason = f"改后 {r} 身份核验失败，{'，'.join(issues)}"
 
         row_ok = changed and target_match
         bom_checks.append({
@@ -1323,6 +1477,17 @@ def diff_board_snapshots(
         })
         if not row_ok:
             bom_ok = False
+
+    # 即使错误在改前就存在，外围电容的双侧矛盾也不能由「未变化」豁免。
+    for r in sorted(after.components.keys() - replaced_set):
+        ac, ap = after.components[r], after.pcb_components.get(r)
+        issues = embedded_lcsc_errors(ac, ap)
+        if r.upper().startswith("C") and ac.add_into_bom:
+            issues.extend(validate_mlcc_identity(component_identity(ac, ap)))
+        if issues:
+            bom_ok = False
+            bom_checks.append({"refdes": r, "expected": "CONSISTENT", "ok": False,
+                               "mismatch_reason": "，".join(issues)})
 
     for r in preserved_refdes:
         b_c = before.components.get(r)
@@ -1345,6 +1510,13 @@ def diff_board_snapshots(
 
     # 2. 焊盘/引脚→网络等价审计（覆盖全部 PCB 焊盘与目标位号原理图引脚，严防改后 SCH 改网/缺脚或 SCH/PCB 失步）
     pad_net_mismatches: list[dict[str, Any]] = []
+    for side, board in (("BEFORE", before), ("AFTER", after)):
+        if board.pcb_files or board.pcb_components:
+            for ref in sorted(board.components.keys() - board.pcb_components.keys()):
+                pad_net_mismatches.append({"refdes": ref, "scope": side, "reason": "MISSING_IN_PCB"})
+        for ref, pc in sorted(board.pcb_components.items()):
+            for issue in pc.pad_net_integrity_issues:
+                pad_net_mismatches.append({"refdes": ref, "scope": f"{side}_PAD_NET_BINDING", **issue})
     all_pcb_refs = sorted(set(before.pcb_components.keys()) | set(after.pcb_components.keys()))
     for r in all_pcb_refs:
         bp = before.pcb_components.get(r)
@@ -1430,14 +1602,14 @@ def diff_board_snapshots(
         bp = before.pcb_components.get(r)
         ap = after.pcb_components.get(r)
         if bp and ap:
-            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part) != (
-                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part
+            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part, bp.value) != (
+                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part, ap.value
             ):
                 collateral_drifts.append({
                     "scope": "PCB_COMPONENT",
                     "refdes": r,
-                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part),
-                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part),
+                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part, bp.value),
+                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part, ap.value),
                 })
 
     # 目标位号在 PCB 上的坐标与层也不应漂移（同封装原地替换）
@@ -1456,10 +1628,13 @@ def diff_board_snapshots(
         bp, ap = before.pcb_components.get(r), after.pcb_components.get(r)
         if not bp or not ap:
             continue
-        if r in replaced_set and bp.footprint != ap.footprint:
+        if bp.pad_net_integrity_issues or ap.pad_net_integrity_issues:
+            equivalent = False
+        elif r in replaced_set and bp.footprint != ap.footprint:
             equivalent = bool(bp.footprint and ap.footprint and _target_pads_equivalent(bp, ap))
         else:
-            equivalent = bp.footprint_pad_digest == ap.footprint_pad_digest and bp.pad_geometries == ap.pad_geometries
+            equivalent = (bp.footprint_pad_digest == ap.footprint_pad_digest and bp.pad_geometries == ap.pad_geometries
+                          and bp.pad_net_bindings == ap.pad_net_bindings)
         if not equivalent:
             collateral_drifts.append({
                 "scope": "PCB_FOOTPRINT_PADS", "refdes": r, "reason": "封装焊盘几何漂移或无法证明同脚铜区包含性",

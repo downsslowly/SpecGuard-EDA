@@ -1617,8 +1617,18 @@ class SpecGuardToolSession:
         if out_dir is None:
             raise ValueError("导出目录不能为空")
         # 只清理指定目录下的受管文件。签核失败、关选项或渲染中断均不能留下上一批结果。
+        locked_files = []
         for name in ("signoff_report.md", "eco_order.md", "signoff_audit.html", "split_bom_lcsc.csv", "agent_trace.json"):
-            (out_dir / name).unlink(missing_ok=True)
+            path = out_dir / name
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                locked_files.append(str(path))
+        if locked_files:
+            return {
+                "ok": False, "locked_stale_files": locked_files,
+                "error": "旧批次文件被占用或无权删除，已停止导出，请解除占用后重试。" + "、".join(locked_files),
+            }
         if self._last_signoff_failed:
             return {
                 "ok": False,
@@ -1687,6 +1697,8 @@ class SpecGuardToolSession:
             cand_lcsc = args.get("candidate_lcsc")
             if not cand_lcsc and cand_part:
                 cand_lcsc = resolve_candidate_lcsc(cand_part, None)
+            if eco_obj and eco_obj.success and eco_obj.sandbox_project_dir:
+                self._check_path_allowed(eco_obj.sandbox_project_dir)
             csv_text = render_lcsc_bom_csv(
                 snap, results, candidate_lcsc=cand_lcsc, candidate_part=cand_part,
                 eco_report=eco_obj, pricing_catalog=pricing,
@@ -1696,6 +1708,7 @@ class SpecGuardToolSession:
             written["split_bom_csv"] = str(csv_path)
             bom_stats = {
                 "board_name": snap.board_name,
+                "delivered_parts": eco_obj.diffs.get("delivered_parts", {}) if eco_obj and eco_obj.success else {},
                 "total_components": len(snap.components),
                 "pass_refdes": [r.refdes for r in results if r.status == SignOffStatus.PASS],
                 "kept_original_refdes": [r.refdes for r in results if r.status != SignOffStatus.PASS],

@@ -32,6 +32,7 @@ from specguard_eda.eprj3_parser import (
     _parse_cap_nominal_uf,
     _parse_voltage_from_net,
     locate_refdes_context,
+    primary_topology_errors,
 )
 from specguard_eda.models import (
     BoardSnapshot,
@@ -47,6 +48,7 @@ from specguard_eda.part_catalog import (
     lookup_mlcc_catalog_entry,
     normalize_smd_footprint,
     resolve_candidate_lcsc,
+    unresolved_cap_values,
     validate_mlcc_identity,
 )
 from specguard_eda.signoff_engine import evaluate_ldo_substitution, installed_nominal_uf, output_cap_limit_uf
@@ -250,6 +252,7 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
         "dnp_caps": dnp_caps,
         "net_conflict_caps": net_conflict_caps,
         "primary_add_into_bom": bool(ctx.schematic_component.add_into_bom),
+        "topology_errors": primary_topology_errors(ctx, "ldo"),
         "en_network": {
             "topology": en_topology,
             "resistors": en_resistors,
@@ -732,8 +735,13 @@ def solve_ldo_branch_substitution(
         f"{cap['refdes']}：{issue}" for cap in placed_caps if cap.get("add_into_bom", True)
         for issue in validate_mlcc_identity(cap, mlcc_cat)
     ]
-    if cap_errors or over_cout_max:
+    topology_errors = (branch or {}).get("topology_errors", []) if ctx is None else []
+    cap_gaps = {f"board.{cap['refdes']}.{key}" for cap in placed_caps if cap.get("add_into_bom", True)
+                for key in unresolved_cap_values(cap)}
+    if cap_errors or topology_errors or over_cout_max:
         direct_signoff.status = SignOffStatus.REJECT
+    elif cap_gaps and direct_signoff.status == SignOffStatus.PASS:
+        direct_signoff.status = SignOffStatus.MANUAL_REVIEW
 
     # Case 1: 直接替换已 PASS 且输入电容未违背手册下限
     if direct_signoff.status == SignOffStatus.PASS and not cin_blocked:
@@ -762,7 +770,7 @@ def solve_ldo_branch_substitution(
 
     # Case 2: 缺少证据（无硬越限）→ MANUAL_REVIEW
     if direct_signoff.status == SignOffStatus.MANUAL_REVIEW:
-        gaps = sorted({g for ck in direct_signoff.checks for g in ck.missing_evidence})
+        gaps = sorted(cap_gaps | {g for ck in direct_signoff.checks for g in ck.missing_evidence})
         return {
             "ok": True,
             "refdes": condition.refdes,
@@ -792,9 +800,14 @@ def solve_ldo_branch_substitution(
     intrinsic_blockers = sorted(rejected_ids - (_PERIPHERAL_FIXABLE_CHECKS | {"cin_min"}))
     if cap_errors:
         intrinsic_blockers.append("mlcc_identity")
+    if topology_errors:
+        intrinsic_blockers.append("board_provenance")
+    if cap_gaps:
+        # 即便工况本身已越限，也不能用试换料覆盖尚未核实的实装容值。
+        intrinsic_blockers.append("mlcc_value")
     if intrinsic_blockers or branch is None:
         reasons = [
-            *cap_errors,
+            *topology_errors, *cap_errors,
             f"存在器件本征硬越限（{', '.join(intrinsic_blockers)}），更换同封装外围阻容无法消除。"
             if intrinsic_blockers
             else "未关联 .eprj3 工程或支路拓扑，无法定位同封装外围器件进行联动求解。"
@@ -992,20 +1005,24 @@ def solve_ldo_branch_substitution(
                 if cap_ch is not None:
                     trial_cond.cout_nominal_uf = cap_ch["new_total_cout_nominal_uf"]
                     trial_cond.cout_effective_uf = cap_ch["new_total_cout_effective_uf"]
-                    if trial_ctx is not None:
-                        for c_item in trial_ctx.associated_caps:
-                            if c_item.get("refdes") == cap_ch["refdes"]:
-                                c_item["value"] = f"{cap_ch['new_cap_nominal_uf']:g}uF"
-                                c_item["manufacturer_part"] = cap_ch["to_part"]
-                                c_item["lcsc_part"] = cap_ch.get("to_lcsc")
-                                c_item["effective_uf"] = cap_ch.get("new_cap_effective_uf_at_vout")
-                if cin_ch is not None and trial_ctx is not None:
-                    for c_item in trial_ctx.associated_caps:
-                        if c_item.get("refdes") == cin_ch["refdes"]:
-                            c_item["value"] = f"{cin_ch['new_cap_nominal_uf']:g}uF"
-                            c_item["manufacturer_part"] = cin_ch["to_part"]
-                            c_item["lcsc_part"] = cin_ch.get("to_lcsc")
-                            c_item["effective_uf"] = cin_ch.get("new_cap_effective_uf_at_vin")
+                if trial_ctx is not None:
+                    # 只在原实板通过身份校验后模拟同步换料，保留原始快照供 ECO 绑定。
+                    for change, bias in ((cap_ch, "vout"), (cin_ch, "vin")):
+                        if change is None:
+                            continue
+                        for cap in trial_ctx.associated_caps:
+                            if cap.get("refdes") != change["refdes"]:
+                                continue
+                            identity = {
+                                "value": f"{change['new_cap_nominal_uf']:g}uF",
+                                "manufacturer_part": change["to_part"],
+                                "device_name": change["to_part"],
+                                "lcsc_part": change.get("to_lcsc"),
+                            }
+                            cap.update(identity)
+                            if cap.get("pcb_component_present"):
+                                cap.update({f"pcb_{key}": val for key, val in identity.items()})
+                            cap["effective_uf"] = change.get(f"new_cap_effective_uf_at_{bias}")
                 if en_ch is not None:
                     trial_cond.en_high_min_v = en_ch["new_en_high_min_v"]
                 trial_cond.source_note = f"{condition.source_note} + branch_solver_joint_peripheral_upgrade"

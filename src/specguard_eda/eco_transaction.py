@@ -22,7 +22,8 @@ from typing import Any, Optional
 
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.eprj3_parser import (
-    analyze_component_net_integrity, diff_board_snapshots, load_board_snapshot, locate_refdes_context,
+    analyze_component_net_integrity, component_identity, diff_board_snapshots, embedded_lcsc_errors,
+    load_board_snapshot, locate_refdes_context,
     primary_topology_errors, verify_orthogonal_pad_equivalence,
 )
 from specguard_eda.models import (
@@ -30,10 +31,11 @@ from specguard_eda.models import (
     CheckItemResult,
     DeviceSpecSheet,
     EcoAuditReport,
+    RefdesContext,
     RefdesSignOffResult,
     SignOffStatus,
 )
-from specguard_eda.part_catalog import resolve_candidate_lcsc, trusted_catalog_lcsc
+from specguard_eda.part_catalog import resolve_candidate_lcsc, trusted_catalog_lcsc, validate_mlcc_identity
 from specguard_eda.signoff_engine import _capacitor
 
 
@@ -140,12 +142,14 @@ def snapshot_fingerprint(snapshot: BoardSnapshot) -> str:
         "pcb_routing_digest": snapshot.pcb_routing_digest,
         "components": [
             (ref, comp.manufacturer_part, comp.device_name, comp.lcsc_part, comp.footprint, comp.value,
-             comp.add_into_bom, comp.pin_names, comp.pin_nets, comp.properties.get("Manufacturer"))
+             comp.add_into_bom, comp.pin_names, comp.pin_nets, comp.properties.get("Manufacturer"),
+             comp.properties.get("_raw_identity_texts"), comp.properties.get("_explicit_no_connect_pins"))
             for ref, comp in sorted(snapshot.components.items())
         ],
         "pcb_components": [
             (ref, pc.device_name, pc.manufacturer_part, pc.lcsc_part, pc.footprint, pc.layer, pc.x, pc.y, pc.rotation,
-             pc.pad_nets, pc.footprint_pad_digest, pc.pad_geometries)
+             pc.value, pc.raw_identity_texts, pc.pad_nets, pc.footprint_pad_digest, pc.pad_geometries,
+             pc.pad_net_bindings, pc.pad_net_integrity_issues)
             for ref, pc in sorted(snapshot.pcb_components.items())
         ],
     }
@@ -289,6 +293,13 @@ def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, 
                 "sch_lcsc": sc.lcsc_part,
                 "pcb_lcsc": pc.lcsc_part,
             })
+        identity_errors = embedded_lcsc_errors(sc, pc)
+        if ref.upper().startswith("C") and sc.add_into_bom:
+            identity_errors.extend(validate_mlcc_identity(component_identity(sc, pc)))
+        if identity_errors:
+            drifts.append({"kind": "IDENTITY_MISMATCH_BEFORE_ECO", "refdes": ref, "issues": identity_errors})
+        for issue in pc.pad_net_integrity_issues:
+            drifts.append({"kind": "PAD_NET_BINDING_BEFORE_ECO", "refdes": ref, **issue})
         for issue in analyze_component_net_integrity(sc, pc):
             drifts.append({"kind": "NET_MISMATCH_BEFORE_ECO", "refdes": ref, **issue})
     return drifts
@@ -388,6 +399,50 @@ def _evaluate_reopen_native_audit(
     return len(issues) == 0, issues
 
 
+class _CleanupFailure(OSError):
+    def __init__(self, cause: Exception, residual: list[Path]):
+        super().__init__(f"{cause}，未能清理 {', '.join(map(str, residual))}")
+        self.residual = residual
+
+
+def _cleanup_paths(paths: list[Path]) -> list[Path]:
+    """只处理本次事务创建的目录，逐项重试并按实际残留路径报告结果。"""
+    residual = []
+    for path in dict.fromkeys(paths):
+        formal = "_eco_" in path.name and not path.name.startswith(("_staging_", "_promote_tmp_", "_ABORTED_LOCKED_"))
+        for attempt in range(3):
+            if not path.exists():
+                break
+            if formal:
+                # 先撤离正式命名空间。若锁也禁止改名，按原路径删除并重试。
+                try:
+                    path = path.rename(path.with_name(f"_ABORTED_LOCKED_{uuid4().hex}_{path.name}"))
+                    formal = False
+                except OSError:
+                    pass
+            try:
+                shutil.rmtree(path, ignore_errors=True)
+            except OSError:
+                pass
+            if not path.exists():
+                break
+            if attempt < 2:
+                time.sleep(0.1 * (attempt + 1))
+        if path.exists():
+            residual.append(path)
+    return residual
+
+
+def _report_cleanup(report: EcoAuditReport, paths: list[Path], *, retained: Optional[Path] = None) -> None:
+    residual = _cleanup_paths(paths)
+    report.diffs["aborted_staging_cleaned"] = not residual and not (retained and retained.exists())
+    if residual:
+        report.diffs["residual_locked_paths"] = [str(p) for p in residual]
+        report.errors.append("文件被锁或访问受限，以下回滚残留不可交付，请解除占用后清理：" + "、".join(map(str, residual)))
+    if retained and retained.exists():
+        report.warnings.append(f"按调用方要求保留失败暂存目录，禁止交付：{retained}")
+
+
 def create_sandbox_copy(
     original_dir: str | Path,
     sandbox_parent: str | Path,
@@ -408,8 +463,10 @@ def create_sandbox_copy(
         idx += 1
     try:
         shutil.copytree(orig, sandbox)
-    except Exception:
-        shutil.rmtree(sandbox, ignore_errors=True)
+    except Exception as exc:
+        residual = _cleanup_paths([sandbox])
+        if residual:
+            raise _CleanupFailure(exc, residual) from exc
         raise
     return sandbox
 
@@ -452,15 +509,39 @@ def _promote_staging_dir(
             tmp_target.rename(target)
             promoted = True
         _verify_manifest(target, audited_manifest)
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
+        if _cleanup_paths([staging_dir]):
+            raise OSError("复制提升后暂存目录仍被锁定")
         return target
-    except Exception:
-        if promoted:
-            shutil.rmtree(target, ignore_errors=True)
-        shutil.rmtree(tmp_target, ignore_errors=True)
-        shutil.rmtree(staging_dir, ignore_errors=True)
+    except Exception as exc:
+        residual = _cleanup_paths(([target] if promoted else []) + [tmp_target, staging_dir])
+        if residual:
+            raise _CleanupFailure(exc, residual) from exc
         raise
+
+
+def _result_category(sr: RefdesSignOffResult, ctx: RefdesContext) -> str:
+    if sr.board_cap_limits or any(c.check_id == "cout_stability" for c in sr.checks):
+        return "ldo"
+    if ctx.gate_net or ctx.source_net or ctx.drain_net:
+        return "mosfet"
+    return "generic"
+
+
+def delivered_parts(board: BoardSnapshot, refs: list[str]) -> dict[str, dict[str, Optional[str]]]:
+    """用重开后的实际器件为采购与审计提供同一份交付数据。"""
+    parts = {}
+    for ref in refs:
+        sch = board.components[ref]
+        pcb = board.pcb_components.get(ref)
+        if (board.pcb_files or board.pcb_components) and pcb is None:
+            raise ValueError(f"交付 PCB 缺失位号 {ref}")
+        parts[ref] = {
+            "part": sch.manufacturer_part or sch.device_name,
+            "lcsc": sch.lcsc_part,
+            "footprint": (pcb.footprint if pcb else None) or sch.footprint,
+            "value": sch.value or (pcb.value if pcb else None),
+        }
+    return parts
 
 
 def _verify_delivery(
@@ -474,19 +555,30 @@ def _verify_delivery(
     if not (diff["bom_ok"] and diff["pad_net_ok"] and diff["zero_collateral_drift"]) or check_pending_sch_pcb_sync_drift(final):
         raise RuntimeError("交付副本重开后 BOM、网络或布局布线与已审计工程不一致")
     for sr in report.signoff_results:
-        if sr.refdes not in expected or sr.status != SignOffStatus.PASS:
+        if sr.refdes not in expected:
             continue
+        if sr.status != SignOffStatus.PASS or sr.refdes != sr.condition.refdes:
+            raise RuntimeError(f"交付副本 {sr.refdes} 缺少匹配位号的 PASS 签核")
         ctx = locate_refdes_context(final, sr.refdes)
-        is_ldo = bool(sr.board_cap_limits or any(c.check_id == "cout_stability" for c in sr.checks))
-        category = "ldo" if is_ldo else "mosfet" if ctx.gate_net else "generic"
-        errors = primary_topology_errors(ctx, category)
-        if is_ldo:
+        category = _result_category(sr, ctx)
+        errors = primary_topology_errors(ctx, category, sr.board_pinout)
+        # 原工程指纹已在预检绑定。此处复核新板的候选器件及厂商，不能沿用原件的身份。
+        delivered = sr.model_copy(update={
+            "original_part": sr.candidate_part, "original_manufacturer": sr.candidate_manufacturer,
+            "project_fingerprint": None,
+        })
+        errors.extend(str(m) for m in check_signoff_board_provenance(final, [delivered]))
+        for check in sr.checks:
+            if check.status != SignOffStatus.PASS:
+                errors.append(f"{check.check_id} {check.status.value}，{check.reason}")
+        if category == "ldo":
             sheet = DeviceSpecSheet(part_number=sr.candidate_part, params=sr.board_cap_limits)
             check = _capacitor(sheet, sr.condition, ctx)
-            if check.status == SignOffStatus.REJECT:
-                errors.append(check.reason)
+            if check.status != SignOffStatus.PASS:
+                errors.append(f"{check.status.value}，{check.reason}")
         if errors:
             raise RuntimeError(f"交付副本 {sr.refdes} 电气复核失败，{'，'.join(errors)}")
+    report.diffs["delivered_parts"] = delivered_parts(final, list(expected))
     _verify_manifest(target, audited_manifest)
 
 
@@ -955,6 +1047,12 @@ def _execute_staged_eco(
                 raise ValueError(f"{ref} 目标 {part} 缺少可信立创编号绑定或与目录冲突（请求 {supplied or '空'}）")
             if ref in expected_after_parts:
                 raise ValueError(f"重复的 ECO 目标位号 {ref}")
+            if primary:
+                ctx = locate_refdes_context(before_snapshot, ref)
+                sr = sr_by_ref[ref]
+                errors = primary_topology_errors(ctx, _result_category(sr, ctx), sr.board_pinout)
+                if errors:
+                    raise ValueError("，".join(errors))
             expected_after_parts[ref] = {"part": part, "lcsc": code}
         if dry_run:
             sandbox_dir = create_sandbox_copy(orig_dir, sandbox_parent)
@@ -979,30 +1077,18 @@ def _execute_staged_eco(
         report.rolled_back = True
         report.errors.append(f"ECO 预检中止：{exc}")
         report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
+        if isinstance(exc, _CleanupFailure):
+            _report_cleanup(report, exc.residual)
         return report
 
-    def _cleanup_staging() -> bool:
-        if keep_aborted_staging:
-            return False
-        shutil.rmtree(staging_dir, ignore_errors=True)
-        return not staging_dir.exists()
-
+    final_sandbox_dir: Optional[Path] = None
     eprj3_files = list(staging_dir.glob("*.eprj3"))
-    if not eprj3_files:
-        cleaned = _cleanup_staging()
-        report.rolled_back = True
-        report.sandbox_project_dir = None
-        report.errors.append(f"沙箱暂存副本缺少 .eprj3 索引文件: {staging_dir}")
-        report.diffs = {
-            "aborted_staging_cleaned": cleaned,
-            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
-        }
-        return report
-
     created_sid: Optional[str] = None
     replaced_actual: list[str] = []
     cli_steps: list[dict[str, Any]] = []
     try:
+        if not eprj3_files:
+            raise RuntimeError(f"沙箱暂存副本缺少 .eprj3 索引文件: {staging_dir}")
         opened = bridge.open_project(eprj3_files[0], headless=False)
         created_sid = opened.get("sessionId")
         if not created_sid:
@@ -1105,104 +1191,70 @@ def _execute_staged_eco(
         post_sync_ok = len(post_sync_drifts) == 0
 
         report.bom_verified = bool(diff_res["bom_ok"]) and not any(
-            d.get("kind") in ("DEVICE_MISMATCH_BEFORE_ECO", "MPN_MISMATCH_BEFORE_ECO", "LCSC_MISMATCH_BEFORE_ECO")
+            d.get("kind") in ("DEVICE_MISMATCH_BEFORE_ECO", "MPN_MISMATCH_BEFORE_ECO",
+                              "LCSC_MISMATCH_BEFORE_ECO", "IDENTITY_MISMATCH_BEFORE_ECO")
             for d in post_sync_drifts
         )
         report.pad_net_verified = bool(diff_res["pad_net_ok"]) and not any(
-            d.get("kind") in ("NET_MISMATCH_BEFORE_ECO", "MISSING_IN_PCB", "EXTRA_IN_PCB")
+            d.get("kind") in ("NET_MISMATCH_BEFORE_ECO", "PAD_NET_BINDING_BEFORE_ECO", "MISSING_IN_PCB", "EXTRA_IN_PCB")
             for d in post_sync_drifts
         )
         report.zero_collateral_drift = bool(diff_res["zero_collateral_drift"])
         report.drc_no_regression = drc_ok_all
         report.format_validate_ok = all_fmt_ok
+        report.diffs = {
+            **diff_res,
+            "post_eco_sync_drifts": post_sync_drifts,
+            **({"multipart_plan": eco_plan_items, "required_peripheral_refdes": required_peripherals}
+               if single_query is None else {}),
+            "cli_steps": cli_steps,
+            "reopen_native_audit": reopen_native_audit,
+            "format_validate": validate_results,
+        }
+        if not (report.bom_verified and report.pad_net_verified and report.zero_collateral_drift
+                and report.drc_no_regression and report.format_validate_ok and post_sync_ok):
+            raise RuntimeError("ECO 重开四项硬断言未全部通过")
+        audited_manifest = _per_file_sha256(staging_dir)
+        if audited_manifest != read_manifest:
+            raise RuntimeError("重开审计期间文件发生变化，已中止提升")
+        final_sandbox_dir = _promote_staging_dir(staging_dir, orig_dir.name, sandbox_parent, audited_manifest)
         orig_unchanged = directory_digest(orig_dir) == orig_digest_before
-        all_passed = (
-            report.bom_verified
-            and report.pad_net_verified
-            and report.zero_collateral_drift
-            and report.drc_no_regression
-            and report.format_validate_ok
-            and post_sync_ok
-            and orig_unchanged
+        if not orig_unchanged:
+            raise RuntimeError("提升过程中原始工程发生变化")
+        report.sandbox_project_dir = str(final_sandbox_dir)
+        report.target_refdes_replaced = replaced_actual
+        report.diffs.update(
+            audited_manifest=audited_manifest, expected_after_parts=expected_after_parts,
+            bom_before=before_snapshot.bom_groups, bom_after=after_snapshot.bom_groups,
+            original_digest_unchanged=orig_unchanged,
         )
-        if all_passed:
-            audited_manifest = _per_file_sha256(staging_dir)
-            if audited_manifest != read_manifest:
-                raise RuntimeError("重开审计期间文件发生变化，已中止提升")
-            final_sandbox_dir = _promote_staging_dir(staging_dir, orig_dir.name, sandbox_parent, audited_manifest)
-            try:
-                _verify_delivery(final_sandbox_dir, audited_manifest, before_snapshot, expected_after_parts, report)
-                if directory_digest(orig_dir) != orig_digest_before:
-                    raise RuntimeError("提升过程中原始工程发生变化")
-            except Exception:
-                shutil.rmtree(final_sandbox_dir, ignore_errors=True)
-                raise
-            report.sandbox_project_dir = str(final_sandbox_dir)
-            report.target_refdes_replaced = replaced_actual
-            report.success = True
-            report.rolled_back = False
-            report.diffs = {
-                **diff_res,
-                "post_eco_sync_drifts": post_sync_drifts,
-                **({"multipart_plan": eco_plan_items, "required_peripheral_refdes": required_peripherals}
-                   if single_query is None else {}),
-                "audited_manifest": audited_manifest,
-                "expected_after_parts": expected_after_parts,
-                "bom_before": before_snapshot.bom_groups,
-                "bom_after": after_snapshot.bom_groups,
-                "cli_steps": cli_steps,
-                "reopen_native_audit": reopen_native_audit,
-                "format_validate": validate_results,
-                "original_digest_unchanged": orig_unchanged,
-            }
-        else:
-            cleaned = _cleanup_staging()
-            report.sandbox_project_dir = None
-            report.target_refdes_replaced = []
-            report.success = False
-            report.rolled_back = True
-            report.errors.append("ECO 重开四项硬断言未全部通过，已清理半成品暂存副本并保全原工程。")
-            report.diffs = {
-                **diff_res,
-                "post_eco_sync_drifts": post_sync_drifts,
-                **({"multipart_plan": eco_plan_items, "required_peripheral_refdes": required_peripherals}
-                   if single_query is None else {}),
-                "partial_failure_aborted": True,
-                "completed_before_abort": replaced_actual,
-                "aborted_staging_cleaned": cleaned,
-                "cli_steps": cli_steps,
-                "reopen_native_audit": reopen_native_audit,
-                "format_validate": validate_results,
-                "original_digest_unchanged": orig_unchanged,
-            }
+        _verify_delivery(final_sandbox_dir, audited_manifest, before_snapshot, expected_after_parts, report)
+        report.success = True
+        return report
     except Exception as exc:
         if created_sid:
             try:
                 bridge.close_session(created_sid, destroy=True)
-            except Exception:
-                pass
-            created_sid = None
-        cleaned = _cleanup_staging()
+            except Exception as close_error:
+                report.warnings.append(f"关闭编辑器会话失败，{close_error}")
         report.success = False
         report.rolled_back = True
         report.sandbox_project_dir = None
         report.target_refdes_replaced = []
-        report.errors.append(f"ECO 事务中断并回滚（半成品暂存副本已清理={cleaned}）: {exc}")
-        report.diffs = {
-            "partial_failure_aborted": True,
-            "completed_before_abort": replaced_actual,
-            "aborted_staging_cleaned": cleaned,
-            "cli_steps": cli_steps,
-            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
-        }
-    finally:
-        if created_sid:
-            try:
-                bridge.close_session(created_sid, destroy=True)
-            except Exception:
-                pass
-
-    return report
+        report.errors.append(f"ECO 事务中断并回滚，{exc}")
+        report.diffs.update(partial_failure_aborted=True, completed_before_abort=replaced_actual, cli_steps=cli_steps)
+        paths = [final_sandbox_dir] if final_sandbox_dir else []
+        if isinstance(exc, _CleanupFailure):
+            paths.extend(exc.residual)
+        if not keep_aborted_staging:
+            paths.append(staging_dir)
+        _report_cleanup(report, paths, retained=staging_dir if keep_aborted_staging else None)
+        try:
+            report.diffs["original_digest_unchanged"] = directory_digest(orig_dir) == orig_digest_before
+        except OSError as digest_error:
+            report.diffs["original_digest_unchanged"] = False
+            report.errors.append(f"无法复核原始工程摘要，{digest_error}")
+        return report
 
 
 def render_eco_markdown(report: EcoAuditReport) -> str:

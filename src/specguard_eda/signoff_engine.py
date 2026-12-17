@@ -11,12 +11,12 @@ from .datasheet_evidence import (
     _CURRENT_EXCLUSIONS, _fallback_rated_load_current, dropout_current_ma, dropout_temperature, dropout_voltage_applies,
     quantity_in, rated_load_current,
 )
-from .eprj3_parser import _parse_cap_nominal_uf, primary_topology_errors
+from .eprj3_parser import _parse_cap_nominal_uf, installed_rail_caps, primary_topology_errors
 from .models import (
     CheckItemResult, DeviceSpecSheet, EngineerAttestation, EvidenceRef, OperatingCondition, RefdesContext,
-    RefdesSignOffResult, SignOffStatus, SpecValueType,
+    RefdesSignOffResult, SignOffStatus, SpecValueType, normalize_refdes_contexts,
 )
-from .part_catalog import DEFAULT_MLCC_CATALOG, estimate_mlcc_effective_uf, lookup_mlcc_catalog_entry, validate_mlcc_identity
+from .part_catalog import DEFAULT_MLCC_CATALOG, estimate_mlcc_effective_uf, lookup_mlcc_catalog_entry, unresolved_cap_values
 
 _MIN = SpecValueType.GUARANTEED_MIN
 _MAX = SpecValueType.GUARANTEED_MAX
@@ -132,7 +132,7 @@ def _pin_name(name):
     name = name.strip().upper()
     return {
         "VIN": "IN", "VOUT": "OUT", "ENABLE": "EN", "CE": "EN",
-        "GROUND": "GND", "VSS": "GND", "N/C": "NC",
+        "GROUND": "GND", "VSS": "GND", "N/C": "NC", "DNC": "NC",
     }.get(name, name)
 
 
@@ -459,7 +459,11 @@ def _capacitor(candidate, condition, context=None):
             c.cite(cout_max_p.evidence)
             c.compare(cout_max, effective, "COUT_max - COUT_effective", f"有效输出电容 {effective:g} uF 超出手册推荐上限 {cout_max:g} uF")
 
-    has_real_board_topology = bool(context and context.refdes == condition.refdes and context.has_board_topology)
+    has_real_board_topology = bool(context and context.refdes.strip() == condition.refdes.strip() and context.has_board_topology)
+    if has_real_board_topology:
+        for cap in installed_rail_caps(context):
+            for key in unresolved_cap_values(cap):
+                c.gaps[f"board.{cap['refdes']}.{key}"] = f"支路电容 {cap['refdes']} {key} 无法确认，需人工核实"
     if has_real_board_topology and not (context.supply_net and context.output_net and context.gnd_net):
         c.failures.append("实板输入、输出或回流地网缺失，无法核实外围电容")
 
@@ -696,18 +700,10 @@ def _sources(original, candidate, condition, context):
     c.spec(candidate, "candidate", "tj_max", _MAX, "°C", section=_REC)
     if condition.vin_min_v is not None and condition.vin_max_v is not None and condition.vin_min_v > condition.vin_max_v:
         c.gaps["condition.vin_range"] = "位号输入下限高于输入上限，需核实工况"
-    if context and context.refdes != condition.refdes:
+    if context and context.refdes.strip() != condition.refdes.strip():
         c.gaps["context.refdes"] = "工程上下文与工况位号不一致"
     elif context and context.schematic_component is not None:
-        errors = primary_topology_errors(context, "ldo")
-        rail_nets = {n for n in (context.supply_net, context.output_net) if n}
-        for cap in context.associated_caps:
-            if not cap.get("add_into_bom", True) or not rail_nets.intersection(cap.get("shared_nets") or []):
-                continue
-            if cap.get("net_conflict"):
-                errors.append(f"支路电容 {cap['refdes']} 原理图与 PCB 网络缺失或冲突：{cap.get('net_integrity_issues')}")
-            for issue in validate_mlcc_identity(cap):
-                errors.append(f"支路电容 {cap['refdes']} 物料身份冲突：{issue}")
+        errors = primary_topology_errors(context, "ldo", original.pinout, candidate.pinout)
         if errors:
             # 支路求解和齐套均把板级证据矛盾视为不可豁免、不可通过换料修复。
             c.check_id = "board_provenance"
@@ -782,7 +778,7 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
         notes.append("越限或不兼容项 " + "、".join(rejected))
     if review:
         notes.append("待补证项 " + "、".join(review))
-    ctx = context if context and context.refdes == condition.refdes else None
+    ctx = context if context and context.refdes.strip() == condition.refdes.strip() else None
     return RefdesSignOffResult(
         refdes=condition.refdes, original_part=original.part_number, candidate_part=candidate.part_number,
         original_manufacturer=original.manufacturer, candidate_manufacturer=candidate.manufacturer,
@@ -790,6 +786,7 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
         thermal_evaluated=thermal_evaluated, max_safe_ambient_c=safe_ambient, warnings=warnings,
         signoff_scope="electrical_and_thermal" if thermal_evaluated else "electrical_only_thermal_unverified",
         checks=checks, condition=condition, supply_net=ctx.supply_net if ctx else None,
+        board_pinout=original.pinout | candidate.pinout,
         board_cap_limits={key: param for key, param in candidate.params.items()
                           if key.startswith(("cin_", "cout_")) and key not in candidate.missing_fields},
         output_net=ctx.output_net if ctx else None, en_net=ctx.en_net if ctx else None,
@@ -803,6 +800,7 @@ def evaluate_multi_refdes(original: DeviceSpecSheet, candidate: DeviceSpecSheet,
                           *, require_thermal_check: bool = False
                           ) -> list[RefdesSignOffResult]:
     """Evaluate in input order. Board conditions always belong to one reference designator."""
-    return [evaluate_ldo_substitution(original, candidate, c, (contexts or {}).get(c.refdes),
+    by_ref = normalize_refdes_contexts(contexts)
+    return [evaluate_ldo_substitution(original, candidate, c, by_ref.get(c.refdes.strip()),
                                       require_thermal_check=require_thermal_check) for c in conditions]
 

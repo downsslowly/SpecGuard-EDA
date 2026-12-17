@@ -23,6 +23,7 @@ from typing import Any, Optional
 from specguard_eda.datasheet_evidence import quantity_in
 from specguard_eda.models import (
     DeviceSpecSheet,
+    normalize_refdes_contexts,
     MosfetOperatingCondition,
     OperatingCondition,
     RefdesContext,
@@ -91,7 +92,7 @@ def prune_and_rank_follow_up_questions(
     """基于最小信息增益原则对工况追问列表进行确定性剪枝与优先级排序。"""
     prompts_map = {**_DEFAULT_FIELD_PROMPTS, **(field_prompts or {})}
     known_map = known_conditions or {}
-    ctx_map = contexts_by_refdes or {}
+    ctx_map = normalize_refdes_contexts(contexts_by_refdes)
 
     naive_total = 0
     minimal_total = 0
@@ -101,7 +102,7 @@ def prune_and_rank_follow_up_questions(
     actionable_refdes: list[str] = []
 
     for draft in drafts:
-        ref = str(draft["refdes"])
+        ref = str(draft["refdes"]).strip()
         kind = str(draft["category"])
         inferred = dict(draft.get("inferred_fields") or {})
         base_cond = dict(draft.get("condition") or {})

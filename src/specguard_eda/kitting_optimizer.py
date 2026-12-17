@@ -1632,7 +1632,8 @@ def optimize_multi_board_kitting(
 
 def ldo_baseline_blocks_original(baseline: dict[str, Any]) -> bool:
     """保留原件也必须满足板级身份、网络和电容硬约束，确认基线风险不能豁免这些拒绝项。"""
-    return not {"board_provenance", "cout_stability"}.isdisjoint(baseline.get("failed_checks") or ())
+    blocked = {"board_provenance", "cout_stability"}
+    return any(not blocked.isdisjoint(baseline.get(key) or ()) for key in ("failed_checks", "review_checks"))
 
 
 def build_kitting_placements_from_compare_report(

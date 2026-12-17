@@ -1,4 +1,5 @@
 """Offline catalog identities shared by comparison, ECO planning and procurement."""
+import math
 import re
 from typing import Any, Optional
 
@@ -223,10 +224,17 @@ def estimate_mlcc_effective_uf(entry: dict[str, Any], bias_v: float) -> Optional
 # Samsung Electro-Mechanics MLCC Part Numbering Guide，英制尺寸与三位 pF 容值码。
 _CL_SIZE = {"03": "0201", "05": "0402", "10": "0603", "21": "0805", "31": "1206", "32": "1210"}
 _CL_MPN = re.compile(r"CL([0-9]{2})[A-Z]([1-9][0-9][0-7])[A-Z][A-Z0-9]+", re.I)
-_CAP_UNCERTAIN = re.compile(r"(?<![a-z])(?:TBD|TBC|DNP|NC|approx(?:imately)?|or)(?![a-z])|[?？~～≈]|待定|备选|可选", re.I)
+# 从当前位置连续消费整串。只有 SI 值后可附一个等值的括号 EIA 码。
 _CAP_TOKEN = re.compile(
-    r"(?<![a-z0-9.])(?:([0-9]+(?:\.[0-9]+)?)\s*([uµμnpm])F(?![a-z])|([1-9][0-9][0-7])(?![a-z0-9.]))",
-    re.I,
+    r"(?P<si>[0-9]+(?:\.[0-9]+)?)\s*(?P<unit>[uµμnpm])F(?:\s*\(\s*(?P<alias>[1-9][0-9][0-7])\s*\))?"
+    r"|(?P<code>[1-9][0-9][0-7])", re.I,
+)
+_CAP_MODIFIER = re.compile(
+    r"(?P<voltage>[1-9][0-9]*(?:\.[0-9]+)?\s*V)"
+    r"|(?P<dielectric>X5R|X7R|C0G|NP0|Y5V)"
+    r"|(?P<tolerance>±?\s*(?:5|10|20)%|[JKM])"
+    r"|(?P<package>0201|0402|0603|0805|1206)"
+    r"|(?P<temperature>(?:85|125)\s*°?C)", re.I,
 )
 
 
@@ -245,17 +253,46 @@ def _parse_cap_nominal_uf(cap_info: Any) -> Optional[float]:
         cap_info = {"value": cap_info}
     if not isinstance(cap_info, dict):
         return None
-    value = str(cap_info.get("value") or "").strip()
+    raw = cap_info.get("value")
+    value = str(raw).strip() if raw is not None else ""
     if not value:
         cl = _CL_MPN.fullmatch(_cap_mpn(cap_info))
         return _eia_uf(cl[2]) if cl else None
-    if _CAP_UNCERTAIN.search(value):
-        return None
-    values = set()
-    for number, unit, code in _CAP_TOKEN.findall(value):
-        scale = {"m": 1e3, "n": 1e-3, "p": 1e-6}.get(unit.lower(), 1.0)
-        values.add(_eia_uf(code) if code else round(float(number) * scale, 9))
-    return values.pop() if len(values) == 1 else None
+    nominal = None
+    modifiers = set()
+    rest = value
+    while rest:
+        mod = _CAP_MODIFIER.match(rest)
+        if mod:
+            if mod.lastgroup in modifiers:
+                return None
+            modifiers.add(mod.lastgroup)
+            rest = rest[mod.end():]
+        else:
+            token = _CAP_TOKEN.match(rest)
+            if not token or nominal is not None:
+                return None
+            if token["code"]:
+                nominal = _eia_uf(token["code"])
+            else:
+                power = {"m": 3, "n": -3, "p": -6}.get(token["unit"].lower(), 0)
+                nominal = float(f"{token['si']}e{power}")
+                if not math.isfinite(nominal) or nominal <= 0:
+                    return None
+                if token["alias"] and _eia_uf(token["alias"]) != nominal:
+                    return None
+            rest = rest[token.end():]
+        # 数字之间必须有空格，杜绝把残余数字拼成另一种标注。
+        if rest and not rest[0].isspace() and rest[0].upper() not in "±JKM":
+            return None
+        rest = rest.lstrip()
+    return nominal
+
+
+def unresolved_cap_values(cap: dict[str, Any]) -> list[str]:
+    """只核对显式标注。PCB 未标明 Value 时不得补用库的默认值。"""
+    return [key for key in ("value", "pcb_value")
+            if cap.get(key) not in (None, "") and _parse_cap_nominal_uf(str(cap[key])) is None]
 
 
 def _match_mlcc(cap: dict[str, Any], catalog: Optional[list[dict[str, Any]]]) -> tuple[Optional[dict], list[str]]:
@@ -294,19 +331,42 @@ def _match_mlcc(cap: dict[str, Any], catalog: Optional[list[dict[str, Any]]]) ->
     return match, issues
 
 
+def _match_board_mlcc(
+    cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]],
+) -> tuple[Optional[dict], list[str]]:
+    match, issues = _match_mlcc(cap_info, catalog)
+    pcb = {k[4:]: v for k, v in cap_info.items() if k.startswith("pcb_")}
+    if not pcb:
+        return match, issues
+    issues.extend(f"PCB {msg}" for msg in _match_mlcc(pcb, catalog)[1])
+    for field in ("lcsc_part", "manufacturer_part", "device_name", "footprint"):
+        sch_text = str(cap_info.get(field) or "").strip().upper()
+        pcb_text = str(pcb.get(field) or "").strip().upper()
+        if not sch_text or not pcb_text:
+            continue
+        if field == "footprint":
+            sch_text, pcb_text = map(normalize_smd_footprint, (sch_text, pcb_text))
+        if sch_text != pcb_text:
+            issues.append(f"SCH/PCB {field} 冲突 {sch_text} / {pcb_text}")
+    sch_value, pcb_value = _parse_cap_nominal_uf(cap_info), _parse_cap_nominal_uf(pcb)
+    if sch_value is not None and pcb_value is not None and sch_value != pcb_value:
+        issues.append(f"SCH/PCB 标称容值冲突 {sch_value:g} / {pcb_value:g} uF")
+    return match, issues
+
+
 def validate_mlcc_identity(
     cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]] = None,
 ) -> list[str]:
     """列出器件身份的确定矛盾。未知容值由签核引擎转人工复核。"""
-    return _match_mlcc(cap_info, catalog)[1]
+    return _match_board_mlcc(cap_info, catalog)[1]
 
 
 def lookup_mlcc_catalog_entry(
     cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]] = None,
 ) -> Optional[dict[str, Any]]:
     """只有相互一致的物料证据才可引用对应偏压曲线。"""
-    match, issues = _match_mlcc(cap_info, catalog)
-    return None if issues else match
+    match, issues = _match_board_mlcc(cap_info, catalog)
+    return None if issues or unresolved_cap_values(cap_info) else match
 
 
 def trusted_catalog_lcsc(part: str) -> str | None:

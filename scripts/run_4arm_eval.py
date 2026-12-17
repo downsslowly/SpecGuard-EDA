@@ -41,7 +41,10 @@ def main() -> int:
     c_ok = report["arm_c"]["total_passed"] == report["arm_c"]["total_cases"]
     d_ok = report["arm_d"]["total_passed"] == report["arm_d"]["total_cases"]
     b_ok = report["arm_b"].get("blind_anonymous_verified") is True
-    return 0 if (c_ok and d_ok and b_ok) else 1
+    if not b_ok:
+        for reason in report["arm_b"].get("integrity_errors", []):
+            print(f"Arm B 匿名归档核验失败，{reason}")
+    return 0 if (report["ok"] and c_ok and d_ok and b_ok) else 1
 
 
 if __name__ == "__main__":
