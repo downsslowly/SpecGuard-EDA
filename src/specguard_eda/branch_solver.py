@@ -47,8 +47,9 @@ from specguard_eda.part_catalog import (
     lookup_mlcc_catalog_entry,
     normalize_smd_footprint,
     resolve_candidate_lcsc,
+    validate_mlcc_identity,
 )
-from specguard_eda.signoff_engine import evaluate_ldo_substitution
+from specguard_eda.signoff_engine import evaluate_ldo_substitution, installed_nominal_uf, output_cap_limit_uf
 
 # 仅当直接签核仅因以下外围可调项被拒时，才允许尝试外围阻容联合求解
 _PERIPHERAL_FIXABLE_CHECKS = frozenset({"cout_stability", "en_threshold"})
@@ -92,16 +93,9 @@ def _is_gnd_net(net: Optional[str], branch_gnd: Optional[str]) -> bool:
     return bool(_GND_NET_RE.match(net.strip()))
 
 
-def _component_nets(snapshot: BoardSnapshot, refdes: str) -> dict[str, str]:
-    comp = snapshot.components[refdes]
-    nets = dict(comp.pin_nets)
-    if refdes in snapshot.pcb_components:
-        nets.update(snapshot.pcb_components[refdes].pad_nets)
-    return nets
-
-
 def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]:
     """从 `.eprj3` 快照沿真实焊盘/引脚网络提取目标 LDO 的完整电源支路拓扑。"""
+    refdes = refdes.strip()
     ctx: RefdesContext = locate_refdes_context(snapshot, refdes)
     supply_net = ctx.supply_net
     output_net = ctx.output_net
@@ -122,7 +116,7 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
             list(dict.fromkeys(snapshot.pcb_components[c_ref].pad_nets.values()))
             if c_ref in snapshot.pcb_components else []
         )
-        c_nets = list(dict.fromkeys(_component_nets(snapshot, c_ref).values()))
+        c_nets = list(sch_nets)
         nom_uf = _parse_cap_nominal_uf(cap)
         fp_norm = normalize_smd_footprint(cap.get("footprint"))
         net_conflict = bool(cap.get("net_conflict", False))
@@ -178,7 +172,9 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
             n_ref = nb["refdes"]
             if not n_ref.upper().startswith("R") or en_net not in nb.get("shared_nets", []):
                 continue
-            r_nets = list(dict.fromkeys(_component_nets(snapshot, n_ref).values()))
+            if nb["net_conflict"]:
+                continue
+            r_nets = list(nb["sch_nets"])
             peer_nets = [n for n in r_nets if n != en_net]
             peer_net = peer_nets[0] if len(peer_nets) == 1 else None
             r_ohm = parse_resistance_ohm(nb.get("value"), nb.get("device_name"))
@@ -723,6 +719,22 @@ def solve_ldo_branch_substitution(
             else:
                 input_cap_notes.append("未在供电网络检测到对地输入去耦电容，建议核实前级本地退耦。")
 
+    max_cout = output_cap_limit_uf(candidate)
+    b_out_caps = (branch or {}).get("output_caps") or []
+    installed_cout = installed_nominal_uf(b_out_caps)
+    over_cout_max = max_cout is not None and any(
+        v is not None and v > max_cout
+        for v in (condition.cout_nominal_uf, condition.cout_effective_uf, installed_cout)
+    )
+    # 原始实板优先于求解时假设的外围组合；无实板时也要核对明确给出的支路身份。
+    placed_caps = (ctx.associated_caps if ctx is not None else [*(branch or {}).get("input_caps", []), *b_out_caps])
+    cap_errors = [
+        f"{cap['refdes']}：{issue}" for cap in placed_caps if cap.get("add_into_bom", True)
+        for issue in validate_mlcc_identity(cap, mlcc_cat)
+    ]
+    if cap_errors or over_cout_max:
+        direct_signoff.status = SignOffStatus.REJECT
+
     # Case 1: 直接替换已 PASS 且输入电容未违背手册下限
     if direct_signoff.status == SignOffStatus.PASS and not cin_blocked:
         return {
@@ -778,8 +790,11 @@ def solve_ldo_branch_substitution(
     if cin_blocked:
         rejected_ids.add("cin_min")
     intrinsic_blockers = sorted(rejected_ids - (_PERIPHERAL_FIXABLE_CHECKS | {"cin_min"}))
+    if cap_errors:
+        intrinsic_blockers.append("mlcc_identity")
     if intrinsic_blockers or branch is None:
         reasons = [
+            *cap_errors,
             f"存在器件本征硬越限（{', '.join(intrinsic_blockers)}），更换同封装外围阻容无法消除。"
             if intrinsic_blockers
             else "未关联 .eprj3 工程或支路拓扑，无法定位同封装外围器件进行联动求解。"
@@ -818,17 +833,9 @@ def solve_ldo_branch_substitution(
     # 区分 cout_stability 失败是否来自输出电容本身（还是仅因板上输入电容不足引起）
     req_eff_out = _param_min_uf(candidate, "cout_min_uf")
     req_nom_out = _param_min_uf(candidate, "cout_nominal_min_uf")
-    max_cout = None
-    p_cmax = candidate.params.get("cout_max_uf")
-    if p_cmax is not None and "cout_max_uf" not in candidate.missing_fields:
-        max_cout = quantity_in(p_cmax.max_value if p_cmax.max_value is not None else p_cmax.value, p_cmax.unit, "uF")
     p_cout = candidate.params.get("cout_min_uf")
     basis_txt = ((p_cout.condition or "") + " " + (p_cout.evidence.quote if p_cout and p_cout.evidence else "")).lower() if p_cout else ""
     strict_eff = bool(re.search(r">(?!=)|greater than(?! or equal)|(?<!不)大于(?!等于)", basis_txt))
-    over_cout_max = max_cout is not None and (
-        (condition.cout_nominal_uf is not None and condition.cout_nominal_uf > max_cout)
-        or (condition.cout_effective_uf is not None and condition.cout_effective_uf > max_cout)
-    )
     under_cout_min = (
         (req_eff_out is not None and condition.cout_effective_uf is not None and (
             (condition.cout_effective_uf <= req_eff_out) if strict_eff else (condition.cout_effective_uf < req_eff_out)
@@ -866,13 +873,13 @@ def solve_ldo_branch_substitution(
                         b_eff_sum = round(sum(b_effs), 4)
                         if (b_eff_sum <= req_eff_out) if strict_eff else (b_eff_sum < req_eff_out):
                             board_cout_blocked = True
-    need_cout_solve = ("cout_stability" in rejected_ids) and (over_cout_max or under_cout_min or board_cout_blocked or not cin_blocked)
+    need_cout_solve = over_cout_max or ("cout_stability" in rejected_ids and (under_cout_min or board_cout_blocked or not cin_blocked))
 
     if need_cout_solve:
         vout_v = condition.vout_expected_v
         if over_cout_max:
             unsolved_reasons.append(
-                f"输出轨电容（标称 {condition.cout_nominal_uf} µF / 有效 {condition.cout_effective_uf} µF）已超出手册推荐上限 {max_cout:g} µF，"
+                f"输出轨电容（实装 {installed_cout:g} µF / 声明标称 {condition.cout_nominal_uf} µF / 有效 {condition.cout_effective_uf} µF）已超出手册推荐上限 {max_cout:g} µF，"
                 "无法通过本地小封装 MLCC 替换消除整轨容值超限，请人工核查并削减输出轨大电容。"
             )
         elif req_eff_out is None or vout_v is None:

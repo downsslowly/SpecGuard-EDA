@@ -85,9 +85,56 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
 <details>
-<summary>点击展开更多 CLI 与 MCP 接入命令（18 个子命令 + 20 项 Agent/MCP 工具：含安全工作包络与基线风险反推、电源支路外围阻容联动求解、缺料条件齐套与多版本 BOM 协同优化、交互式多轮审查与免额外 SDK 的 Stdio MCP Server）</summary>
+<summary>展开 CLI 与 MCP 使用指南（18 个子命令，20 项 Agent / MCP 工具）</summary>
 
-CLI 共 **18 个子命令**（含 `branch-solve` 电源支路联合约束求解与多物料外围联动 ECO、`kit-optimize` 缺料条件下的条件齐套上界与多版本 BOM 协同优化、`envelope` 安全工作包络/原设计基线风险/联合可行域反推与 `mcp` 免额外 MCP SDK 依赖的 Stdio MCP Server），Agent 与 MCP 统一暴露 **20 项确定性工具**（含 `scan_board_risks`、`draft_operating_conditions`、`apply_manual_attestations`、`analyze_operating_envelope`、`solve_power_branch_eco`、`optimize_board_kitting`、`export_signoff_deliverables`、`get_session_audit_state`），所有签核、确认、ECO 与交付包均绑定对完整手册参数与板级布局敏感的唯一 `signoff_batch_id`，并由**宿主带外写盘确认门控**保护（默认 `allow_write_eco=False`，模型单独传 `user_confirmed=true` 无法绕过写盘拦截；`dry_run=true` 仅复制隔离工作副本并生成预检计划、不调用编辑器改盘；支持 `--allowed-dir` 目录白名单）。`branch-solve` 沿真实 `.eprj3` 电源支路自动识别输入/输出电容（严格匹配主器件地网回流与 `CIN` 下限/`COUT` 上限）与 EN 分压拓扑，区分 `DIRECT_PASS` / `JOINT_PASS_WITH_PERIPHERAL_ECO` / `INFEASIBLE` / `MANUAL_REVIEW` 四态，内置 25 条对照 `jlcpcb.com/partdetail` 逐条核验的同封装阻容参考目录（9 MLCC + 16 颗 1% 贴片电阻，支持 `--peripheral-catalog` 自定义覆盖，禁止同料号自替换），仅在器件本征硬指标全过且仅因外围电容或 EN 分压受阻时，在同封装不改走线拓扑约束下联算外围阻容升级并经确定性引擎二次签核复算后生成**结构化必备外围绑定**（`required_peripheral_plan`，涵盖位号/角色/目标 MPN/LCSC，在多物料 ECO 执行与拆分 BOM CSV 导出端逐项一致校验）的全有或全无多物料事务 ECO 计划（暂存目录 100% 断言通过后原子提升、失败自动清理不留半成品；配套受限正交旋角 `0°/90°/180°/270°` 且旧/新焊盘均正交下的同编号同网络旧焊盘中心点包含性验证）。`kit-optimize` 在严格服从逐位号电气 `PASS` 硬约束与物理外围焊位无冲突前提下（绝不因缺货或低价翻白 `REJECT` 或将 `MANUAL_REVIEW` 计入可交付数），联合求解单板多 BOM 变体与多板合单共享库存池的条件齐套上界（仅覆盖指定评估位号，假设其余 BOM 物料齐套）与含贴片损耗/MOQ×包装倍数/阶梯价断点的最优采购方案，并分离条件齐套上界与未解除原设计基线风险（含 LDO/MOSFET 板级身份溯源与未核验原件）的工程放行套数。`draft_operating_conditions` 支持传入 `original_part` 与 `candidate_part` 启用**基于约束支配与字段依赖的确定性追问剪枝**（自动剪除已被硬越限/本征冲突支配的零杠杆测量问题，如 Case 1 双位号追问剪枝率 `45.0%`、脚序本征冲突剪枝率 `100%`）；配套 `scripts/run_4arm_eval.py` 与 [`reports/eval_4arm/4arm_eval_matrix.md`](reports/eval_4arm/4arm_eval_matrix.md) 提供 Arm A（闭卷归档，词边界核对真实修订号）/ Arm B（严格匿名零跨题提示 `eval_case_01..08` 3 厂商 live 无工具盲测 `reports/eval_4arm/arm_b_blind_live/`，实测 `20/24` / `83.33%`、0 次非保守舍入，暴露缺 `Ta`/`CIN` 时的跨模型放行口径漂移；本组禁用工具未执行事务 ECO，早期 `arm_b_live/` 仅作历史记录保留）/ Arm C（纯确定性引擎）/ Arm D-Scripted（离线 20 工具会话回归，不含 `execute_sandbox_eco`；真实 8 厂商 11 模型自主调用归档于 `reports/benchmark_live/`，3 板活体 ECO 实证归档于 `reports/showcase/`）10 用例（6 核心 + 3 前沿 + 1 合成非目录版式防幻觉测试）一键复验。`scan` 离线遍历全板 BOM 并自动折叠无源件；`signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope`、`branch-solve`、`kit-optimize` 均支持 `--manual-evidence <json>`（人工留痕补证复用）；`signoff`/`eco`/`mosfet-signoff`/`mosfet-eco`/`compare`/`kit-optimize` 支持 `--pricing <json|csv>`（离线参考报价/库存，CSV 同步支持 JSON 编码 `price_breaks`）；`signoff`/`eco`/`mosfet-signoff`/`mosfet-eco` 四个命令及 Web ECO 沙箱（`POST /api/export-bom-csv`）支持导出标准单物料替换全板立创配单 CSV，联合外围升级自动拆出必备外围位号的立创配单 CSV 由 Agent `solve_power_branch_eco` → `export_signoff_deliverables` 与 Python API `render_lcsc_bom_csv` 导出（均严格校验替换目标位号不得为 DNP/`Add into BOM = no`）。
+### 从工程巡检到交付
+
+| 要做的事 | CLI 或工具 | 核验内容 |
+| --- | --- | --- |
+| 找到高风险位号 | `scan`、`scan_board_risks` | 离线遍历全板 BOM，折叠无源件，找出同料不同供电轨的位号。 |
+| 起草工况，减少追问 | `draft_operating_conditions` | 传入 `original_part` 和 `candidate_part` 后，按约束和字段依赖剪除无法改变结论的问题。Case 1 双位号从 24 问减至 13 问，剪枝率为 **`11/24 = 45.83%`**。脚序已确定冲突时，测量问题可全部剪除（`100%`）。 |
+| 复核原设计与候选 | `envelope`、`analyze_operating_envelope` | 反推安全工作包络和联合可行域，单列原设计的基线风险。 |
+| 判断能否联动换料 | `branch-solve`、`solve_power_branch_eco` | 分别读取原理图引脚和 PCB 焊盘网络，检查输入去耦、实装输出电容总量、同地网回流及 EN 分压。 |
+| 计算缺料时能交付几套 | `kit-optimize`、`optimize_board_kitting` | 分开报告条件齐套上界和工程放行套数。支持单板多版本 BOM 与多板合单共享库存。 |
+| 核对批次并导出 | `get_session_audit_state`、`export_signoff_deliverables` | 签核、确认、ECO 与交付包使用同一 `signoff_batch_id`，绑定完整手册参数和板级布局。重新签核后只关联本轮工单。 |
+
+### 支路求解的四种结论
+
+- **`DIRECT_PASS`** 单独替换主器件即可通过。
+- **`JOINT_PASS_WITH_PERIPHERAL_ECO`** 主器件本征指标通过，仅外围电容或 EN 分压受阻。求解器在同封装、走线拓扑不变的条件下选料，二次签核通过后生成联合计划。
+- **`INFEASIBLE`** 已确认越限、网络或身份矛盾，或给定约束下找不到可行的联动方案。
+- **`MANUAL_REVIEW`** 证据不足，需要工程师补证。
+
+内置 25 条对照 `jlcpcb.com/partdetail` 核验的阻容记录，含 9 款 MLCC 与 16 款 1% 贴片电阻。可用 `--peripheral-catalog` 覆盖求解目录。求解器禁止同料号自替换，检查 `CIN` 下限和 `COUT` 上限，并交叉核对料号、立创编号、封装与容值。
+
+### 写盘和齐套的放行条件
+
+1. **授权范围**　`mcp` 提供免额外 SDK 的 Stdio MCP Server，支持多轮审查和 `--allowed-dir` 目录白名单。默认 `allow_write_eco=False`，模型单独传入 `user_confirmed=true` 无法授权写盘。`dry_run=true` 仅复制隔离副本并生成预检计划。
+2. **目标身份**　自动执行 ECO 要求可信的 MPN 与立创编号绑定。联合计划的 `required_peripheral_plan` 逐项列出位号、角色、目标 MPN 和立创编号，执行与拆分 BOM 导出共用这些约束。DNP（`Add into BOM = no`）位号不得替换。
+3. **交付核验**　单料和多料事务先在暂存目录重开核验，按逐文件 SHA-256 清单原子提升，再复读最终副本。失败时清理半成品。换用不同库封装时，检查旧焊盘中心是否落在同编号、同网络的新焊盘铜区内，器件与焊盘旋角限于 `0°/90°/180°/270°`。
+4. **齐套范围**　只统计指定评估位号，假设其余 BOM 物料齐套。候选须逐位号 `PASS` 且外围焊位无冲突。`REJECT` 和 `MANUAL_REVIEW` 均不计入可交付套数。采购计算考虑贴片损耗、MOQ、包装倍数与阶梯价断点。保留原件还要核对 LDO / MOSFET 板级身份及未解除的基线风险。
+
+### 补证、报价和配单
+
+| 用途 | 支持的入口 |
+| --- | --- |
+| 人工留痕补证 | Agent 工具 `apply_manual_attestations`。CLI 的 `signoff`、`mosfet-signoff`、`compare`、`eco`、`mosfet-eco`、`envelope`、`branch-solve`、`kit-optimize` 可复用 `--manual-evidence <json>`。 |
+| 离线参考报价与库存 | `signoff`、`eco`、`mosfet-signoff`、`mosfet-eco`、`compare`、`kit-optimize` 支持 `--pricing`，可读 JSON 或 CSV。CSV 的 `price_breaks` 使用 JSON 编码。 |
+| 单料替换的全板立创配单 CSV | `signoff`、`eco`、`mosfet-signoff`、`mosfet-eco` 或 Web ECO 沙箱的 `POST /api/export-bom-csv`。 |
+| 联合升级的全板立创配单 CSV | Agent 依次调用 `solve_power_branch_eco` 和 `export_signoff_deliverables`，或使用 Python API `render_lcsc_bom_csv`。必备外围位号单独拆出。 |
+
+### 四组对照如何复验
+
+运行 `scripts/run_4arm_eval.py` 可复算[四组对照矩阵](reports/eval_4arm/4arm_eval_matrix.md)。共 10 个用例，含 6 个核心用例、3 个前沿用例和 1 个合成非目录版式防幻觉测试。各组覆盖范围见下表。
+
+| 组别 | 输入与证据边界 |
+| --- | --- |
+| Arm A | 闭卷归档，按词边界核对真实手册修订号。 |
+| Arm B | 3 家厂商各答 8 道匿名开卷题（`eval_case_01..08`），无跨题提示、无工具调用。指定字段匹配 **`20/24 = 83.33%`**，非保守舍入 0 次。缺少 `Ta` 或 `CIN` 时，不同模型的放行判断有分歧。正式复验要求[匿名原始归档](reports/eval_4arm/arm_b_blind_live/)，早期 `arm_b_live/` 仅作历史记录。本组未执行事务 ECO。 |
+| Arm C | 纯确定性引擎离线复算。 |
+| Arm D-Scripted | 在提供 20 项工具的会话中执行固定脚本，未调用 `execute_sandbox_eco`。另见 [8 家厂商 11 款模型自主调用记录](reports/benchmark_live/)和[三块板的真机 ECO 证据](reports/showcase/)。 |
+
+### 可复制的命令示例
 
 ```powershell
 # 作为标准 MCP Server 接入 Claude Code / Cursor / Codex / T3 Code（零额外依赖，默认只读+Dry-Run）
@@ -207,11 +254,23 @@ Case 5 是单独的 200 mA 热核验工况，耗散功率为 0.390 W，85°C 环
 
 | 位号 / 场景 | 候选器件（厂商） | 核心判定依据与量化裕量 | 签核结论 | 板级动作 |
 | :--- | :--- | :--- | :---: | :--- |
-| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐输入裕量 `+0.25 V`；`220 mA` 下 `Pd=0.429 W`，反推最高允许环温 `25.85 °C` | **PASS（仅 9 项电气）** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，布线指纹 `5ecc07febdf9` 零旁改，7/7 核验项（含 4 项重开硬断言） |
+| **U3 (`VIN≤5.25V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 推荐输入裕量 `+0.25 V`；`220 mA` 下 `Pd=0.429 W`，反推最高允许环温 `25.85 °C` | **PASS（仅 9 项电气）** | 沙箱副本精准替换 `U3`，BOM 拆分为 `1+1`，`v1.0.0` 归档布线指纹 `5ecc07febdf9`，零旁改，7/7 核验项（含 4 项重开硬断言） |
 | **U7 (`VIN≤5.80V`)** | `TLV75533PDBVR` (TI, `SBVS320D`) | 虽 `< 6.0V` 绝对最大值，但违反推荐上限 `5.50 - 5.80 = -0.30 V` | **REJECT** | 拦截并保留 `U7` 原件 `TPS7A2033PDBVR`，原工程字节零改动 |
 | **U7 (`VIN≤5.80V`)** | `AP2112K-3.3TRG1` (Diodes, `DS39724`) | 推荐输入上限 `+0.20 V` 通过，但缺 `candidate.cout_min_uf`、`tj_min`、`tj_max` | **MANUAL_REVIEW** | 保留 `U7` 原件，待补齐 3 项原厂证据后复核 |
 | **U7 (`VIN≤5.80V`)** | `RT9193-33GB` (Richtek, `DS9193-18`) | Pin 4 为 `BP`（噪声旁路）非 `NC` + 推荐上限 `5.50V` 越限 | **REJECT** | 双重拦截，自动输出 Pin 4 人工改版指引 |
 | **U3（缺 EN/有效电容）** | `TLV75533PDBVR` (TI) | 拒绝静默猜测，显式报告 `en_high_min_v`、`cout_effective_uf` 缺证 | **MANUAL_REVIEW** | 禁止改版，反问工程师补证 |
+
+**如何核对 Case 1 指纹**
+
+[历史 showcase](reports/showcase/final_verification.json) 的 `routeSHA256` 前 12 位为 `5ecc07febdf9`，采用 `v1.0.0` 的布线摘要算法。当前版本对数字写法和锁定状态做规范化，保留铺铜与填充的父子关系，并把封装焊盘几何纳入综合摘要。以下为当前算法对仓库内 **改前原板** 的实测值。
+
+| SHA-256 前 12 位 | 覆盖范围 |
+| --- | --- |
+| `e1eb5e1b278c` | `pcb_copper_digest`，走线、过孔与铺铜。 |
+| `e02f90b543cf` | `pcb_routing_digest`，在铜区摘要上加入各位号的封装焊盘几何。 |
+| `bcb22ea0d8a4` | `snapshot_fingerprint`，再绑定原理图、物料、引脚网络和 PCB 布局等签核信息。 |
+
+改前改后应使用同一算法复核。不同库封装可能改变综合摘要，需分别验证铜区、非目标器件及同名封装焊盘无漂移，并核对换库目标的同脚铜区包含性。
 
 #### 2) 功率 MOSFET 双路签核与 2 厂比选（[完整报告](reports/showcase/multi_vendor_compare/case2_mosfet_2vendors.md)）
 
@@ -261,10 +320,10 @@ Case 5 是单独的 200 mA 热核验工况，耗散功率为 0.390 W，85°C 环
 | :--- | :--- | :--- | :--- |
 | **器件品类与手册抽取** | LDO（6 份内置精调 + 非目录版式合成回归，覆盖 AP2210、XC6206、LM1117、AMS1117 四类布局）、功率 MOSFET（3 份精调 + 多封装隔离）、通用 IC（DC-DC/运放等 SI 单位自动换算 + Web UI 第三标签页 + `specguard generic-signoff` + `POST /api/pdf-search`） | 扫描图片版 PDF（无文字层 OCR）及非标准复杂跨页合并表可能留有缺证字段，引擎会诚实判 `MANUAL_REVIEW` 并交给工程师人工留痕补证 | 接入本地 OCR 与视觉表格结构解析，扩展 Buck/Boost、LDO 可调输出与隔离器专用模板 |
 | **热学与高频物理边界** | LDO 第 10 项结温热裕量 `thermal_tj` + 未填 `Ta` 时显示 **`PASS · 仅电气`** 与保守允许环温；MOSFET 高温 `ID`/`PD` 降额档匹配 + 高温 `25°C RDS(on)` 正温度系数温漂预警 | 稳态结温基于手册 JEDEC `RθJA` 估算，不替代整板 3D 热场仿真、瞬态热阻抗或高速 SI/PI/环路相位裕度仿真 | 引入自定义 PCB 铜皮面积修正 `RθJA` 与 MOSFET 开关损耗模型 |
-| **供应链报价与库存** | 内置快照和自备 JSON/CSV 仅支持 CNY，报价与器件身份分开。BOM 排除 `Add into BOM = no` 器件 | 价格、库存为离线参考。仅 5 个实板编号通过目录核验。`C6186` 只拦截与 `AMS1117-3.3` 冲突的绑定，导出仍带 `UNVERIFIED_USER_SKU` | 可另行接入授权报价服务 |
+| **供应链报价与库存** | 内置快照和自备 JSON/CSV 仅支持 CNY，报价与器件身份分开。BOM 排除 `Add into BOM = no` 器件 | 价格、库存为离线参考。可信目录覆盖 5 个主器件和 25 个外围器件的 MPN 与立创编号映射。`C6186` 只拦截与 `AMS1117-3.3` 冲突的绑定，导出仍带 `UNVERIFIED_USER_SKU` | 可另行接入授权报价服务 |
 | **测试环境与真机复现** | 本机离线回归见下文 | 4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。 | 真机 ECO 需连接嘉立创 EDA 专业版桌面端 |
 
-本地 `python -m pytest -q` 实测 **578 项通过，0 失败，0 跳过**。
+本地 `python -m pytest -q` 实测 **641 项通过，0 失败，0 跳过**。
 
 ---
 

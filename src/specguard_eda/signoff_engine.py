@@ -11,12 +11,12 @@ from .datasheet_evidence import (
     _CURRENT_EXCLUSIONS, _fallback_rated_load_current, dropout_current_ma, dropout_temperature, dropout_voltage_applies,
     quantity_in, rated_load_current,
 )
-from .eprj3_parser import _parse_cap_nominal_uf
+from .eprj3_parser import _parse_cap_nominal_uf, primary_topology_errors
 from .models import (
     CheckItemResult, DeviceSpecSheet, EngineerAttestation, EvidenceRef, OperatingCondition, RefdesContext,
     RefdesSignOffResult, SignOffStatus, SpecValueType,
 )
-from .part_catalog import DEFAULT_MLCC_CATALOG, estimate_mlcc_effective_uf, lookup_mlcc_catalog_entry
+from .part_catalog import DEFAULT_MLCC_CATALOG, estimate_mlcc_effective_uf, lookup_mlcc_catalog_entry, validate_mlcc_identity
 
 _MIN = SpecValueType.GUARANTEED_MIN
 _MAX = SpecValueType.GUARANTEED_MAX
@@ -404,6 +404,18 @@ def _enable(candidate, condition):
     return c.result("使能高、低两种驱动电平均满足手册阈值")
 
 
+def output_cap_limit_uf(candidate: DeviceSpecSheet) -> Optional[float]:
+    p = candidate.params.get("cout_max_uf")
+    if p is None or "cout_max_uf" in candidate.missing_fields:
+        return None
+    return quantity_in(p.max_value if p.max_value is not None else p.value, p.unit, "uF")
+
+
+def installed_nominal_uf(caps: list[dict]) -> float:
+    """未知容值单独报缺证，已知部分自身越限时仍须拒绝。"""
+    return math.fsum(v for cap in caps if (v := _parse_cap_nominal_uf(cap)) is not None)
+
+
 def _capacitor(candidate, condition, context=None):
     c = _Check("cout_stability", "输出电容稳定性下限", "uF")
     effective = c.board(condition, "cout_effective_uf", nonnegative=True)
@@ -438,33 +450,25 @@ def _capacitor(candidate, condition, context=None):
             c.gaps["condition.cout_effective_uf"] = "仅有标称电容量，需提供偏压、温度和容差降额后的有效值"
     # 核验输出电容不超过手册推荐上限 cout_max_uf（如 TLV755P/TPS7A20 上限 200 uF）
     cout_max_p = candidate.params.get("cout_max_uf")
-    if cout_max_p is not None and "cout_max_uf" not in candidate.missing_fields:
-        cout_max = quantity_in(
-            cout_max_p.max_value if cout_max_p.max_value is not None else cout_max_p.value,
-            cout_max_p.unit,
-            "uF",
-        )
-        if cout_max is not None:
-            if condition.cout_nominal_uf is not None and condition.cout_nominal_uf > cout_max:
-                c.cite(cout_max_p.evidence)
-                c.compare(cout_max, condition.cout_nominal_uf, "COUT_max - COUT_nominal", f"标称输出电容 {condition.cout_nominal_uf:g} uF 超出手册推荐上限 {cout_max:g} uF")
-            if effective is not None and effective > cout_max:
-                c.cite(cout_max_p.evidence)
-                c.compare(cout_max, effective, "COUT_max - COUT_effective", f"有效输出电容 {effective:g} uF 超出手册推荐上限 {cout_max:g} uF")
+    cout_max = output_cap_limit_uf(candidate)
+    if cout_max is not None:
+        if condition.cout_nominal_uf is not None and condition.cout_nominal_uf > cout_max:
+            c.cite(cout_max_p.evidence)
+            c.compare(cout_max, condition.cout_nominal_uf, "COUT_max - COUT_nominal", f"标称输出电容 {condition.cout_nominal_uf:g} uF 超出手册推荐上限 {cout_max:g} uF")
+        if effective is not None and effective > cout_max:
+            c.cite(cout_max_p.evidence)
+            c.compare(cout_max, effective, "COUT_max - COUT_effective", f"有效输出电容 {effective:g} uF 超出手册推荐上限 {cout_max:g} uF")
 
-    has_real_board_topology = bool(
-        context is not None
-        and context.refdes == condition.refdes
-        and context.schematic_component is not None
-        and (context.schematic_component.pin_nets or context.pcb_component is not None)
-    )
+    has_real_board_topology = bool(context and context.refdes == condition.refdes and context.has_board_topology)
+    if has_real_board_topology and not (context.supply_net and context.output_net and context.gnd_net):
+        c.failures.append("实板输入、输出或回流地网缺失，无法核实外围电容")
 
     # 当关联真实工程位号拓扑时，同步核验实板输出电容（防止 C2 设为 DNP 或改为 100nF 时仍被旧工况误放行）
     if (
         has_real_board_topology
         and context.output_net
         and context.gnd_net
-        and (minimum is not None or cout_nom_min is not None)
+        and (minimum is not None or cout_nom_min is not None or cout_max is not None)
     ):
         out_caps, out_conflicts = _active_caps_on_rail(
             context.associated_caps or [], context.output_net, context.gnd_net,
@@ -486,12 +490,16 @@ def _capacitor(candidate, condition, context=None):
                 f"输出轨 {context.output_net} 未检测到回流至同地网 {context.gnd_net} 且入 BOM 的有效输出电容（可能已设为 DNP 或接至异地网）",
             )
         else:
+            out_nom_total = installed_nominal_uf(out_caps)
+            if cout_max is not None and out_nom_total > cout_max:
+                c.cite(cout_max_p.evidence)
+                c.compare(cout_max, out_nom_total, "COUT_max - COUT_board_nom",
+                          f"实装输出电容标称合计 {out_nom_total:g} uF 超出手册推荐上限 {cout_max:g} uF")
             out_vals = [_parse_cap_nominal_uf(cap) for cap in out_caps]
             if any(v is None for v in out_vals):
                 unk = [cap.get("refdes", "?") for cap, v in zip(out_caps, out_vals) if v is None]
                 c.gaps["board.output_caps.value"] = f"板上输出电容 {unk} 标称容值无法解析，需人工核实"
             else:
-                out_nom_total = round(sum(float(v) for v in out_vals), 6)
                 if cout_nom_min is not None and out_nom_total < cout_nom_min - 1e-9:
                     if cout_nom_min_p is not None:
                         c.cite(cout_nom_min_p.evidence)
@@ -691,31 +699,19 @@ def _sources(original, candidate, condition, context):
     if context and context.refdes != condition.refdes:
         c.gaps["context.refdes"] = "工程上下文与工况位号不一致"
     elif context and context.schematic_component is not None:
-        if context.schematic_component.add_into_bom is False:
-            c.failures.append(f"板上主位号 {context.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行")
-        if context.pcb_component is not None:
-            sch_p = context.schematic_component.pin_nets
-            pcb_p = context.pcb_component.pad_nets
-            pin_conflicts = sorted(
-                p for p in (set(sch_p) & set(pcb_p))
-                if sch_p[p].strip().casefold() != pcb_p[p].strip().casefold()
-            )
-            if pin_conflicts:
-                c.failures.append(
-                    f"主位号 {context.refdes} 原理图与 PCB 引脚网络冲突（引脚 {pin_conflicts}），请先同步工程再签核"
-                )
+        errors = primary_topology_errors(context, "ldo")
         rail_nets = {n for n in (context.supply_net, context.output_net) if n}
-        cap_conflicts = [
-            cap["refdes"]
-            for cap in (context.associated_caps or [])
-            if cap.get("add_into_bom", True) is not False
-            and cap.get("net_conflict", False)
-            and any(n in rail_nets for n in (cap.get("shared_nets") or []))
-        ]
-        if cap_conflicts:
-            c.failures.append(
-                f"电源支路关联电容 {cap_conflicts} 存在原理图与 PCB 网络冲突（SCH/PCB 异网未同步），禁止签核放行"
-            )
+        for cap in context.associated_caps:
+            if not cap.get("add_into_bom", True) or not rail_nets.intersection(cap.get("shared_nets") or []):
+                continue
+            if cap.get("net_conflict"):
+                errors.append(f"支路电容 {cap['refdes']} 原理图与 PCB 网络缺失或冲突：{cap.get('net_integrity_issues')}")
+            for issue in validate_mlcc_identity(cap):
+                errors.append(f"支路电容 {cap['refdes']} 物料身份冲突：{issue}")
+        if errors:
+            # 支路求解和齐套均把板级证据矛盾视为不可豁免、不可通过换料修复。
+            c.check_id = "board_provenance"
+            c.failures.extend(errors)
     return c.result("完整料号、手册版本、额定值来源及位号工况已核对")
 
 
@@ -794,6 +790,8 @@ def evaluate_ldo_substitution(original: DeviceSpecSheet, candidate: DeviceSpecSh
         thermal_evaluated=thermal_evaluated, max_safe_ambient_c=safe_ambient, warnings=warnings,
         signoff_scope="electrical_and_thermal" if thermal_evaluated else "electrical_only_thermal_unverified",
         checks=checks, condition=condition, supply_net=ctx.supply_net if ctx else None,
+        board_cap_limits={key: param for key, param in candidate.params.items()
+                          if key.startswith(("cin_", "cout_")) and key not in candidate.missing_fields},
         output_net=ctx.output_net if ctx else None, en_net=ctx.en_net if ctx else None,
         gnd_net=ctx.gnd_net if ctx else None,
         associated_caps=[str(cap["refdes"]) for cap in ctx.associated_caps if cap.get("refdes")] if ctx else [],

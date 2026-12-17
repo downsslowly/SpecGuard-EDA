@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Optional
 
 from specguard_eda.datasheet_evidence import base_unit, quantity_in
+from specguard_eda.eprj3_parser import primary_topology_errors
 from specguard_eda.models import (
     CheckItemResult,
     DeviceSpecSheet,
@@ -142,6 +143,19 @@ def _ambient_limit(sheet: DeviceSpecSheet, key: str, ambient: float | None) -> t
     return None, f"candidate.{key}.steady_state 缺少 TA {'=' if ambient is None else '>='} {required:g} °C 的稳态额定值"
 
 
+def _check_board_context(context: Optional[RefdesContext], refdes: str, category: str) -> list[CheckItemResult]:
+    if context is None:
+        return []
+    if context.refdes.strip() != refdes.strip():
+        errors = ["工程上下文与工况位号不一致"]
+    else:
+        errors = primary_topology_errors(context, category)
+    return [CheckItemResult(
+        check_id="board_provenance", title="板上原件入 BOM 与网络核验",
+        status=SignOffStatus.REJECT, reason="。".join(errors),
+    )] if errors else []
+
+
 def evaluate_mosfet_substitution(
     original: DeviceSpecSheet,
     candidate: DeviceSpecSheet,
@@ -151,18 +165,7 @@ def evaluate_mosfet_substitution(
     """功率 MOSFET（N/P 沟道）逐位号确定性三态签核引擎（7 项独立约束）。"""
     checks: list[CheckItemResult] = []
     checks.append(_check_package_and_pinout(original, candidate))
-    if (
-        context is not None
-        and context.refdes == condition.refdes
-        and context.schematic_component is not None
-        and context.schematic_component.add_into_bom is False
-    ):
-        checks.insert(0, CheckItemResult(
-            check_id="board_provenance",
-            title="板上原件入 BOM 身份核验",
-            status=SignOffStatus.REJECT,
-            reason=f"板上主位号 {context.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行",
-        ))
+    checks.extend(_check_board_context(context, condition.refdes, "mosfet"))
     identity_gaps = [f"{role}.part_number" for role, spec in (("original", original), ("candidate", candidate))
                      if not spec.part_number.strip() or "part_number" in spec.missing_fields]
     if identity_gaps:
@@ -368,7 +371,7 @@ def evaluate_mosfet_substitution(
     if review:
         notes.append("待补证项 " + "、".join(review))
 
-    ctx = context if context and context.refdes == condition.refdes else None
+    ctx = context if context and context.refdes.strip() == condition.refdes.strip() else None
     # 映射到统一 RefdesSignOffResult（复用全部报告、CLI 与事务 ECO 链路）
     compat_cond = OperatingCondition(
         refdes=condition.refdes,
@@ -491,18 +494,7 @@ def evaluate_generic_substitution(
 ) -> RefdesSignOffResult:
     """任意 IC 品类通用确定性三态签核引擎（DC-DC / 运放 / 电平转换 / TVS / 比较器等）。"""
     checks: list[CheckItemResult] = [_check_package_and_pinout(original, candidate)]
-    if (
-        context is not None
-        and context.refdes == condition.refdes
-        and context.schematic_component is not None
-        and context.schematic_component.add_into_bom is False
-    ):
-        checks.insert(0, CheckItemResult(
-            check_id="board_provenance",
-            title="板上原件入 BOM 身份核验",
-            status=SignOffStatus.REJECT,
-            reason=f"板上主位号 {context.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行",
-        ))
+    checks.extend(_check_board_context(context, condition.refdes, "generic"))
 
     for role, sheet in (("original", original), ("candidate", candidate)):
         for key in ("pinout", "package_pin_count"):
@@ -608,7 +600,7 @@ def evaluate_generic_substitution(
     if review:
         notes.append("待补证项 " + "、".join(review))
 
-    ctx = context if context and context.refdes == condition.refdes else None
+    ctx = context if context and context.refdes.strip() == condition.refdes.strip() else None
     return RefdesSignOffResult(
         refdes=condition.refdes,
         original_part=original.part_number,

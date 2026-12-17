@@ -192,6 +192,14 @@ class GenericOperatingCondition(BaseModel):
     constraints: list[GenericConstraint] = Field(default_factory=list)
     source_note: str = "user_declared"
 
+    @field_validator("refdes")
+    @classmethod
+    def _strip_refdes(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("refdes 不能为空")
+        return s
+
 
 class CheckItemResult(BaseModel):
     """单条电气/封装适配核验项的定量判定结果。"""
@@ -234,6 +242,8 @@ class RefdesSignOffResult(BaseModel):
     project_fingerprint: Optional[str] = None
     board_uuid: Optional[str] = None
     required_peripheral_plan: list[dict[str, Any]] = Field(default_factory=list)
+    # 仅保留交付复核所需的原签核电容边界，避免重读已变化的手册或丢失人工核验证据。
+    board_cap_limits: dict[str, SpecParameter] = Field(default_factory=dict)
 
 
 class ComponentInstance(BaseModel):
@@ -271,6 +281,8 @@ class PcbComponentSnapshot(BaseModel):
     rotation: Optional[float] = None
     layer: Optional[str] = None
     pad_nets: dict[str, str] = Field(default_factory=dict)
+    pad_geometries: list[dict[str, Any]] = Field(default_factory=list)
+    footprint_pad_digest: str = ""
 
 
 class BoardSnapshot(BaseModel):
@@ -290,6 +302,7 @@ class BoardSnapshot(BaseModel):
     pcb_track_count: int = 0
     pcb_via_count: int = 0
     pcb_copper_count: int = 0
+    pcb_copper_digest: str = ""
     pcb_routing_digest: str = ""
 
 
@@ -299,6 +312,10 @@ class RefdesContext(BaseModel):
     refdes: str
     schematic_component: ComponentInstance
     pcb_component: Optional[PcbComponentSnapshot] = None
+    sch_pin_nets: dict[str, str] = Field(default_factory=dict)
+    pcb_pad_nets: dict[str, str] = Field(default_factory=dict)
+    net_integrity_issues: list[dict[str, Any]] = Field(default_factory=list)
+    net_conflict: bool = False
     pin_nets: dict[str, str] = Field(default_factory=dict)
     supply_net: Optional[str] = None
     output_net: Optional[str] = None
@@ -309,6 +326,11 @@ class RefdesContext(BaseModel):
     drain_net: Optional[str] = None
     associated_caps: list[dict[str, Any]] = Field(default_factory=list)
     associated_neighbors: list[dict[str, Any]] = Field(default_factory=list)
+
+    @property
+    def has_board_topology(self) -> bool:
+        comp = self.schematic_component
+        return bool(comp.pin_names or comp.pin_nets or self.pcb_component is not None)
 
 
 class EcoAuditReport(BaseModel):

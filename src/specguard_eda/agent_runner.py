@@ -38,6 +38,7 @@ from specguard_eda.eprj3_parser import (
 from specguard_eda.kitting_optimizer import (
     build_inventory_from_pricing_catalog,
     build_kitting_placements_from_compare_report,
+    ldo_baseline_blocks_original,
     optimize_multi_board_kitting,
     optimize_single_board_kitting,
 )
@@ -682,6 +683,8 @@ class SpecGuardToolSession:
         self._last_eco_report_obj: Optional[EcoAuditReport] = None
         self._last_eco_signoff_keys: list[SignoffKey] = []
         self._last_eco_batch_id: Optional[str] = None
+        self._signoff_run_seq = 0
+        self._last_eco_signoff_run_seq: Optional[int] = None
         self._last_signoff_trace_start_idx: int = 0
         self.tool_trace: list[dict[str, Any]] = []
         self.allowed_base_dirs = [Path(d).resolve() for d in (allowed_base_dirs or [])]
@@ -776,6 +779,11 @@ class SpecGuardToolSession:
                     self._last_signoff_keys = []
                     self._last_signoff_failed = True
                     self.last_signoff_batch_id = None
+                    self.last_eco_report = None
+                    self._last_eco_report_obj = None
+                    self._last_eco_signoff_keys = []
+                    self._last_eco_batch_id = None
+                    self._last_eco_signoff_run_seq = None
                     self._last_signoff_meta = {}
                     self._last_signoff_trace_start_idx = len(self.tool_trace)
                 result = handler_map[tool_name](_raw_args)
@@ -836,6 +844,10 @@ class SpecGuardToolSession:
                     "lcsc_part": ctx.schematic_component.lcsc_part,
                     "footprint": ctx.schematic_component.footprint,
                     "pin_nets": ctx.pin_nets,
+                    "sch_pin_nets": ctx.sch_pin_nets,
+                    "pcb_pad_nets": ctx.pcb_pad_nets,
+                    "net_conflict": ctx.net_conflict,
+                    "net_integrity_issues": ctx.net_integrity_issues,
                     "supply_net": ctx.supply_net,
                     "output_net": ctx.output_net,
                     "en_net": ctx.en_net,
@@ -1481,7 +1493,7 @@ class SpecGuardToolSession:
                     require_thermal_check=bool(args.get("require_thermal_check", False)),
                 )
                 ob = env.get("original_baseline") or {}
-                if "board_provenance" in (ob.get("failed_checks") or []):
+                if ldo_baseline_blocks_original(ob):
                     prov_blocked.add(ref_s)
                 if ob.get("has_baseline_risk"):
                     baseline_risk_map[ref_s] = (True, list(ob.get("baseline_risk_notes") or []))
@@ -1601,6 +1613,12 @@ class SpecGuardToolSession:
         return payload
 
     def _tool_export_signoff_deliverables(self, args: dict[str, Any]) -> dict[str, Any]:
+        out_dir = self._check_path_allowed(args["out_dir"])
+        if out_dir is None:
+            raise ValueError("导出目录不能为空")
+        # 只清理指定目录下的受管文件。签核失败、关选项或渲染中断均不能留下上一批结果。
+        for name in ("signoff_report.md", "eco_order.md", "signoff_audit.html", "split_bom_lcsc.csv", "agent_trace.json"):
+            (out_dir / name).unlink(missing_ok=True)
         if self._last_signoff_failed:
             return {
                 "ok": False,
@@ -1609,7 +1627,6 @@ class SpecGuardToolSession:
         results = self.last_signoff_results
         if not results or not self.last_signoff_batch_id:
             return {"ok": False, "error": "当前会话尚无有效签核批次，请先完成签核再导出交付包"}
-        out_dir = self._check_path_allowed(args["out_dir"]) or Path(args["out_dir"]).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
 
         inferred_project = (
@@ -1631,6 +1648,7 @@ class SpecGuardToolSession:
                 self._last_eco_report_obj is not None
                 and self._last_eco_batch_id is not None
                 and self._last_eco_batch_id == self.last_signoff_batch_id
+                and self._last_eco_signoff_run_seq == self._signoff_run_seq
             )
             else None
         )
@@ -1646,9 +1664,6 @@ class SpecGuardToolSession:
             if eco_obj is not None:
                 eco_md_path.write_text(render_eco_order_markdown(eco_obj), encoding="utf-8")
                 written["eco_markdown"] = str(eco_md_path)
-            elif eco_md_path.exists():
-                # 防止复用同一输出目录时残留上一签核批次的陈旧工程指令
-                eco_md_path.unlink()
 
         if bool(args.get("include_html", True)):
             html_path = out_dir / "signoff_audit.html"
@@ -1798,6 +1813,7 @@ class SpecGuardToolSession:
         applied_overrides: Optional[list[dict[str, Any]]] = None,
         policy: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
+        self._signoff_run_seq += 1
         if snap is not None:
             apply_board_provenance_gate(snap, results)
         project = Path(snap.project_dir).resolve() if snap else None
@@ -2029,6 +2045,7 @@ class SpecGuardToolSession:
         self._last_eco_report_obj = report
         self._last_eco_signoff_keys = list(self._last_signoff_keys)
         self._last_eco_batch_id = self.last_signoff_batch_id
+        self._last_eco_signoff_run_seq = self._signoff_run_seq
 
         written_reports: dict[str, str] = {}
         if args.get("report_dir"):

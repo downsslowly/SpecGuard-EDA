@@ -136,7 +136,7 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
                     part = periph_spec["to_part"] or measured_part
                     if not part:
                         raise ValueError(f"联合签核外围位号 {ref} 缺少目标料号")
-                    code = periph_spec["to_lcsc"] or measured_code or ""
+                    code = resolve_candidate_lcsc(part, periph_spec["to_lcsc"] or measured_code or None) or ""
                     if measured_code and code and code.upper() != measured_code.upper():
                         raise ValueError("导出的外围立创编号与重开实测 BOM 不符")
                     if measured_part and measured_part.casefold() != part.casefold():
@@ -157,8 +157,6 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
                     notes.append(basis)
                     if not code:
                         notes.append("目标立创编号待补")
-                    elif not is_verified_catalog_lcsc(part, code):
-                        notes.append("UNVERIFIED_USER_SKU")
                     if result is None or result.thermal_evaluated is None and not result.signoff_scope:
                         notes.append("历史记录未声明热学范围")
                     elif result.signoff_scope == "ambient_25c_only_unverified_high_temp":
@@ -170,6 +168,12 @@ def render_lcsc_bom_csv(snapshot: BoardSnapshot, signoff_results: list[RefdesSig
                             notes.append(f"仅电气初筛(结温未核,Ta≤{result.max_safe_ambient_c:.2f}°C)")
                         else:
                             notes.append("仅电气初筛(结温未核)")
+                if code and not is_verified_catalog_lcsc(part, code):
+                    notes.append("UNVERIFIED_USER_SKU")
+                if eco_report is not None:
+                    expected = eco_report.diffs.get("expected_after_parts", {}).get(ref)
+                    if expected and (part.casefold() != expected["part"].casefold() or code != expected["lcsc"]):
+                        raise ValueError(f"{ref} 导出物料与 ECO 预检目标不符")
             elif result:
                 notes.append(basis if result.status == SignOffStatus.PASS else result.status.value)
             if result:

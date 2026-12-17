@@ -1630,6 +1630,11 @@ def optimize_multi_board_kitting(
     }
 
 
+def ldo_baseline_blocks_original(baseline: dict[str, Any]) -> bool:
+    """保留原件也必须满足板级身份、网络和电容硬约束，确认基线风险不能豁免这些拒绝项。"""
+    return not {"board_provenance", "cout_stability"}.isdisjoint(baseline.get("failed_checks") or ())
+
+
 def build_kitting_placements_from_compare_report(
     compare_report: dict[str, Any],
     *,
@@ -1638,7 +1643,7 @@ def build_kitting_placements_from_compare_report(
 ) -> list[dict[str, Any]]:
     """将 `compare_candidates` 确定性多候选比选报告直接转换为齐套求解器输入 placements。
 
-    物理板级身份不成立的位号（`provenance_blocked_refdes`，如电容 C2 冒充 LDO）直接置 `original_allowed=False`，
+    板级身份、网络或实装电容硬约束失效的位号（`provenance_blocked_refdes`）直接置 `original_allowed=False`，
     即使显式传 `acknowledge_baseline_risks=True` 也严禁放行。
     """
     orig_part = str(compare_report["orig_part"])

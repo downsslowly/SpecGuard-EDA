@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
+from specguard_eda.part_catalog import _parse_cap_nominal_uf, validate_mlcc_identity
 from specguard_eda.models import (
     BoardSnapshot,
     ComponentInstance,
@@ -304,12 +305,18 @@ def _extract_schematic_page(
             mir = bool(cbody.get("isMirror") or False)
             sym_uuid = str(merged.get("Symbol") or "")
             part_id = str(cbody.get("partId") or "")
+            # 同符号换料后实例可能改用新 MPN 前缀。只有唯一、同单元编号的符号可沿用其 SCH 几何。
+            pins = symbol_pins.get(sym_uuid, [])
+            units = {sp["partId"] for sp in pins if sp["partId"]}
+            if part_id and part_id not in units and len(units) == 1:
+                unit = next(iter(units))
+                if "." in part_id and part_id.rpartition(".")[2] == unit.rpartition(".")[2]:
+                    part_id = unit
+            pins = [sp for sp in pins if not part_id or not sp["partId"] or sp["partId"] == part_id]
 
             pin_nets: dict[str, str] = {}
             pin_names: dict[str, str] = {}
-            for sp in symbol_pins.get(sym_uuid, []):
-                if part_id and sp.get("partId") and sp["partId"] != part_id:
-                    continue
+            for sp in pins:
                 pnum = sp["number"]
                 pin_names[pnum] = sp["name"]
                 wx, wy = _transform_pin(cx, cy, rot, mir, sp["x"], sp["y"])
@@ -323,9 +330,7 @@ def _extract_schematic_page(
 
             # 提取该器件实例上显式标注的 NO_CONNECT 引脚映射（pin_number -> pin_name）
             no_connect_pins: dict[str, str] = {}
-            for sp in symbol_pins.get(sym_uuid, []):
-                if part_id and sp.get("partId") and sp["partId"] != part_id:
-                    continue
+            for sp in pins:
                 p_elem_id = f"{cid}-{sp['id']}"
                 pin_inst_attrs = attrs_by_parent.get(p_elem_id, {})
                 nc_val = str(pin_inst_attrs.get("NO_CONNECT") or "").strip().lower()
@@ -360,11 +365,40 @@ def _extract_schematic_page(
     return components, nets
 
 
+def _geometry(value: Any) -> Any:
+    """去除编辑器锁定状态和无意义的数字写法差异，不舍入几何坐标。"""
+    if isinstance(value, dict):
+        return {key: _geometry(v) for key, v in value.items() if key != "locked"}
+    if isinstance(value, list):
+        return [_geometry(v) for v in value]
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _geometry_digest(value: Any) -> str:
+    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _record_id(rid: Any) -> Any:
+    if isinstance(rid, str) and rid.startswith("["):
+        try:
+            return json.loads(rid)
+        except json.JSONDecodeError:
+            pass
+    return rid
+
+
 def _extract_pcb_file(
     docs: V3Documents,
 ) -> tuple[dict[str, PcbComponentSnapshot], int, int, int, str]:
     """解析单个 `.epcb2` 文件，提取所有器件的坐标、封装、权威 `pad→net` 映射及布线几何指纹。"""
     device_meta: dict[str, dict[str, Any]] = {}
+    footprint_pads: dict[str, list[dict[str, Any]]] = {}
     footprint_titles: dict[str, str] = {}
     for (doc_type, doc_uuid), recs in docs.items():
         if doc_type == "DEVICE":
@@ -372,6 +406,10 @@ def _extract_pcb_file(
                 if rt == "META" and isinstance(body, dict):
                     device_meta[doc_uuid] = body
         elif doc_type == "FOOTPRINT":
+            footprint_pads[doc_uuid] = sorted(
+                (_geometry(body) for (rt, _), (_, _, body) in recs.items()
+                 if rt == "PAD" and isinstance(body, dict)), key=_canonical_json,
+            )
             for (rt, _), (_, _, body) in recs.items():
                 if rt == "META" and isinstance(body, dict):
                     title = body.get("title") or body.get("name")
@@ -391,6 +429,11 @@ def _extract_pcb_file(
         attrs_by_parent: dict[str, dict[str, Any]] = {}
         raw_comps: dict[str, dict[str, Any]] = {}
         pad_nets_by_comp: dict[str, dict[str, str]] = {}
+        # 先按几何与电气属性签名，再绑定填充结果。图元 ID 仅用作本文件内的外键。
+        pours = {
+            str(rid): _geometry_digest(_geometry(body))
+            for (rt, _), (_, rid, body) in recs.items() if rt == "POUR" and isinstance(body, dict)
+        }
 
         for (rt, id_key), (_, rid, body) in recs.items():
             if body is None:
@@ -403,16 +446,11 @@ def _extract_pcb_file(
                 raw_comps[str(rid)] = body
             elif rt == "PAD_NET" and isinstance(body, dict):
                 # id 格式: ["PAD_NET", comp_primitive_id, pad_number, pad_elem_id]（V3 中通常以 JSON 字符串存储）
-                rid_parsed = rid
-                if isinstance(rid, str) and rid.startswith("["):
-                    try:
-                        rid_parsed = json.loads(rid)
-                    except json.JSONDecodeError:
-                        rid_parsed = rid
+                rid_parsed = _record_id(rid)
                 if isinstance(rid_parsed, list) and len(rid_parsed) >= 3:
                     comp_pid = str(rid_parsed[1])
                     pad_num = str(rid_parsed[2])
-                    pnet = str(body.get("padNet") or "")
+                    pnet = str(body.get("padNet") or "").strip()
                     if pnet:
                         pad_nets_by_comp.setdefault(comp_pid, {})[pad_num] = pnet
             elif rt in PCB_ROUTING_TYPES and isinstance(body, dict):
@@ -423,18 +461,23 @@ def _extract_pcb_file(
                 elif rt in ("POUR", "POURED", "POLY", "COPPER", "REGION", "FILL"):
                     copper_count += 1
                 # 仅哈希物理铜皮几何、层、宽与网络；忽略编辑器 importChanges 对未动走线重生成的随机图元 UUID 及无向直线端点互换
-                canon_body = dict(body)
+                canon_body = _geometry(body)
+                parent = ""
+                if rt == "POURED":
+                    parts = _record_id(rid)
+                    parent_id = str(parts[1]) if isinstance(parts, list) and len(parts) >= 2 else str(rid)
+                    parent = pours.get(parent_id, f"ORPHAN_POUR:{parent_id}")
                 if (
                     rt in ("LINE", "TRACK")
                     and all(k in canon_body for k in ("startX", "startY", "endX", "endY"))
                     and all(isinstance(canon_body[k], (int, float)) for k in ("startX", "startY", "endX", "endY"))
                 ):
-                    p1 = (float(canon_body["startX"]), float(canon_body["startY"]))
-                    p2 = (float(canon_body["endX"]), float(canon_body["endY"]))
+                    p1 = (canon_body["startX"], canon_body["startY"])
+                    p2 = (canon_body["endX"], canon_body["endY"])
                     if p2 < p1:
-                        canon_body["startX"], canon_body["startY"] = body["endX"], body["endY"]
-                        canon_body["endX"], canon_body["endY"] = body["startX"], body["startY"]
-                routing_canonical.append((rt, "", json.dumps(canon_body, sort_keys=True, ensure_ascii=False)))
+                        canon_body["startX"], canon_body["startY"] = p2
+                        canon_body["endX"], canon_body["endY"] = p1
+                routing_canonical.append((rt, parent, _canonical_json(canon_body)))
 
         for cid, cbody in raw_comps.items():
             inst_attrs = attrs_by_parent.get(cid, {})
@@ -466,6 +509,7 @@ def _extract_pcb_file(
             )
             lcsc = str(merged.get("Supplier Part") or d_attrs.get("Supplier Part") or "").strip() or None
 
+            pads = footprint_pads.get(fp_uuid, [])
             pcb_comps[des] = PcbComponentSnapshot(
                 primitive_id=cid,
                 refdes=des,
@@ -478,16 +522,11 @@ def _extract_pcb_file(
                 rotation=round(float(cbody.get("angle") or 0), 4),
                 layer=str(cbody.get("layerId") or ""),
                 pad_nets=dict(sorted(pad_nets_by_comp.get(cid, {}).items())),
+                pad_geometries=pads,
+                footprint_pad_digest=_geometry_digest(pads),
             )
 
-    routing_canonical.sort()
-    h = hashlib.sha256()
-    for item in routing_canonical:
-        h.update("|".join(item).encode("utf-8"))
-        h.update(b"\n")
-    digest = h.hexdigest()
-
-    return pcb_comps, track_count, via_count, copper_count, digest
+    return pcb_comps, track_count, via_count, copper_count, _geometry_digest(sorted(routing_canonical))
 
 
 def select_pcb(pcbs: list[dict[str, Any]], board_name: Optional[str] = None) -> dict[str, Any]:
@@ -595,7 +634,7 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
     all_pcb_comps: dict[str, PcbComponentSnapshot] = {}
     pcb_files_rel: list[str] = []
     total_tracks = total_vias = total_copper = 0
-    pcb_digests: list[str] = []
+    copper_digest = ""
 
     for epcb in pcb_files:
         docs = parse_v3_log_file(epcb)
@@ -604,19 +643,9 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
         if pcb_files_rel or sum(kind == "PCB" for kind, _ in docs) != 1:
             raise ValueError(f"PCB 源文件中的文档 UUID 绑定存在歧义（{pcb_uuid}）")
         pcb_files_rel.append(str(epcb.relative_to(pdir)))
-        all_pcb_comps, total_tracks, total_vias, total_copper, dg = _extract_pcb_file(docs)
-        pcb_digests.append(f"{epcb.name}:{dg}")
+        all_pcb_comps, total_tracks, total_vias, total_copper, copper_digest = _extract_pcb_file(docs)
     if pcb_uuid and not pcb_files_rel:
         raise ValueError(f"未找到索引指定的 PCB 源文件（{pcb_uuid}）")
-
-    # 若原理图某器件 pin_nets 缺失而 PCB PAD_NET 有权威网络，回填补齐
-    for refdes, comp in all_components.items():
-        pcomp = all_pcb_comps.get(refdes)
-        if pcomp and pcomp.pad_nets:
-            for pad_num, net_name in pcomp.pad_nets.items():
-                if pad_num not in comp.pin_nets:
-                    comp.pin_nets[pad_num] = net_name
-                    all_nets.setdefault(net_name, []).append(f"{refdes}.{pad_num}")
 
     # 去重并排序网络端点
     all_nets = {k: sorted(set(v)) for k, v in sorted(all_nets.items())}
@@ -629,7 +658,8 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
             part_key = f"{part_key} ({comp.lcsc_part})"
         bom_groups.setdefault(part_key, []).append(refdes)
 
-    combined_digest = hashlib.sha256("\n".join(pcb_digests).encode("utf-8")).hexdigest() if pcb_digests else ""
+    pad_digests = [(ref, pc.footprint_pad_digest) for ref, pc in sorted(all_pcb_comps.items())]
+    combined_digest = _geometry_digest([copper_digest, pad_digests]) if copper_digest else ""
 
     return BoardSnapshot(
         project_dir=str(pdir),
@@ -646,8 +676,52 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
         pcb_track_count=total_tracks,
         pcb_via_count=total_vias,
         pcb_copper_count=total_copper,
+        pcb_copper_digest=copper_digest,
         pcb_routing_digest=combined_digest,
     )
+
+
+def analyze_component_net_integrity(
+    comp: ComponentInstance, pcomp: Optional[PcbComponentSnapshot],
+) -> list[dict[str, Any]]:
+    """只比较两侧独立的非空网络证据。两侧均未连线的 NC 引脚不构成失步。"""
+    if pcomp is None:
+        return []
+    sch, pcb = comp.pin_nets, pcomp.pad_nets
+    issues = []
+    for pin in sorted(sch.keys() | pcb.keys()):
+        snet, pnet = (sch.get(pin) or "").strip(), (pcb.get(pin) or "").strip()
+        if snet != pnet:
+            reason = "MISSING_SCH_NET" if not snet else "MISSING_PCB_NET" if not pnet else "NET_CONFLICT"
+            issues.append({"pin": pin, "sch_net": snet or None, "pcb_net": pnet or None, "reason": reason})
+    return issues
+
+
+def primary_topology_errors(ctx: RefdesContext, category: str) -> list[str]:
+    """仅对真实拓扑检查关键端子。通用 IC 按符号明确声明的电源和地脚检查。"""
+    comp = ctx.schematic_component
+    errors = []
+    if not comp.add_into_bom:
+        errors.append(f"板上主位号 {ctx.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行")
+    if not ctx.has_board_topology:
+        return errors
+    issues = analyze_component_net_integrity(comp, ctx.pcb_component) or ctx.net_integrity_issues
+    if issues or ctx.net_conflict:
+        errors.append(f"主位号 {ctx.refdes} 原理图与 PCB 引脚网络缺失或冲突：{issues}")
+    if category == "ldo":
+        missing = [name for name in ("supply_net", "output_net", "gnd_net") if not getattr(ctx, name)]
+    elif category == "mosfet":
+        missing = [name for name in ("gate_net", "source_net", "drain_net") if not getattr(ctx, name)]
+    else:
+        required = {"VIN", "VCC", "VDD", "GND", "VSS", "AGND", "PGND", "VOUT"}
+        # 通用入口也可能用于 LDO；只在符号明确具有 IN/GND/OUT 时要求这对引脚。
+        if {"IN", "GND", "OUT"} <= {name.strip().upper() for name in comp.pin_names.values()}:
+            required.update(("IN", "OUT"))
+        missing = [name for pin, name in comp.pin_names.items()
+                   if name.strip().upper() in required and not (comp.pin_nets.get(pin) or "").strip()]
+    if missing:
+        errors.append(f"主位号 {ctx.refdes} 缺失关键网络 {', '.join(missing)}，无法确认有效连接与回流")
+    return errors
 
 
 def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
@@ -661,16 +735,15 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
     comp = snapshot.components[refdes]
     pcomp = snapshot.pcb_components.get(refdes)
 
-    # 优先用 PCB 权威 pad_nets 与原理图 pin_nets 合并
+    issues = analyze_component_net_integrity(comp, pcomp)
+    # 派生拓扑以原理图为准，PCB 证据只参与独立核验，不能修补断线。
     pin_nets = dict(comp.pin_nets)
-    if pcomp:
-        pin_nets.update(pcomp.pad_nets)
 
     supply_net = output_net = en_net = gnd_net = None
     gate_net = source_net = drain_net = None
 
     # 识别是否为功率 MOSFET（存在 G/GATE、S/SOURCE、D/DRAIN 三端引脚定义）
-    pin_fn_by_num = {pnum: (comp.pin_names.get(pnum) or "").strip().upper() for pnum in pin_nets}
+    pin_fn_by_num = {pnum: (comp.pin_names.get(pnum) or "").strip().upper() for pnum in comp.pin_names}
     mos_g = next((p for p, fn in pin_fn_by_num.items() if fn in ("G", "GATE")), None)
     mos_s = next((p for p, fn in pin_fn_by_num.items() if fn in ("S", "SOURCE")), None)
     mos_d = next((p for p, fn in pin_fn_by_num.items() if fn in ("D", "DRAIN")), None)
@@ -695,10 +768,9 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
                 if other_ref == refdes:
                     continue
                 other_comp = snapshot.components[other_ref]
-                o_nets_map = dict(other_comp.pin_nets)
-                if other_ref in snapshot.pcb_components:
-                    o_nets_map.update(snapshot.pcb_components[other_ref].pad_nets)
-                o_net_vals = list(dict.fromkeys(o_nets_map.values()))
+                if analyze_component_net_integrity(other_comp, snapshot.pcb_components.get(other_ref)):
+                    continue
+                o_net_vals = list(dict.fromkeys(other_comp.pin_nets.values()))
                 if len(o_net_vals) == 2 and switched_node in o_net_vals:
                     peer_net = next(n for n in o_net_vals if n != switched_node)
                     peer_up = peer_net.upper()
@@ -718,7 +790,7 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
                 output_net = output_net or net_name
             elif any(k in pname for k in ("EN", "CE", "SHDN")):
                 en_net = en_net or net_name
-            elif "GND" in pname or n_up in ("GND", "AGND", "PGND", "DGND"):
+            elif pname == "VSS" or "GND" in pname or n_up in ("GND", "AGND", "PGND", "DGND"):
                 gnd_net = gnd_net or net_name
 
         # 若符号引脚名未标清，按引脚编号常见约定回退（针对 5 脚 LDO DBV）
@@ -750,17 +822,7 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
         shared = sorted(watched_nets & other_nets)
         if not shared:
             continue
-        pin_conflicts = [
-            p for p in (set(sch_map) & set(pcb_map))
-            if sch_map[p].strip().casefold() != pcb_map[p].strip().casefold()
-        ]
-        set_conflict = bool(
-            pcb_comp_o is not None
-            and sch_nets
-            and pcb_nets
-            and {n.strip().casefold() for n in sch_nets} != {n.strip().casefold() for n in pcb_nets}
-        )
-        net_conflict = bool(pin_conflicts or set_conflict)
+        other_issues = analyze_component_net_integrity(other_comp, pcb_comp_o)
         entry = {
             "refdes": other_ref,
             "device_name": other_comp.device_name,
@@ -773,7 +835,10 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
             "other_nets": sorted(other_nets),
             "sch_nets": sch_nets,
             "pcb_nets": pcb_nets,
-            "net_conflict": net_conflict,
+            "sch_pin_nets": sch_map,
+            "pcb_pad_nets": pcb_map,
+            "net_integrity_issues": other_issues,
+            "net_conflict": bool(other_issues),
         }
         if other_ref.upper().startswith("C"):
             associated_caps.append(entry)
@@ -784,6 +849,10 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
         refdes=refdes,
         schematic_component=comp,
         pcb_component=pcomp,
+        sch_pin_nets=comp.pin_nets,
+        pcb_pad_nets=pcomp.pad_nets if pcomp else {},
+        net_integrity_issues=issues,
+        net_conflict=bool(issues),
         pin_nets=pin_nets,
         supply_net=supply_net,
         output_net=output_net,
@@ -842,11 +911,7 @@ def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
     """Compare the rail indicated by each placement. Net labels are the only voltage source."""
     members: dict[str, set[str]] = {}
     for ref, component in snapshot.components.items():
-        nets = dict(component.pin_nets)
-        pcb = snapshot.pcb_components.get(ref)
-        if pcb:
-            nets.update(pcb.pad_nets)
-        for net in nets.values():
+        for net in component.pin_nets.values():
             members.setdefault(net, set()).add(ref)
 
     groups = []
@@ -905,44 +970,12 @@ def scan_board_substitution_risks(snapshot: BoardSnapshot) -> dict[str, Any]:
             "groups": groups}
 
 
-def _parse_cap_nominal_uf(cap_info: Any) -> Optional[float]:
-    """统一电容标称值解码器：支持 uF/µF/μF/nF/pF/mF、EIA 3 位数字码（如 104=0.1uF、105=1uF、225=2.2uF）及空值时的三星 CL 料号解码。"""
-    if isinstance(cap_info, str):
-        value = cap_info.strip()
-        dev_name = ""
-        mpn = ""
-    elif isinstance(cap_info, dict):
-        value = str(cap_info.get("value") or "").strip()
-        dev_name = str(cap_info.get("device_name") or "").strip()
-        mpn = str(cap_info.get("manufacturer_part") or "").strip()
-    else:
-        return None
-
-    if value:
-        match = re.search(r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*([uµμnpm])F(?![A-Za-z])", value, re.I)
-        if match:
-            unit_ch = match.group(2).lower()
-            scale = {"m": 1e3, "n": 1e-3, "p": 1e-6}.get(unit_ch, 1.0)
-            return round(float(match.group(1)) * scale, 9)
-        # EIA 3-digit capacitance code (e.g. 104 -> 0.1uF, 105 -> 1uF, 225 -> 2.2uF, 474 -> 0.47uF)
-        eia = re.match(r"^([1-9][0-9])([0-7])(?:\s|[/,_(\[]|$)", value)
-        if eia:
-            return round(int(eia.group(1)) * (10 ** int(eia.group(2))) / 1e6, 9)
-        return None
-
-    # Only decode a known capacitance slot when value is empty, never package sizes or stock numbers.
-    for candidate_name in (mpn, dev_name):
-        code = re.fullmatch(r"CL[0-9]{2}[A-Z]([1-9][0-9])([0-7])[A-Z][A-Z0-9]+", candidate_name, re.I)
-        if code:
-            return round(int(code.group(1)) * (10 ** int(code.group(2))) / 1e6, 9)
-    return None
-
-
 def draft_conditions_from_snapshot(snapshot: BoardSnapshot, refdes_list: list[str], category: str = "auto") -> list[dict[str, Any]]:
     if category not in ("auto", "ldo", "mosfet"):
         raise ValueError("未知工况类别")
     drafts = []
-    for ref in refdes_list:
+    for raw_ref in refdes_list:
+        ref = raw_ref.strip()
         ctx = locate_refdes_context(snapshot, ref)
         mos = ctx.gate_net or ctx.drain_net or ctx.source_net or ref.upper().startswith("Q")
         kind = ("mosfet" if mos else "ldo") if category == "auto" else category
@@ -955,18 +988,11 @@ def draft_conditions_from_snapshot(snapshot: BoardSnapshot, refdes_list: list[st
             gnd_cf = ctx.gnd_net.strip().casefold() if ctx.gnd_net else None
 
             def _active_output_cap_ok(c: dict[str, Any]) -> bool:
-                if ctx.output_net not in (c.get("shared_nets") or []):
+                if not gnd_cf or ctx.output_net not in (c.get("shared_nets") or []):
                     return False
-                if c.get("add_into_bom", True) is False or c.get("net_conflict", False):
+                if not c.get("add_into_bom", True) or c.get("net_conflict") or validate_mlcc_identity(c):
                     return False
-                if gnd_cf:
-                    sch_n = c.get("sch_nets") if "sch_nets" in c else (c.get("other_nets") or [])
-                    pcb_n = c.get("pcb_nets") or []
-                    if sch_n and not any(str(n).strip().casefold() == gnd_cf for n in sch_n):
-                        return False
-                    if pcb_n and not any(str(n).strip().casefold() == gnd_cf for n in pcb_n):
-                        return False
-                return True
+                return any(n.strip().casefold() == gnd_cf for n in c["sch_nets"])
 
             caps = [c for c in ctx.associated_caps if _active_output_cap_ok(c)]
             values = [_parse_cap_nominal_uf(c) for c in caps]
@@ -990,6 +1016,175 @@ def draft_conditions_from_snapshot(snapshot: BoardSnapshot, refdes_list: list[st
     return drafts
 
 
+def verify_orthogonal_pad_equivalence(
+    before_pads: dict[str, dict[str, Any]],
+    after_pads: dict[str, dict[str, Any]],
+    *,
+    orig_rotation_deg: float = 0.0,
+    new_rotation_deg: float = 0.0,
+) -> dict[str, Any]:
+    """受限正交旋角下的同编号同网络旧焊盘中心点包含性验证：
+    核验同脚序器件在 0°/90°/180°/270° 正交旋角变化后，所有旧焊盘中心点均落在同编号、
+    同有效网络的新铜焊盘有效区域内（支持 RECT / ROUND / OVAL / ELLIPSE；注：这是旧焊盘中心点
+    包含性验证，不等价于完整旧铜箔轮廓面积全覆盖）。超出正交角、缺失网络或受支持形状范围一律 fail-closed。
+    """
+    errors: list[str] = []
+    pin_checks: list[dict[str, Any]] = []
+
+    def _is_orthogonal(angle: float) -> bool:
+        rem = abs(angle) % 90.0
+        return rem <= 1e-6 or abs(rem - 90.0) <= 1e-6
+
+    if not _is_orthogonal(orig_rotation_deg) or not _is_orthogonal(new_rotation_deg):
+        errors.append(
+            f"仅支持 0°/90°/180°/270° 正交旋角验证，实测原旋角={orig_rotation_deg}°，新旋角={new_rotation_deg}°"
+        )
+    if not before_pads or set(before_pads.keys()) != set(after_pads.keys()):
+        errors.append(
+            f"改前后焊盘编号集合不一致（改前 {sorted(before_pads.keys())}，改后 {sorted(after_pads.keys())}）"
+        )
+
+    min_clearance: Optional[float] = None
+    connected_net_count = 0
+    if not errors:
+        for pin in sorted(before_pads.keys(), key=lambda s: (len(s), s)):
+            bp = before_pads[pin]
+            ap = after_pads[pin]
+            b_has_key = "net" in bp and isinstance(bp.get("net"), str)
+            a_has_key = "net" in ap and isinstance(ap.get("net"), str)
+            b_net = bp["net"].strip() if b_has_key else None
+            a_net = ap["net"].strip() if a_has_key else None
+            # 严禁缺失/None 网络通过；允许明确标注为空串 "" 的 NC 空脚在改前后保持一致（但全器件至少须有一个有效非空网络）
+            net_present = b_net is not None and a_net is not None
+            net_ok = bool(net_present and b_net == a_net)
+            if b_net:
+                connected_net_count += 1
+            shape = ap.get("shape")
+            if not isinstance(shape, (list, tuple)) or len(shape) < 2:
+                errors.append(f"引脚 {pin} 缺少合法新焊盘形状定义: {shape!r}")
+                pin_checks.append({"pin": pin, "ok": False, "reason": "missing_shape"})
+                continue
+            kind = str(shape[0]).upper()
+            if kind not in ("RECT", "ROUND", "OVAL", "ELLIPSE"):
+                errors.append(f"引脚 {pin} 焊盘形状 {kind!r} 不在受支持几何验证范围内（仅 RECT/ROUND/OVAL/ELLIPSE）")
+                pin_checks.append({"pin": pin, "ok": False, "reason": f"unsupported_shape:{kind}"})
+                continue
+            w = float(shape[1])
+            h = float(shape[2]) if len(shape) >= 3 else w
+            if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
+                errors.append(f"引脚 {pin} 新焊盘尺寸无效: w={w}, h={h}")
+                pin_checks.append({"pin": pin, "ok": False, "reason": "invalid_dimensions"})
+                continue
+
+            old_pad_rot = float(bp.get("rotation", 0.0) or 0.0)
+            if not _is_orthogonal(old_pad_rot):
+                errors.append(f"引脚 {pin} 旧焊盘非正交旋转 {old_pad_rot}°，超出受限正交验证范围，转人工复核")
+                pin_checks.append({"pin": pin, "ok": False, "reason": "non_orthogonal_old_pad_rotation"})
+                continue
+
+            pad_rot = float(ap.get("rotation", 0.0) or 0.0)
+            if not _is_orthogonal(pad_rot):
+                errors.append(f"引脚 {pin} {kind} 焊盘非正交旋转 {pad_rot}°，超出受限正交验证范围，转人工复核")
+                pin_checks.append({"pin": pin, "ok": False, "reason": "non_orthogonal_pad_rotation"})
+                continue
+
+            dx = float(bp["x"]) - float(ap["x"])
+            dy = float(bp["y"]) - float(ap["y"])
+            rad = math.radians(-pad_rot)
+            lx = dx * math.cos(rad) - dy * math.sin(rad)
+            ly = dx * math.sin(rad) + dy * math.cos(rad)
+            hw, hh = w / 2.0, h / 2.0
+
+            if kind == "RECT":
+                radius = min(abs(float(ap.get("radius") or 0)), hw, hh)
+                clearance = min(hw - abs(lx), hh - abs(ly))
+                if radius:
+                    edge = math.hypot(max(0, abs(lx) - hw + radius), max(0, abs(ly) - hh + radius))
+                    clearance = min(clearance, radius - edge)
+                inside = clearance >= -1e-6
+            else:
+                norm2 = (lx / hw) ** 2 + (ly / hh) ** 2
+                inside = norm2 <= 1.0 + 1e-6
+                clearance = min(hw, hh) * (1.0 - math.sqrt(max(0.0, norm2)))
+
+            row_ok = bool(net_ok and inside)
+            if not net_present:
+                errors.append(
+                    f"引脚 {pin} 缺少有效网络标注（改前 {bp.get('net')!r}，改后 {ap.get('net')!r}），拒绝通过几何验证"
+                )
+            elif not net_ok:
+                errors.append(f"引脚 {pin} 网络漂移：改前 {bp.get('net')!r} → 改后 {ap.get('net')!r}")
+            elif not inside:
+                errors.append(
+                    f"引脚 {pin} 旧焊盘中心点 ({bp['x']}, {bp['y']}) 落在新焊盘 {kind}({w}×{h}) 铜区外（偏移 lx={lx:.3f}, ly={ly:.3f}）"
+                )
+            if min_clearance is None or clearance < min_clearance:
+                min_clearance = clearance
+            pin_checks.append({
+                "pin": pin,
+                "net": b_net,
+                "shape": kind,
+                "local_offset": [round(lx, 4), round(ly, 4)],
+                "clearance_mil": round(clearance, 4),
+                "net_ok": net_ok,
+                "inside_copper": inside,
+                "ok": row_ok,
+            })
+
+        if connected_net_count == 0:
+            errors.append("器件全部焊盘均无有效非空网络连接，拒绝通过几何等价验证")
+
+    verified = len(errors) == 0 and len(pin_checks) == len(before_pads) and all(c["ok"] for c in pin_checks)
+    return {
+        "verified": verified,
+        "proof_scope": "old_pad_center_containment_under_orthogonal_rotation",
+        "orig_rotation_deg": orig_rotation_deg,
+        "new_rotation_deg": new_rotation_deg,
+        "delta_rotation_deg": round((new_rotation_deg - orig_rotation_deg) % 360.0, 4),
+        "pin_count": len(before_pads),
+        "min_clearance_mil": round(min_clearance, 4) if min_clearance is not None else None,
+        "pin_checks": pin_checks,
+        "errors": errors,
+    }
+
+
+def _world_pads(comp: PcbComponentSnapshot) -> dict[str, dict[str, Any]]:
+    """将局部焊盘变换到板坐标。仅为已知单层、无孔的同编号焊盘签发包含性证明。"""
+    if comp.x is None or comp.y is None or comp.rotation is None or comp.layer not in ("1", "2"):
+        return {}
+    angle = math.radians(comp.rotation)
+    cos, sin = math.cos(angle), math.sin(angle)
+    pads = {}
+    for pad in comp.pad_geometries:
+        pin = str(pad.get("num") or "")
+        shape = pad.get("defaultPad") or {}
+        if (not pin or pin in pads or pad.get("hole") or pad.get("specialPad")
+                or pad.get("layerId") != 1 or not isinstance(shape, dict)):
+            return {}
+        x, y = float(pad["centerX"]), float(pad["centerY"])
+        rot = float(pad.get("padAngle") or 0)
+        if comp.layer == "2":
+            x, rot = -x, -rot
+        pads[pin] = {
+            "x": comp.x + x * cos - y * sin, "y": comp.y + x * sin + y * cos,
+            "rotation": comp.rotation + rot, "net": comp.pad_nets.get(pin, ""),
+            "shape": [shape.get("padType"), shape.get("width"), shape.get("height")],
+            "radius": shape.get("radius") or 0,
+        }
+    return pads if comp.pad_nets.keys() <= pads.keys() else {}
+
+
+def _target_pads_equivalent(before: PcbComponentSnapshot, after: PcbComponentSnapshot) -> bool:
+    try:
+        proof = verify_orthogonal_pad_equivalence(
+            _world_pads(before), _world_pads(after),
+            orig_rotation_deg=before.rotation or 0, new_rotation_deg=after.rotation or 0,
+        )
+        return proof["verified"]
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
+
 def diff_board_snapshots(
     before: BoardSnapshot,
     after: BoardSnapshot,
@@ -999,7 +1194,6 @@ def diff_board_snapshots(
 ) -> dict[str, Any]:
     """执行改前/改后三向等价审计：BOM 变更与目标料号/立创编号核对、全部 pad→net、非目标布局布线零旁改。"""
     replaced_set = set(replaced_refdes)
-    preserved_set = set(preserved_refdes)
     exp_map = expected_after_parts or {}
 
     def _norm_id(s: Optional[str]) -> str:
@@ -1086,6 +1280,9 @@ def diff_board_snapshots(
                     elif exp_lcsc and exp_lcsc != act_pcb_lcsc:
                         target_match = False
                         target_mismatch_reason = f"改后 PCB 立创编号不符：期望 {exp_lcsc}，实际 {act_pcb_lcsc}"
+                    elif exp_part and not (act_pcb_mpn or act_pcb_dev_clean):
+                        target_match = False
+                        target_mismatch_reason = "改后 PCB 制造商料号与器件名均缺失"
                     elif exp_part and act_pcb_mpn and act_pcb_mpn != exp_part:
                         target_match = False
                         target_mismatch_reason = (
@@ -1094,6 +1291,24 @@ def diff_board_snapshots(
                     elif exp_part and act_pcb_dev_clean and act_pcb_dev_clean != exp_part:
                         target_match = False
                         target_mismatch_reason = f"改后 PCB 器件名不符：期望 {exp.get('part')}，实际 {ap.device_name}"
+
+        if target_match and a_c and exp:
+            for side, comp in (("SCH", a_c), ("PCB", after.pcb_components.get(r))):
+                if not comp:
+                    continue
+                embedded = {token.upper() for field in (comp.device_name, comp.manufacturer_part)
+                            for token in re.findall(r"(?<![A-Z0-9])C[1-9][0-9]{3,}(?![A-Z0-9])", field or "", re.I)}
+                if exp_lcsc and embedded - {exp_lcsc}:
+                    target_match = False
+                    target_mismatch_reason = f"{side} 名称内嵌立创编号 {sorted(embedded)} 与 {exp_lcsc} 冲突"
+                    break
+        if target_match and a_c and r.upper().startswith("C"):
+            issues = validate_mlcc_identity(a_c.model_dump())
+            if a_c.value and _parse_cap_nominal_uf(a_c.value) is None:
+                issues.append("改后电容 Value 无法确认")
+            if issues:
+                target_match = False
+                target_mismatch_reason = f"改后电容 {r} 身份核验失败，{'，'.join(issues)}"
 
         row_ok = changed and target_match
         bom_checks.append({
@@ -1156,18 +1371,9 @@ def diff_board_snapshots(
                 "before_pin_nets": bc.pin_nets,
                 "after_pin_nets": ac.pin_nets,
             })
-        ap = after.pcb_components.get(r)
-        if ac is not None and ap is not None:
-            for pnum, snet in ac.pin_nets.items():
-                pnet = ap.pad_nets.get(pnum)
-                if pnet is not None and pnet != snet:
-                    pad_net_mismatches.append({
-                        "refdes": r,
-                        "scope": "AFTER_SCH_PCB_NET_MISMATCH",
-                        "pin": pnum,
-                        "sch_net": snet,
-                        "pcb_net": pnet,
-                    })
+    for r in sorted(after.components.keys() & after.pcb_components.keys()):
+        for issue in analyze_component_net_integrity(after.components[r], after.pcb_components[r]):
+            pad_net_mismatches.append({"refdes": r, "scope": "AFTER_SCH_PCB_NET_MISMATCH", **issue})
     pad_net_ok = len(pad_net_mismatches) == 0
 
     # 3. 非目标器件布局与布线零旁改审计
@@ -1246,12 +1452,29 @@ def diff_board_snapshots(
                 "after": (ap.x, ap.y, ap.rotation, ap.layer),
             })
 
-    if before.pcb_routing_digest != after.pcb_routing_digest:
+    for r in all_pcb_refs:
+        bp, ap = before.pcb_components.get(r), after.pcb_components.get(r)
+        if not bp or not ap:
+            continue
+        if r in replaced_set and bp.footprint != ap.footprint:
+            equivalent = bool(bp.footprint and ap.footprint and _target_pads_equivalent(bp, ap))
+        else:
+            equivalent = bp.footprint_pad_digest == ap.footprint_pad_digest and bp.pad_geometries == ap.pad_geometries
+        if not equivalent:
+            collateral_drifts.append({
+                "scope": "PCB_FOOTPRINT_PADS", "refdes": r, "reason": "封装焊盘几何漂移或无法证明同脚铜区包含性",
+                "before_digest": bp.footprint_pad_digest, "after_digest": ap.footprint_pad_digest,
+            })
+
+    # 走线必须独立保持不变。换用不同库封装时只豁免上面已逐脚验证的目标焊盘差异。
+    before_copper = before.pcb_copper_digest or before.pcb_routing_digest
+    after_copper = after.pcb_copper_digest or after.pcb_routing_digest
+    if before_copper != after_copper:
         collateral_drifts.append({
             "scope": "PCB_ROUTING",
             "reason": "PCB 走线/过孔/铺铜几何指纹发生变化",
-            "before_digest": before.pcb_routing_digest,
-            "after_digest": after.pcb_routing_digest,
+            "before_digest": before_copper,
+            "after_digest": after_copper,
             "before_counts": (before.pcb_track_count, before.pcb_via_count, before.pcb_copper_count),
             "after_counts": (after.pcb_track_count, after.pcb_via_count, after.pcb_copper_count),
         })

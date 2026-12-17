@@ -47,6 +47,7 @@ from .eprj3_parser import draft_conditions_from_snapshot, load_board_snapshot, l
 from .kitting_optimizer import (
     build_inventory_from_pricing_catalog,
     build_kitting_placements_from_compare_report,
+    ldo_baseline_blocks_original,
     optimize_single_board_kitting,
 )
 from .manual_evidence import apply_manual_overrides, assert_manual_overrides_did_not_clear_reject, normalize_manual_overrides
@@ -325,8 +326,9 @@ def _draft_conditions(root, body, external=None):
         raise _RequestError("category 需要为 auto、ldo 或 mosfet")
     snapshot = load_board_snapshot(project, board_name=body.get("board", body.get("board_name")))
     refs = body.get("refdes", sorted(r for r in snapshot.components if r.upper().startswith(("U", "Q"))))
-    if not isinstance(refs, list) or not all(isinstance(r, str) and r in snapshot.components for r in refs):
+    if not isinstance(refs, list) or not all(isinstance(r, str) and r.strip() in snapshot.components for r in refs):
         raise _RequestError("refdes 需要为板上位号列表")
+    refs = [r.strip() for r in refs]
     if len(set(refs)) != len(refs):
         raise _RequestError("refdes 含重复位号")
     drafts = draft_conditions_from_snapshot(snapshot, refs, category)
@@ -717,7 +719,7 @@ def _kit_optimize(root, body, external=None):
             ctx = locate_refdes_context(snap, ref_s) if (snap and ref_s in snap.components) else None
             env = analyze_ldo_envelope(orig_eval, orig_eval, cond_obj, ctx, require_thermal_check=bool(args.get("require_thermal_check", False)))
             ob = env.get("original_baseline") or {}
-            if "board_provenance" in (ob.get("failed_checks") or []):
+            if ldo_baseline_blocks_original(ob):
                 prov_blocked.add(ref_s)
             if ob.get("has_baseline_risk"):
                 br_map[ref_s] = (True, list(ob.get("baseline_risk_notes") or []))
@@ -1019,7 +1021,8 @@ class _Handler(BaseHTTPRequestHandler):
         if not isinstance(refs, list) or not all(isinstance(r, str) for r in refs):
             raise _RequestError("refdes 需要位号列表")
         contexts = {}
-        for ref in refs:
+        for raw_ref in refs:
+            ref = raw_ref.strip()
             if ref not in snapshot.components:
                 raise _RequestError(f"工程中没有位号 {ref}", 404)
             contexts[ref] = locate_refdes_context(snapshot, ref).model_dump(mode="json")

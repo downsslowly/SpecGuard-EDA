@@ -220,38 +220,110 @@ def estimate_mlcc_effective_uf(entry: dict[str, Any], bias_v: float) -> Optional
     return None
 
 
+# Samsung Electro-Mechanics MLCC Part Numbering Guide，英制尺寸与三位 pF 容值码。
+_CL_SIZE = {"03": "0201", "05": "0402", "10": "0603", "21": "0805", "31": "1206", "32": "1210"}
+_CL_MPN = re.compile(r"CL([0-9]{2})[A-Z]([1-9][0-9][0-7])[A-Z][A-Z0-9]+", re.I)
+_CAP_UNCERTAIN = re.compile(r"(?<![a-z])(?:TBD|TBC|DNP|NC|approx(?:imately)?|or)(?![a-z])|[?？~～≈]|待定|备选|可选", re.I)
+_CAP_TOKEN = re.compile(
+    r"(?<![a-z0-9.])(?:([0-9]+(?:\.[0-9]+)?)\s*([uµμnpm])F(?![a-z])|([1-9][0-9][0-7])(?![a-z0-9.]))",
+    re.I,
+)
+
+
+def _cap_mpn(cap: dict[str, Any]) -> str:
+    name = str(cap.get("manufacturer_part") or "").strip() or str(cap.get("device_name") or "").strip()
+    return re.sub(r"(?:[_\-\s]+C[1-9][0-9]{3,}|\(\s*C[1-9][0-9]{3,}\s*\))$", "", name.upper())
+
+
+def _eia_uf(code: str) -> float:
+    return int(code[:2]) * 10 ** int(code[2]) / 1e6
+
+
+def _parse_cap_nominal_uf(cap_info: Any) -> Optional[float]:
+    """只接受无歧义的容值。显式 Value 未定时，严禁回退到库料号。"""
+    if isinstance(cap_info, str):
+        cap_info = {"value": cap_info}
+    if not isinstance(cap_info, dict):
+        return None
+    value = str(cap_info.get("value") or "").strip()
+    if not value:
+        cl = _CL_MPN.fullmatch(_cap_mpn(cap_info))
+        return _eia_uf(cl[2]) if cl else None
+    if _CAP_UNCERTAIN.search(value):
+        return None
+    values = set()
+    for number, unit, code in _CAP_TOKEN.findall(value):
+        scale = {"m": 1e3, "n": 1e-3, "p": 1e-6}.get(unit.lower(), 1.0)
+        values.add(_eia_uf(code) if code else round(float(number) * scale, 9))
+    return values.pop() if len(values) == 1 else None
+
+
+def _match_mlcc(cap: dict[str, Any], catalog: Optional[list[dict[str, Any]]]) -> tuple[Optional[dict], list[str]]:
+    entries = DEFAULT_MLCC_CATALOG if catalog is None else catalog
+    code = str(cap.get("lcsc_part") or "").strip().upper()
+    mpn = _cap_mpn(cap)
+    cl = _CL_MPN.fullmatch(mpn)
+    fp = normalize_smd_footprint(cap.get("footprint"))
+    value = _parse_cap_nominal_uf(cap)
+    sizes = {fp} if fp in _CL_SIZE.values() else set()
+    values = {value} if value is not None else set()
+    if cl:
+        if cl[1] in _CL_SIZE:
+            sizes.add(_CL_SIZE[cl[1]])
+        values.add(_eia_uf(cl[2]))
+
+    match = None
+    issues = []
+    for entry in entries:
+        eid = str(entry.get("lcsc") or "").strip().upper()
+        part = str(entry.get("part_number") or "").strip().upper()
+        if not ((code and code == eid) or (mpn and mpn == part)):
+            continue
+        match = entry
+        if (code and eid and code != eid) or (mpn and part and mpn != part):
+            issues.append(f"{mpn}/{code} 与目录 {part}/{eid} 不一致")
+        size = normalize_smd_footprint(entry.get("footprint"))
+        if size in _CL_SIZE.values():
+            sizes.add(size)
+        if entry.get("nominal_uf") is not None:
+            values.add(float(entry["nominal_uf"]))
+    if len(sizes) > 1:
+        issues.append(f"封装尺寸冲突 {sorted(sizes)}")
+    if len(values) > 1:
+        issues.append(f"标称容值冲突 {sorted(values)} uF")
+    return match, issues
+
+
+def validate_mlcc_identity(
+    cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]] = None,
+) -> list[str]:
+    """列出器件身份的确定矛盾。未知容值由签核引擎转人工复核。"""
+    return _match_mlcc(cap_info, catalog)[1]
+
+
 def lookup_mlcc_catalog_entry(
-    cap_info: dict[str, Any],
-    catalog: Optional[list[dict[str, Any]]] = None,
+    cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]] = None,
 ) -> Optional[dict[str, Any]]:
-    """按 LCSC 编号或原厂料号/器件名精确匹配 MLCC 偏压目录条目。"""
-    cat = catalog if catalog is not None else DEFAULT_MLCC_CATALOG
-    b_lcsc = str(cap_info.get("lcsc_part") or "").strip().upper()
-    if b_lcsc:
-        for entry in cat:
-            e_lcsc = str(entry.get("lcsc") or "").strip().upper()
-            if e_lcsc and e_lcsc == b_lcsc:
-                return entry
-    for key in ("manufacturer_part", "device_name"):
-        b_part = str(cap_info.get(key) or "").strip().casefold()
-        if b_part:
-            for entry in cat:
-                e_part = str(entry.get("part_number") or "").strip().casefold()
-                if e_part and e_part == b_part:
-                    return entry
-    return None
+    """只有相互一致的物料证据才可引用对应偏压曲线。"""
+    match, issues = _match_mlcc(cap_info, catalog)
+    return None if issues else match
+
+
+def trusted_catalog_lcsc(part: str) -> str | None:
+    key = part.strip().upper()
+    return LIBRARY_IDS.get(key) or PERIPHERAL_LCSC_BY_MPN.get(key)
 
 
 def is_verified_catalog_lcsc(part: str, code: str | None) -> bool:
     """Return True only when (part, code) matches a known catalog mapping."""
     if not code:
         return False
-    return LIBRARY_IDS.get(part.strip().upper()) == code.strip()
+    return trusted_catalog_lcsc(part) == code.strip().upper()
 
 
 def resolve_candidate_lcsc(part: str, supplied: str | None = None) -> str | None:
     part_key = part.strip().upper()
-    known = LIBRARY_IDS.get(part_key) or PERIPHERAL_LCSC_BY_MPN.get(part_key)
+    known = trusted_catalog_lcsc(part_key)
     if supplied is None or isinstance(supplied, str) and supplied.strip().upper() == part_key:
         return known
     if not isinstance(supplied, str) or not re.fullmatch(r"C[1-9][0-9]{3,}", supplied.strip()):

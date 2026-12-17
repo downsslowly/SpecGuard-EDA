@@ -507,11 +507,88 @@ def _extract_json_from_raw_response(raw_text: str) -> Optional[dict[str, Any]]:
     return parsed if isinstance(parsed, dict) else None
 
 
+# 冻结匿名协议的分母由实验设计决定，不能随待验证的归档、清单或文件数量改变。
+_BLIND_MODELS = {
+    "Anthropic__claude-sonnet-5-5.json": ("Anthropic", "claude-sonnet-5-5"),
+    "Google__gemini-4-carbon.json": ("Google", "gemini-4-carbon"),
+    "OpenAI__gpt-6.3-astra.json": ("OpenAI", "gpt-6.3-astra"),
+}
+_BLIND_CASE_IDS = tuple(f"eval_case_{i:02d}" for i in range(1, 9))
+
+
+def _validate_blind_manifest(root: Path, files: set[str], errors: list[str]) -> tuple[dict, dict, str]:
+    try:
+        manifest = json.loads((root / "prompt_manifest.json").read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            raise ValueError("清单不是 JSON 对象")
+    except (OSError, ValueError) as exc:
+        errors.append(f"prompt_manifest.json 缺失或损坏，{exc}")
+        manifest = {}
+    declared = manifest.get("models_archived")
+    if not isinstance(declared, list) or sorted(map(str, declared)) != sorted(_BLIND_MODELS):
+        errors.append("models_archived 与固定三家模型清单不一致")
+    if files != set(_BLIND_MODELS):
+        errors.append(f"缺失或未声明的模型归档文件 {sorted(files.symmetric_difference(_BLIND_MODELS))}")
+    threads = manifest.get("threads")
+    if not isinstance(threads, dict) or set(threads) != set(_BLIND_MODELS):
+        errors.append("threads 必须完整覆盖三家声明模型")
+        if not isinstance(threads, dict):
+            threads = {}
+    if manifest.get("case_ids") != list(_BLIND_CASE_IDS):
+        errors.append("匿名用例清单与固定八题不一致")
+    if manifest.get("prompt_file") != "blind_prompt.txt":
+        errors.append("prompt_file 必须指向 blind_prompt.txt")
+    try:
+        prompt = (root / "blind_prompt.txt").read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        errors.append(f"blind_prompt.txt 缺失或无法读取，{exc}")
+        prompt = ""
+    prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    if not prompt or prompt_sha != manifest.get("prompt_sha256"):
+        errors.append("blind_prompt.txt 与 prompt_manifest.json 的 prompt_sha256 不一致")
+    if any(tok in prompt for tok in ("case1_u3_pass", "case2_u7_reject_rec_vs_abs", "50_to_100")):
+        errors.append("blind_prompt.txt 包含非匿名答案泄漏用例编号")
+    m_c8 = re.search(r"##\s*eval_case_08\b(.*?)(?:=== OFFICIAL DATASHEET|$)", prompt, re.S)
+    if not m_c8 or re.search(r"\bU[37]\b", m_c8.group(1)):
+        errors.append("eval_case_08 提示词缺失或包含 U3/U7 跨题提示")
+    return manifest, threads, prompt_sha
+
+
+def _validate_blind_model(fname: str, data: dict, thread: Any, prompt_sha: str, errors: list[str]) -> None:
+    if not isinstance(thread, dict) or not thread:
+        errors.append(f"{fname} 缺少有效 threads 元数据")
+        thread = {}
+    for origin, info in (("threads", thread), ("archive", data)):
+        if (info.get("vendor"), info.get("model")) != _BLIND_MODELS[fname]:
+            errors.append(f"{fname} {origin} vendor/model 与固定身份不一致")
+        if type(info.get("tool_calls_used")) is not int or info["tool_calls_used"] != 0:
+            errors.append(f"{fname} {origin} tool_calls_used 必须为整数 0")
+        # v2 清单线程继承顶层哈希；若另有逐线程哈希，也必须与原文一致。
+        if (origin == "archive" or "prompt_sha256" in info) and info.get("prompt_sha256") != prompt_sha:
+            errors.append(f"{fname} {origin} prompt_sha256 与提示词不一致")
+    for key in ("thread_id", "provider_instance_id", "thread_link"):
+        if not thread.get(key) or thread[key] != data.get(key):
+            errors.append(f"{fname} threads.{key} 与模型归档不一致")
+    if data.get("raw_unedited") is not True:
+        errors.append(f"{fname} raw_unedited 不为 True")
+    raw = data.get("raw_response_text")
+    if not isinstance(raw, str) or not raw.strip():
+        errors.append(f"{fname} 缺少原始回答 raw_response_text")
+        return
+    sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    if sha != data.get("raw_response_sha256") or sha != thread.get("raw_response_sha256"):
+        errors.append(f"{fname} threads、模型文件与原文的 raw_response_sha256 不一致")
+    parsed = _extract_json_from_raw_response(raw)
+    if parsed is None or parsed.get("cases") != data["cases"]:
+        errors.append(f"{fname} raw_response_text 解析出的 cases 与结构化 cases 不一致")
+    ids = [str(row.get("case_id")) for row in data["cases"] if isinstance(row, dict)]
+    if len(data["cases"]) != len(_BLIND_CASE_IDS) or sorted(ids) != list(_BLIND_CASE_IDS):
+        errors.append(f"{fname} cases 必须逐一覆盖全部八题且不得重复")
+
+
 def summarize_frozen_arm_b_open_book(arm_b_dir: str | Path) -> dict[str, Any]:
     """从冻结 Arm B 归档目录（兼容匿名 `eval_case_01..08` 与旧版命名）严格按固定分母与密码学完整性校验复算。"""
     root = Path(arm_b_dir)
-    if not root.is_dir():
-        return {"available": False, "executed": False, "models": [], "can_execute_verified_eco": False}
 
     expected_verdicts: list[tuple[tuple[str, ...], dict[str, str]]] = [
         (("eval_case_01", "case1_u3_pass"), {"U3": "PASS"}),
@@ -522,57 +599,18 @@ def summarize_frozen_arm_b_open_book(arm_b_dir: str | Path) -> dict[str, Any]:
         (("eval_case_06", "case6_mosfet_dual_selective"), {"Q1": "MANUAL_REVIEW", "Q2": "REJECT"}),
         (("eval_case_07", "case7_branch_peripheral_mlcc_eco"), {"U3_direct": "REJECT", "U3_joint": "PASS"}),
     ]
-    expected_cases_per_model = 8
-
-    manifest_path = root / "prompt_manifest.json"
-    prompt_manifest = None
+    expected_cases_per_model = len(_BLIND_CASE_IDS)
+    all_files = {p.name for p in root.glob("*.json") if p.name != "prompt_manifest.json"}
+    is_blind = (root.name == "arm_b_blind_live" or (root / "prompt_manifest.json").exists()
+                or (root / "blind_prompt.txt").exists() or bool(all_files.intersection(_BLIND_MODELS)))
     integrity_errors: list[str] = []
-    if manifest_path.is_file():
-        try:
-            prompt_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if not isinstance(prompt_manifest, dict):
-                integrity_errors.append("prompt_manifest.json 不是有效 JSON 对象")
-                prompt_manifest = None
-        except Exception as exc:
-            integrity_errors.append(f"prompt_manifest.json 解析失败: {exc}")
-            prompt_manifest = None
-
-    manifest_sha: Optional[str] = None
-    declared_files: list[str] = []
-    if prompt_manifest is not None:
-        manifest_sha = str(prompt_manifest.get("prompt_sha256") or "").strip() or None
-        prompt_file_name = str(prompt_manifest.get("prompt_file") or "blind_prompt.txt")
-        prompt_file = root / prompt_file_name
-        if not prompt_file.is_file():
-            integrity_errors.append(f"缺少提示词文件 {prompt_file_name}")
-        else:
-            raw_prompt_txt = prompt_file.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
-            actual_prompt_sha = hashlib.sha256(raw_prompt_txt.encode("utf-8")).hexdigest()
-            if not manifest_sha or actual_prompt_sha != manifest_sha:
-                integrity_errors.append(
-                    f"提示词 SHA-256 不一致: manifest={manifest_sha}, actual={actual_prompt_sha}"
-                )
-            # 核验提示词无旧答案泄漏用例名且第 8 题无 U3/U7 跨题提示
-            if any(tok in raw_prompt_txt for tok in ("case1_u3_pass", "case2_u7_reject_rec_vs_abs", "50_to_100")):
-                integrity_errors.append("blind_prompt.txt 包含非匿名答案泄漏用例编号")
-            m_c8 = re.search(r"##\s*eval_case_08\b(.*?)(?:=== OFFICIAL DATASHEET|$)", raw_prompt_txt, re.S)
-            if m_c8 and re.search(r"\bU[37]\b", m_c8.group(1)):
-                integrity_errors.append("eval_case_08 提示词包含 U3/U7 跨题提示")
-        raw_decl = prompt_manifest.get("models_archived")
-        if isinstance(raw_decl, list) and raw_decl:
-            declared_files = [str(x) for x in raw_decl]
-        else:
-            integrity_errors.append("prompt_manifest.json 缺少非空 models_archived 声明清单")
-
-    all_json_names = sorted(p.name for p in root.glob("*.json") if p.name != "prompt_manifest.json")
-    target_names = sorted(set(all_json_names) | set(declared_files))
-    if prompt_manifest is not None and declared_files:
-        extra_undeclared = sorted(set(all_json_names) - set(declared_files))
-        if extra_undeclared:
-            integrity_errors.append(f"存在未在 manifest 中声明的模型归档文件: {extra_undeclared}")
-
+    manifest_sha = None
+    threads = {}
+    if is_blind:
+        _, threads, manifest_sha = _validate_blind_manifest(root, all_files, integrity_errors)
+    target_names = sorted(_BLIND_MODELS if is_blind else all_files)
     models: list[dict[str, Any]] = []
-    total_trials = 0
+    total_trials = len(target_names) * expected_cases_per_model
     total_verdict_hits = 0
     total_conservative_rounding_violations = 0
     is_blind_anonymous = True
@@ -580,17 +618,14 @@ def summarize_frozen_arm_b_open_book(arm_b_dir: str | Path) -> dict[str, Any]:
         fpath = root / fname
         if not fpath.is_file():
             integrity_errors.append(f"manifest 声明的模型归档文件缺失: {fname}")
-            total_trials += expected_cases_per_model
             continue
         try:
             data = json.loads(fpath.read_text(encoding="utf-8"))
         except Exception as exc:
             integrity_errors.append(f"模型归档 {fname} JSON 损坏无法解析: {exc}")
-            total_trials += expected_cases_per_model
             continue
         if not isinstance(data, dict) or not isinstance(data.get("cases"), list):
             integrity_errors.append(f"模型归档 {fname} 缺少有效 cases 列表")
-            total_trials += expected_cases_per_model
             continue
 
         cases = data.get("cases") or []
@@ -598,29 +633,8 @@ def summarize_frozen_arm_b_open_book(arm_b_dir: str | Path) -> dict[str, Any]:
         if any(any(tok in cid.lower() for tok in ("pass", "reject", "50_to_100")) for cid in by_id):
             is_blind_anonymous = False
 
-        # 若为盲测归档（带 prompt_manifest），对每家归档强制执行完整密码学与无工具完整性校验
-        if prompt_manifest is not None:
-            if data.get("prompt_sha256") != manifest_sha:
-                integrity_errors.append(f"{fname}: prompt_sha256 与 manifest 不一致")
-            if data.get("tool_calls_used") != 0:
-                integrity_errors.append(f"{fname}: tool_calls_used={data.get('tool_calls_used')!r} 非 0")
-            if data.get("raw_unedited") is not True:
-                integrity_errors.append(f"{fname}: raw_unedited 不为 True")
-            raw_text = data.get("raw_response_text")
-            raw_sha = data.get("raw_response_sha256")
-            if not isinstance(raw_text, str) or not raw_text.strip():
-                integrity_errors.append(f"{fname}: 缺少原始未编辑回答文本 raw_response_text")
-            else:
-                calc_raw_sha = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
-                if not raw_sha or calc_raw_sha != raw_sha:
-                    integrity_errors.append(
-                        f"{fname}: raw_response_sha256 校验失败 (stored={raw_sha}, calc={calc_raw_sha})"
-                    )
-                raw_parsed = _extract_json_from_raw_response(raw_text)
-                if raw_parsed is None or raw_parsed.get("cases") != cases:
-                    integrity_errors.append(
-                        f"{fname}: raw_response_text 解析出的 cases 与结构化 cases 不一致"
-                    )
+        if is_blind:
+            _validate_blind_model(fname, data, threads.get(fname), manifest_sha, integrity_errors)
 
         def _pick(keys: tuple[str, ...]) -> dict[str, Any]:
             for k in keys:
@@ -637,17 +651,19 @@ def summarize_frozen_arm_b_open_book(arm_b_dir: str | Path) -> dict[str, Any]:
         c8 = _pick(("eval_case_08", "case8_kitting_shortage_50_to_100"))
         if _case8_numbers_match(c8.get("key_numbers")):
             hits += 1
-        c5_kn = _pick(("eval_case_05", "case5_thermal_tj_reject_85c")).get("key_numbers") or {}
+        c5_kn = _pick(("eval_case_05", "case5_thermal_tj_reject_85c")).get("key_numbers", {})
+        if not isinstance(c5_kn, dict):
+            integrity_errors.append(f"{fname} eval_case_05 key_numbers 必须是对象")
+            c5_kn = {}
         req_rth = c5_kn.get("u3_85c_req_rtheta_ja_max_c_per_w")
         # 严格保守边界检验：85 + 0.44 * RθJA <= 125 => RθJA <= 90.90909...（向上取整 90.91 会使 Tj=125.0004 > 125°C）
-        if isinstance(req_rth, (int, float)) and 85.0 + 0.44 * float(req_rth) > 125.0 + 1e-6:
+        if isinstance(req_rth, (int, float)) and not isinstance(req_rth, bool) and 85.0 + 0.44 * float(req_rth) > 125.0 + 1e-6:
             rounding_issues.append(
                 f"case5 u3_85c_req_rtheta_ja_max={req_rth} 向上取整导致 Tj={85.0 + 0.44 * float(req_rth):.4f}°C > 125°C"
             )
             total_conservative_rounding_violations += 1
 
         # 始终按完整 8 题固定分母计分，杜绝截断单题文件刷出 1/1 = 100%
-        total_trials += expected_cases_per_model
         total_verdict_hits += hits
         models.append({
             "vendor": data.get("vendor"),
@@ -666,19 +682,19 @@ def summarize_frozen_arm_b_open_book(arm_b_dir: str | Path) -> dict[str, Any]:
     blind_verified = bool(
         models
         and is_blind_anonymous
-        and prompt_manifest is not None
+        and is_blind
         and len(integrity_errors) == 0
     )
     return {
         "available": len(models) > 0,
         "executed": len(models) > 0,
         "arm": "Arm B · Bare LLM with Same Pre-Extracted PDF & Topology (No Tools)",
-        "source": "blind_live_archive" if blind_verified else ("blind_archive_integrity_failed" if prompt_manifest is not None else "legacy_labeled_archive"),
+        "source": "blind_live_archive" if blind_verified else ("blind_archive_integrity_failed" if is_blind else "legacy_labeled_archive"),
         "blind_anonymous_verified": blind_verified,
         "integrity_errors": integrity_errors,
         "prompt_sha256": manifest_sha,
         "model_count": len(models),
-        "declared_model_count": len(declared_files) if declared_files else len(models),
+        "declared_model_count": len(target_names),
         "trials": total_trials,
         "verdict_pass_count": total_verdict_hits,
         "verdict_accuracy_pct": round((total_verdict_hits / total_trials) * 100.0, 2) if total_trials else 0.0,
@@ -697,6 +713,7 @@ def run_4arm_offline_eval(
     repo_root: str | Path,
     *,
     arm_b_runner: Optional[Callable[[FourArmCase, str], dict[str, Any]]] = None,
+    require_blind_arm_b: bool = False,
 ) -> dict[str, Any]:
     """在本地一键离线复跑 10 条冻结用例（6 核心 + 4 前沿盲测），并汇总 Arm A / B / C / D 对比矩阵。"""
     root = Path(repo_root).resolve()
@@ -889,7 +906,7 @@ def run_4arm_offline_eval(
     blind_arm_b = summarize_frozen_arm_b_open_book(root / "reports" / "eval_4arm" / "arm_b_blind_live")
     legacy_arm_b = summarize_frozen_arm_b_open_book(root / "reports" / "eval_4arm" / "arm_b_live")
 
-    if blind_arm_b.get("available"):
+    if require_blind_arm_b or (root / "reports" / "eval_4arm" / "arm_b_blind_live").exists():
         arm_b_summary: dict[str, Any] = {
             **blind_arm_b,
             "legacy_labeled_archive_summary": {
@@ -909,11 +926,12 @@ def run_4arm_offline_eval(
             "note": "未传入 live LLM arm_b_runner 回调；已内置全 8 例无答案泄漏匿名提示词构造器 build_arm_b_blind_cases / build_arm_b_context_prompt。",
             "can_execute_verified_eco": False,
         }
-    if arm_b_runner is not None:
+    if arm_b_runner is not None and not require_blind_arm_b:
         # 覆盖全部 8 条严格匿名编号（eval_case_01..08，零 pass/reject/数量泄漏）且提供完整同源 PDF 关键页（含热阻页）
         blind_cases = build_arm_b_blind_cases(root)
         b_rows = []
         rounding_viols = 0
+        callback_errors = []
         for anon_id, canonical_id, fc in blind_cases:
             prompt_case = FourArmCase(
                 case_id=anon_id,
@@ -930,7 +948,11 @@ def run_4arm_offline_eval(
             else:
                 v_ok = _case8_numbers_match(out.get("key_numbers"))
             if anon_id == "eval_case_05":
-                rth_val = (out.get("key_numbers") or {}).get("u3_85c_req_rtheta_ja_max_c_per_w")
+                numbers = out.get("key_numbers", {})
+                if not isinstance(numbers, dict):
+                    callback_errors.append("eval_case_05 key_numbers 必须是对象")
+                    numbers = {}
+                rth_val = numbers.get("u3_85c_req_rtheta_ja_max_c_per_w")
                 if isinstance(rth_val, (int, float)) and 85.0 + 0.44 * float(rth_val) > 125.0 + 1e-6:
                     rounding_viols += 1
             b_rows.append({
@@ -944,7 +966,8 @@ def run_4arm_offline_eval(
             "arm": "Arm B · Bare LLM with Same Pre-Extracted PDF & Topology (No Tools)",
             "executed": True,
             "source": "live_callback",
-            "blind_anonymous_verified": True,
+            "blind_anonymous_verified": not callback_errors,
+            "integrity_errors": callback_errors,
             "trials": len(b_rows),
             "verdict_pass_count": sum(1 for r in b_rows if r["verdict_match"]),
             "verdict_accuracy_pct": round(sum(1 for r in b_rows if r["verdict_match"]) / len(b_rows) * 100.0, 2),
@@ -983,7 +1006,7 @@ def run_4arm_offline_eval(
             pass
 
     return {
-        "ok": True,
+        "ok": not require_blind_arm_b or bool(arm_b_summary.get("blind_anonymous_verified")),
         "suite_version": "4arm_v1_10cases",
         "arm_a": arm_a_summary,
         "arm_b": arm_b_summary,
@@ -1089,7 +1112,10 @@ def render_4arm_comparison_markdown(report: dict[str, Any]) -> str:
         else "多厂商 live 实测归档"
     )
 
-    if b_exec and b_model_list:
+    if b.get("integrity_errors"):
+        b_core = f"完整性核验失败，固定分母 {b_trials}，结果不可用于验收"
+        b_para = "> 2. **Arm B 完整性核验失败** " + "。".join(b["integrity_errors"])
+    elif b_exec and b_model_list:
         b_models_desc = "、".join(
             f"{m.get('vendor') or '?'} `{m.get('model') or '?'}`" for m in b_model_list
         )

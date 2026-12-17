@@ -155,12 +155,14 @@ specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_self
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-本地 `python -m pytest -q` 实测 578 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+本地 `python -m pytest -q` 实测 641 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
-最终必须核验保存重开后的全部硬断言为 `PASS`：
+单料和联合 ECO 均需独立核对可信目录中的 MPN 与立创编号。以重开审计时的逐文件 SHA-256 清单校验最终副本，复读交付工程并检查实装电容身份、并联总量与回流。重新签核后需重新执行本轮 ECO，导出仅保留本轮选择的交付文件。
+
+保存重开后的四项硬断言均须通过。
 1. 目标位号 BOM 正确拆分且目标料号/立创编号完全匹配；
-2. 全部 PCB 焊盘→网络（`pad→net`）100% 保持一致；
-3. 非目标器件坐标与物理走线/过孔/铺铜零旁改；
+2. 逐脚核对 SCH 与 PCB 网络并集，单侧缺网或异网冲突均拦截，全部 `pad→net` 保持一致。
+3. 非目标器件坐标、封装焊盘、走线、过孔与铺铜父子关联零旁改。换库封装需逐脚检查旧接点是否落入同编号新焊盘。
 4. 全新客户端重开 `schDrcErrors=0, schDrcWarnings=0, pcbState=passed, pcbTotalCount=0, pcbFailedItems=0, ratlinesTotal=0` + 全部 `.esch2`/`.epcb2` `lceda-pro format validate` 通过 + 原始工程逐文件 SHA-256 零改动。
 
 #嘉立创EDA AI生态热身赛

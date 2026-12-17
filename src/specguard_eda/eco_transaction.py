@@ -14,20 +14,27 @@ import json
 import math
 import re
 import shutil
+import time
+from uuid import uuid4
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
-from specguard_eda.eprj3_parser import diff_board_snapshots, load_board_snapshot
+from specguard_eda.eprj3_parser import (
+    analyze_component_net_integrity, diff_board_snapshots, load_board_snapshot, locate_refdes_context,
+    primary_topology_errors, verify_orthogonal_pad_equivalence,
+)
 from specguard_eda.models import (
     BoardSnapshot,
     CheckItemResult,
+    DeviceSpecSheet,
     EcoAuditReport,
     RefdesSignOffResult,
     SignOffStatus,
 )
-from specguard_eda.part_catalog import resolve_candidate_lcsc
+from specguard_eda.part_catalog import resolve_candidate_lcsc, trusted_catalog_lcsc
+from specguard_eda.signoff_engine import _capacitor
 
 
 def directory_digest(root: Path) -> str:
@@ -137,7 +144,8 @@ def snapshot_fingerprint(snapshot: BoardSnapshot) -> str:
             for ref, comp in sorted(snapshot.components.items())
         ],
         "pcb_components": [
-            (ref, pc.device_name, pc.manufacturer_part, pc.lcsc_part, pc.footprint, pc.layer, pc.x, pc.y, pc.rotation, pc.pad_nets)
+            (ref, pc.device_name, pc.manufacturer_part, pc.lcsc_part, pc.footprint, pc.layer, pc.x, pc.y, pc.rotation,
+             pc.pad_nets, pc.footprint_pad_digest, pc.pad_geometries)
             for ref, pc in sorted(snapshot.pcb_components.items())
         ],
     }
@@ -235,7 +243,7 @@ def apply_board_provenance_gate(snapshot: BoardSnapshot, results: list[RefdesSig
 def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, Any]]:
     """预检原理图与 PCB 之间是否已存在未同步的脏差异（防止 `importChanges(force=true)` 误带无关改动）。"""
     drifts: list[dict[str, Any]] = []
-    if not snapshot.pcb_components:
+    if not snapshot.pcb_components and not snapshot.pcb_files:
         return drifts
 
     sch_refs = set(snapshot.components.keys())
@@ -281,17 +289,8 @@ def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, 
                 "sch_lcsc": sc.lcsc_part,
                 "pcb_lcsc": pc.lcsc_part,
             })
-        # 校核原理图已有明确网络与 PCB 焊盘网络是否已提前失配
-        for pin_num, sch_net in sc.pin_nets.items():
-            pcb_net = pc.pad_nets.get(pin_num)
-            if pcb_net is not None and pcb_net != sch_net:
-                drifts.append({
-                    "kind": "NET_MISMATCH_BEFORE_ECO",
-                    "refdes": ref,
-                    "pin": pin_num,
-                    "sch_net": sch_net,
-                    "pcb_net": pcb_net,
-                })
+        for issue in analyze_component_net_integrity(sc, pc):
+            drifts.append({"kind": "NET_MISMATCH_BEFORE_ECO", "refdes": ref, **issue})
     return drifts
 
 
@@ -415,34 +414,80 @@ def create_sandbox_copy(
     return sandbox
 
 
-def _promote_staging_dir(staging_dir: Path, original_name: str, sandbox_parent: Path) -> Path:
-    """将全断言通过的暂存目录原子提升为最终可交付工作副本目录（兼容 Windows 编辑器目录句柄延迟释放）。"""
-    import time
+def _verify_manifest(root: Path, expected: dict[str, str]) -> None:
+    if not expected or _per_file_sha256(root) != expected:
+        raise RuntimeError(f"目录内容与审计时逐文件 SHA-256 清单不符：{root.name}")
 
+
+def _promote_staging_dir(
+    staging_dir: Path, original_name: str, sandbox_parent: Path,
+    audited_manifest: Optional[dict[str, str]] = None,
+) -> Path:
+    """始终以重开审计时的清单为准，重试或复制期间禁止重新取基线。"""
+    if staging_dir.resolve().parent != sandbox_parent.resolve() or Path(original_name).name != original_name:
+        raise ValueError("暂存副本与交付副本必须位于同一沙箱父目录")
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     target = sandbox_parent / f"{original_name}_eco_{ts}"
     idx = 1
     while target.exists():
         target = sandbox_parent / f"{original_name}_eco_{ts}_{idx}"
         idx += 1
+    tmp_target = sandbox_parent / f"_promote_tmp_{uuid4().hex}"
+    promoted = False
+    try:
+        if audited_manifest is None:
+            audited_manifest = _per_file_sha256(staging_dir)
+        for attempt in range(10):
+            try:
+                staging_dir.rename(target)
+                promoted = True
+                break
+            except PermissionError:
+                time.sleep(0.2 * (attempt + 1))
+        else:
+            # 长锁下先复制到同级临时目录。正式名称只通过原子重命名出现。
+            shutil.copytree(staging_dir, tmp_target)
+            _verify_manifest(tmp_target, audited_manifest)
+            _verify_manifest(staging_dir, audited_manifest)
+            tmp_target.rename(target)
+            promoted = True
+        _verify_manifest(target, audited_manifest)
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        return target
+    except Exception:
+        if promoted:
+            shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(tmp_target, ignore_errors=True)
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
 
-    last_perm_err: Optional[PermissionError] = None
-    for attempt in range(10):
-        try:
-            staging_dir.rename(target)
-            return target
-        except PermissionError as exc:
-            last_perm_err = exc
-            time.sleep(0.2 * (attempt + 1))
 
-    # 若 Windows 桌面端后台目录监视器仍短暂持有暂存目录句柄，则完整复制并做逐文件 SHA-256 核验后清理暂存
-    expected_digest = directory_digest(staging_dir)
-    shutil.copytree(staging_dir, target)
-    if directory_digest(target) != expected_digest:
-        shutil.rmtree(target, ignore_errors=True)
-        raise RuntimeError(f"暂存目录提升校验失败: {last_perm_err}")
-    shutil.rmtree(staging_dir, ignore_errors=True)
-    return target
+def _verify_delivery(
+    target: Path, audited_manifest: dict[str, str], before: BoardSnapshot,
+    expected: dict[str, dict[str, str]], report: EcoAuditReport,
+) -> None:
+    """重读最终交付目录，重复结构审计并按原签核的电气边界复核实装电容。"""
+    _verify_manifest(target, audited_manifest)
+    final = load_board_snapshot(target, board_name=before.pcb_uuid)
+    diff = diff_board_snapshots(before, final, list(expected), report.target_refdes_preserved, expected)
+    if not (diff["bom_ok"] and diff["pad_net_ok"] and diff["zero_collateral_drift"]) or check_pending_sch_pcb_sync_drift(final):
+        raise RuntimeError("交付副本重开后 BOM、网络或布局布线与已审计工程不一致")
+    for sr in report.signoff_results:
+        if sr.refdes not in expected or sr.status != SignOffStatus.PASS:
+            continue
+        ctx = locate_refdes_context(final, sr.refdes)
+        is_ldo = bool(sr.board_cap_limits or any(c.check_id == "cout_stability" for c in sr.checks))
+        category = "ldo" if is_ldo else "mosfet" if ctx.gate_net else "generic"
+        errors = primary_topology_errors(ctx, category)
+        if is_ldo:
+            sheet = DeviceSpecSheet(part_number=sr.candidate_part, params=sr.board_cap_limits)
+            check = _capacitor(sheet, sr.condition, ctx)
+            if check.status == SignOffStatus.REJECT:
+                errors.append(check.reason)
+        if errors:
+            raise RuntimeError(f"交付副本 {sr.refdes} 电气复核失败，{'，'.join(errors)}")
+    _verify_manifest(target, audited_manifest)
 
 
 def execute_transactional_eco(
@@ -538,351 +583,14 @@ def execute_transactional_eco(
         }
         return report
 
-    # 3. 整目录复制建立事务工作副本（永不原地改原件）
-    sandbox_dir = create_sandbox_copy(orig_dir, sandbox_root)
-    report.sandbox_project_dir = str(sandbox_dir)
-
-    if dry_run:
-        report.warnings.append("Dry-Run 模式：已完成整目录副本创建与前置校验，未调用编辑器写入。")
-        report.diffs = {
-            "dry_run": True,
-            "planned_replace_refdes": pass_refs,
-            "planned_preserve_refdes": preserved_refs,
-            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
-        }
-        return report
-
-    # 4. 真实调用嘉立创 EDA CLI 在工作副本上执行选择性替换
-    bridge = cli_bridge
-    if bridge is None:
-        try:
-            bridge = LcedaCliBridge()
-        except LcedaCliError as exc:
-            report.rolled_back = True
-            report.errors.append(str(exc))
-            report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
-            return report
-
-    doc_status = bridge.doctor()
-    if not (doc_status.get("ok") and (doc_status.get("value") or {}).get("connected")):
-        report.rolled_back = True
-        report.errors.append(
-            "嘉立创 EDA 专业版桌面客户端当前未连接（doctor.connected=false），"
-            "已安全降级中止写盘，原工程零改动。"
-        )
-        report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
-        return report
-
-    eprj3_files = list(sandbox_dir.glob("*.eprj3"))
-    if not eprj3_files:
-        report.rolled_back = True
-        report.errors.append(f"沙箱副本中缺少 .eprj3 索引文件: {sandbox_dir}")
-        return report
-
-    created_sid: Optional[str] = None
-    try:
-        opened = bridge.open_project(eprj3_files[0], headless=False)
-        created_sid = opened.get("sessionId")
-        if not created_sid:
-            raise LcedaCliError(f"打开工作副本未返回 sessionId: {opened}")
-
-        cand_dev = bridge.lookup_lcsc_device(created_sid, candidate_lcsc_or_name)
-        if not cand_dev:
-            raise LcedaCliError(f"在系统立创库中未检索到候选器件: {candidate_lcsc_or_name}")
-        resolved_mpn = (cand_dev.get("manufacturerPart") or cand_dev.get("name") or "").strip().upper()
-        signed_mpns = {r.candidate_part.strip().upper() for r in signoff_results if r.status == SignOffStatus.PASS}
-        if not resolved_mpn or signed_mpns != {resolved_mpn}:
-            raise LcedaCliError(f"ECO 库目标料号 {resolved_mpn} 与签核候选料号 {sorted(signed_mpns)} 不一致")
-        signed_mpn = next(iter(signed_mpns))
-        req_tok = candidate_lcsc_or_name.strip()
-        req_is_lcsc = bool(re.fullmatch(r"C[1-9][0-9]{3,}", req_tok, re.I))
-        try:
-            trusted_lcsc = resolve_candidate_lcsc(signed_mpn, req_tok.upper() if req_is_lcsc else None)
-        except ValueError as exc:
-            raise LcedaCliError(f"目标立创编号与目录不符: {exc}") from exc
-        resolved_lcsc = str(cand_dev.get("supplierId") or "").strip().upper()
-        if trusted_lcsc:
-            if not resolved_lcsc or resolved_lcsc != trusted_lcsc.upper():
-                raise LcedaCliError(
-                    f"ECO 库立创编号 {resolved_lcsc or '空'} 与预期可信编号 {trusted_lcsc} 不一致（已拦截错号/空号替换）"
-                )
-        elif resolved_lcsc:
-            try:
-                resolve_candidate_lcsc(signed_mpn, resolved_lcsc)
-            except ValueError as exc:
-                raise LcedaCliError(f"ECO 库立创编号归属冲突: {exc}") from exc
-
-        drc_ok_all = True
-        replaced_actual: list[str] = []
-        cli_steps: list[dict[str, Any]] = []
-
-        for ref in pass_refs:
-            comp = before_snapshot.components.get(ref)
-            if not comp:
-                raise LcedaCliError(f"待替换位号在原理图快照中不存在: {ref}")
-            pcb_comp = before_snapshot.pcb_components.get(ref)
-            conn_pins = dict(pcb_comp.pad_nets) if (pcb_comp and pcb_comp.pad_nets) else dict(comp.pin_nets)
-            explicit_nc = dict(comp.properties.get("_explicit_no_connect_pins") or {})
-            step_res = bridge.replace_component_and_sync(
-                session_id=created_sid,
-                schematic_name=comp.schematic_name or "Schematic1",
-                page_name=comp.page_name or "P1",
-                primitive_id=comp.primitive_id,
-                target_library_uuid=cand_dev["libraryUuid"],
-                target_device_name=cand_dev["name"],
-                sync_pcb=bool(before_snapshot.pcb_files),
-                board_name=before_snapshot.pcb_uuid,
-                refdes=ref,
-                connected_pin_nets=conn_pins,
-                explicit_no_connect_pins=explicit_nc,
-            )
-            cli_steps.append({"refdes": ref, "result": step_res})
-            if not step_res.get("replaced"):
-                raise LcedaCliError(f"位号 {ref} 替换被编辑器拒绝: {step_res.get('replaceResult')}")
-            if (
-                step_res.get("drcAfterErrors", 0) > step_res.get("drcBeforeErrors", 0)
-                or step_res.get("drcAfterWarnings", 0) > step_res.get("drcBeforeWarnings", 0)
-                or step_res.get("pcbDrcAfterViolations", 0) > step_res.get("pcbDrcBeforeViolations", 0)
-                or step_res.get("pcbDrcAfterFailedItems", 0) > 0
-                or step_res.get("pcbDrcAfterState") == "incomplete"
-                or (step_res.get("pcbDrcBeforeState") == "passed" and step_res.get("pcbDrcAfterState") not in ("passed", "skipped"))
-                or step_res.get("ratlinesAfter", 0) > step_res.get("ratlinesBefore", 0)
-            ):
-                drc_ok_all = False
-            replaced_actual.append(ref)
-
-        # 关闭本次 CLI 会话，确保磁盘完全落盘后再做“重开级”源码校验与真实客户端重开复验
-        bridge.close_session(created_sid, destroy=True)
-        created_sid = None
-
-        # 5. 对工作副本全部 .esch2 与 .epcb2 执行原生 `lceda-pro format validate`（二者均计入硬门控）
-        validate_results: list[dict[str, Any]] = []
-        all_fmt_ok = True
-        for fpath in list(sandbox_dir.rglob("*.esch2")) + list(sandbox_dir.rglob("*.epcb2")):
-            vres = bridge.format_validate(fpath)
-            v_ok = bool(vres.get("ok") and (vres.get("value") or {}).get("ok"))
-            validate_results.append({"file": str(fpath.relative_to(sandbox_dir)), "ok": v_ok})
-            if not v_ok:
-                all_fmt_ok = False
-
-        # 5.5 真实在全新客户端会话中重开落盘后的 .eprj3，复核 SCH 错误/警告、PCB totalCount/state/failedItems 与飞线零回归
-        first_comp = before_snapshot.components.get(replaced_actual[0]) if replaced_actual else None
-        reopen_native_audit = bridge.audit_reopened_project(
-            eprj3_files[0],
-            schematic_name=(first_comp.schematic_name if first_comp and first_comp.schematic_name else "Schematic1"),
-            page_name=(first_comp.page_name if first_comp and first_comp.page_name else "P1"),
-            check_pcb=bool(before_snapshot.pcb_files),
-            board_name=before_snapshot.pcb_uuid,
-        )
-        baseline_step = cli_steps[0]["result"] if cli_steps else {}
-        reopen_ok, _reopen_issues = _evaluate_reopen_native_audit(
-            reopen_native_audit,
-            baseline_step,
-            has_pcb=bool(before_snapshot.pcb_files),
-            expected_pcb_uuid=before_snapshot.pcb_uuid,
-        )
-        if not reopen_ok:
-            drc_ok_all = False
-
-        # 6. 重开并加载修改后的完整快照，执行四项硬断言审计（含改后目标料号与立创编号精确核对及改后 SCH/PCB 同步一致性）
-        after_snapshot = load_board_snapshot(sandbox_dir, board_name=before_snapshot.pcb_uuid or board_name)
-        sr_by_ref = {r.refdes: r for r in signoff_results}
-        cand_lcsc_exp = trusted_lcsc or resolved_lcsc or None
-        expected_after_parts = {
-            ref: {
-                "part": sr_by_ref[ref].candidate_part if ref in sr_by_ref else cand_dev.get("name"),
-                "lcsc": cand_lcsc_exp,
-            }
-            for ref in replaced_actual
-        }
-        diff_res = diff_board_snapshots(
-            before=before_snapshot,
-            after=after_snapshot,
-            replaced_refdes=replaced_actual,
-            preserved_refdes=preserved_refs,
-            expected_after_parts=expected_after_parts,
-        )
-        post_sync_drifts = check_pending_sch_pcb_sync_drift(after_snapshot)
-        post_sync_ok = len(post_sync_drifts) == 0
-
-        report.target_refdes_replaced = replaced_actual
-        report.bom_verified = bool(diff_res["bom_ok"]) and not any(
-            d.get("kind") in ("DEVICE_MISMATCH_BEFORE_ECO", "MPN_MISMATCH_BEFORE_ECO", "LCSC_MISMATCH_BEFORE_ECO")
-            for d in post_sync_drifts
-        )
-        report.pad_net_verified = bool(diff_res["pad_net_ok"]) and not any(
-            d.get("kind") in ("NET_MISMATCH_BEFORE_ECO", "MISSING_IN_PCB", "EXTRA_IN_PCB")
-            for d in post_sync_drifts
-        )
-        report.zero_collateral_drift = bool(diff_res["zero_collateral_drift"])
-        report.drc_no_regression = drc_ok_all
-        report.format_validate_ok = all_fmt_ok
-        report.diffs = {
-            **diff_res,
-            "post_eco_sync_drifts": post_sync_drifts,
-            "bom_before": before_snapshot.bom_groups,
-            "bom_after": after_snapshot.bom_groups,
-            "cli_steps": cli_steps,
-            "reopen_native_audit": reopen_native_audit,
-            "format_validate": validate_results,
-            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
-        }
-
-        all_passed = (
-            report.bom_verified
-            and report.pad_net_verified
-            and report.zero_collateral_drift
-            and report.drc_no_regression
-            and report.format_validate_ok
-            and post_sync_ok
-            and report.diffs["original_digest_unchanged"]
-        )
-        report.success = all_passed
-        report.rolled_back = not all_passed
-        if not all_passed:
-            report.errors.append("重开四项硬断言未全部通过，已标记事务失败并保留原始工程完好无损。")
-
-    except Exception as exc:
-        report.success = False
-        report.rolled_back = True
-        report.errors.append(f"ECO 执行中断: {exc}")
-        report.diffs["original_digest_unchanged"] = directory_digest(orig_dir) == orig_digest_before
-    finally:
-        if created_sid:
-            try:
-                bridge.close_session(created_sid, destroy=True)
-            except Exception:
-                pass
-
-    return report
-
-
-def verify_orthogonal_pad_equivalence(
-    before_pads: dict[str, dict[str, Any]],
-    after_pads: dict[str, dict[str, Any]],
-    *,
-    orig_rotation_deg: float = 0.0,
-    new_rotation_deg: float = 0.0,
-) -> dict[str, Any]:
-    """受限正交旋角下的同编号同网络旧焊盘中心点包含性验证：
-    核验同脚序器件在 0°/90°/180°/270° 正交旋角变化后，所有旧焊盘中心点均落在同编号、
-    同有效网络的新铜焊盘有效区域内（支持 RECT / ROUND / OVAL / ELLIPSE；注：这是旧焊盘中心点
-    包含性验证，不等价于完整旧铜箔轮廓面积全覆盖）。超出正交角、缺失网络或受支持形状范围一律 fail-closed。
-    """
-    errors: list[str] = []
-    pin_checks: list[dict[str, Any]] = []
-
-    def _is_orthogonal(angle: float) -> bool:
-        rem = abs(angle) % 90.0
-        return rem <= 1e-6 or abs(rem - 90.0) <= 1e-6
-
-    if not _is_orthogonal(orig_rotation_deg) or not _is_orthogonal(new_rotation_deg):
-        errors.append(
-            f"仅支持 0°/90°/180°/270° 正交旋角验证，实测原旋角={orig_rotation_deg}°，新旋角={new_rotation_deg}°"
-        )
-    if not before_pads or set(before_pads.keys()) != set(after_pads.keys()):
-        errors.append(
-            f"改前后焊盘编号集合不一致（改前 {sorted(before_pads.keys())}，改后 {sorted(after_pads.keys())}）"
-        )
-
-    min_clearance: Optional[float] = None
-    connected_net_count = 0
-    if not errors:
-        for pin in sorted(before_pads.keys(), key=lambda s: (len(s), s)):
-            bp = before_pads[pin]
-            ap = after_pads[pin]
-            b_has_key = "net" in bp and isinstance(bp.get("net"), str)
-            a_has_key = "net" in ap and isinstance(ap.get("net"), str)
-            b_net = bp["net"].strip() if b_has_key else None
-            a_net = ap["net"].strip() if a_has_key else None
-            # 严禁缺失/None 网络通过；允许明确标注为空串 "" 的 NC 空脚在改前后保持一致（但全器件至少须有一个有效非空网络）
-            net_present = b_net is not None and a_net is not None
-            net_ok = bool(net_present and b_net == a_net)
-            if b_net:
-                connected_net_count += 1
-            shape = ap.get("shape")
-            if not isinstance(shape, (list, tuple)) or len(shape) < 2:
-                errors.append(f"引脚 {pin} 缺少合法新焊盘形状定义: {shape!r}")
-                pin_checks.append({"pin": pin, "ok": False, "reason": "missing_shape"})
-                continue
-            kind = str(shape[0]).upper()
-            if kind not in ("RECT", "ROUND", "OVAL", "ELLIPSE"):
-                errors.append(f"引脚 {pin} 焊盘形状 {kind!r} 不在受支持几何验证范围内（仅 RECT/ROUND/OVAL/ELLIPSE）")
-                pin_checks.append({"pin": pin, "ok": False, "reason": f"unsupported_shape:{kind}"})
-                continue
-            w = float(shape[1])
-            h = float(shape[2]) if len(shape) >= 3 else w
-            if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
-                errors.append(f"引脚 {pin} 新焊盘尺寸无效: w={w}, h={h}")
-                pin_checks.append({"pin": pin, "ok": False, "reason": "invalid_dimensions"})
-                continue
-
-            old_pad_rot = float(bp.get("rotation", 0.0) or 0.0)
-            if not _is_orthogonal(old_pad_rot):
-                errors.append(f"引脚 {pin} 旧焊盘非正交旋转 {old_pad_rot}°，超出受限正交验证范围，转人工复核")
-                pin_checks.append({"pin": pin, "ok": False, "reason": "non_orthogonal_old_pad_rotation"})
-                continue
-
-            pad_rot = float(ap.get("rotation", 0.0) or 0.0)
-            if not _is_orthogonal(pad_rot):
-                errors.append(f"引脚 {pin} {kind} 焊盘非正交旋转 {pad_rot}°，超出受限正交验证范围，转人工复核")
-                pin_checks.append({"pin": pin, "ok": False, "reason": "non_orthogonal_pad_rotation"})
-                continue
-
-            dx = float(bp["x"]) - float(ap["x"])
-            dy = float(bp["y"]) - float(ap["y"])
-            rad = math.radians(-pad_rot)
-            lx = dx * math.cos(rad) - dy * math.sin(rad)
-            ly = dx * math.sin(rad) + dy * math.cos(rad)
-            hw, hh = w / 2.0, h / 2.0
-
-            if kind == "RECT":
-                inside = abs(lx) <= hw + 1e-6 and abs(ly) <= hh + 1e-6
-                clearance = min(hw - abs(lx), hh - abs(ly))
-            else:
-                norm2 = (lx / hw) ** 2 + (ly / hh) ** 2
-                inside = norm2 <= 1.0 + 1e-6
-                clearance = min(hw, hh) * (1.0 - math.sqrt(max(0.0, norm2)))
-
-            row_ok = bool(net_ok and inside)
-            if not net_present:
-                errors.append(
-                    f"引脚 {pin} 缺少有效网络标注（改前 {bp.get('net')!r}，改后 {ap.get('net')!r}），拒绝通过几何验证"
-                )
-            elif not net_ok:
-                errors.append(f"引脚 {pin} 网络漂移：改前 {bp.get('net')!r} → 改后 {ap.get('net')!r}")
-            elif not inside:
-                errors.append(
-                    f"引脚 {pin} 旧焊盘中心点 ({bp['x']}, {bp['y']}) 落在新焊盘 {kind}({w}×{h}) 铜区外（偏移 lx={lx:.3f}, ly={ly:.3f}）"
-                )
-            if min_clearance is None or clearance < min_clearance:
-                min_clearance = clearance
-            pin_checks.append({
-                "pin": pin,
-                "net": b_net,
-                "shape": kind,
-                "local_offset": [round(lx, 4), round(ly, 4)],
-                "clearance_mil": round(clearance, 4),
-                "net_ok": net_ok,
-                "inside_copper": inside,
-                "ok": row_ok,
-            })
-
-        if connected_net_count == 0:
-            errors.append("器件全部焊盘均无有效非空网络连接，拒绝通过几何等价验证")
-
-    verified = len(errors) == 0 and len(pin_checks) == len(before_pads) and all(c["ok"] for c in pin_checks)
-    return {
-        "verified": verified,
-        "proof_scope": "old_pad_center_containment_under_orthogonal_rotation",
-        "orig_rotation_deg": orig_rotation_deg,
-        "new_rotation_deg": new_rotation_deg,
-        "delta_rotation_deg": round((new_rotation_deg - orig_rotation_deg) % 360.0, 4),
-        "pin_count": len(before_pads),
-        "min_clearance_mil": round(min_clearance, 4) if min_clearance is not None else None,
-        "pin_checks": pin_checks,
-        "errors": errors,
-    }
+    token = candidate_lcsc_or_name.strip().upper()
+    plan = [{"refdes": r.refdes, "role": "primary_ic", "to_part": r.candidate_part,
+             "to_lcsc": token if token != r.candidate_part.strip().upper() else None}
+            for r in signoff_results if r.status == SignOffStatus.PASS]
+    return _execute_staged_eco(
+        report, before_snapshot, orig_digest_before, plan, sandbox_root,
+        cli_bridge=cli_bridge, dry_run=dry_run, single_query=token,
+    )
 
 
 def solve_orthogonal_rotation_alignment(
@@ -1008,6 +716,8 @@ def execute_multipart_transactional_eco(
             diffs={"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before},
         )
 
+    eco_plan_items = [{**item, "refdes": ref, "role": str(item.get("role") or "").strip()}
+                      for item, ref in zip(eco_plan_items, plan_refs)]
     missing_on_board = [r for r in plan_refs if r not in before_snapshot.components]
     if missing_on_board:
         return EcoAuditReport(
@@ -1214,39 +924,62 @@ def execute_multipart_transactional_eco(
         }
         return report
 
-    if dry_run:
-        sandbox_dir = create_sandbox_copy(orig_dir, sandbox_root)
-        report.sandbox_project_dir = str(sandbox_dir)
-        report.warnings.append("Dry-Run 模式（多物料联动）：已完成整目录副本创建与全计划前置校验，未调用编辑器写入。")
-        report.diffs = {
-            "dry_run": True,
-            "planned_replace_refdes": plan_refs,
-            "planned_preserve_refdes": preserved_refs,
-            "planned_multipart_items": eco_plan_items,
-            "required_peripheral_refdes": required_peripherals,
-            "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
-        }
-        return report
+    return _execute_staged_eco(
+        report, before_snapshot, orig_digest_before, eco_plan_items, sandbox_root,
+        cli_bridge=cli_bridge, dry_run=dry_run, keep_aborted_staging=keep_aborted_staging,
+        required_peripherals=required_peripherals, expected_primary_lcsc=exp_prim_lcsc_norm,
+    )
 
-    bridge = cli_bridge
-    if bridge is None:
-        try:
-            bridge = LcedaCliBridge()
-        except LcedaCliError as exc:
-            report.rolled_back = True
-            report.errors.append(str(exc))
-            report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
+
+def _execute_staged_eco(
+    report: EcoAuditReport, before_snapshot: BoardSnapshot, orig_digest_before: str,
+    eco_plan_items: list[dict[str, Any]], sandbox_root: str | Path, *,
+    cli_bridge: Optional[LcedaCliBridge], dry_run: bool, keep_aborted_staging: bool = False,
+    required_peripherals: Optional[list[str]] = None, expected_primary_lcsc: str = "",
+    single_query: Optional[str] = None,
+) -> EcoAuditReport:
+    """单料、多料使用同一份可信目标清单与同一条暂存、审计、提升、复核路径。"""
+    orig_dir = Path(report.original_project_dir)
+    sandbox_parent = Path(sandbox_root).resolve()
+    preserved_refs = report.target_refdes_preserved
+    sr_by_ref = {sr.refdes: sr for sr in report.signoff_results}
+    expected_after_parts: dict[str, dict[str, str]] = {}
+    try:
+        for item in eco_plan_items:
+            ref = item["refdes"]
+            primary = item["role"] == "primary_ic"
+            part = (sr_by_ref[ref].candidate_part if primary else item["to_part"]).strip()
+            supplied = str(item.get("to_lcsc") or (expected_primary_lcsc if primary else "")).strip().upper()
+            code = trusted_catalog_lcsc(part)
+            if not code or (supplied and code != supplied):
+                raise ValueError(f"{ref} 目标 {part} 缺少可信立创编号绑定或与目录冲突（请求 {supplied or '空'}）")
+            if ref in expected_after_parts:
+                raise ValueError(f"重复的 ECO 目标位号 {ref}")
+            expected_after_parts[ref] = {"part": part, "lcsc": code}
+        if dry_run:
+            sandbox_dir = create_sandbox_copy(orig_dir, sandbox_parent)
+            report.sandbox_project_dir = str(sandbox_dir)
+            report.warnings.append("Dry-Run 模式：已完成整目录副本创建与全计划前置校验，未调用编辑器写入。")
+            report.diffs = {
+                "dry_run": True,
+                "planned_replace_refdes": list(expected_after_parts),
+                "planned_preserve_refdes": preserved_refs,
+                "expected_after_parts": expected_after_parts,
+                "original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before,
+            }
+            if single_query is None:
+                report.diffs.update(planned_multipart_items=eco_plan_items, required_peripheral_refdes=required_peripherals)
             return report
-
-    doc_status = bridge.doctor()
-    if not (doc_status.get("ok") and (doc_status.get("value") or {}).get("connected")):
+        bridge = cli_bridge if cli_bridge is not None else LcedaCliBridge()
+        doc_status = bridge.doctor()
+        if not (doc_status.get("ok") and (doc_status.get("value") or {}).get("connected")):
+            raise LcedaCliError("嘉立创 EDA 专业版桌面客户端未连接（doctor.connected=false），ECO 已中止，原工程零改动。")
+        staging_dir = create_sandbox_copy(orig_dir, sandbox_parent, prefix="_staging_")
+    except Exception as exc:
         report.rolled_back = True
-        report.errors.append("嘉立创 EDA 专业版桌面客户端未连接（doctor.connected=false），多物料 ECO 已中止，原工程零改动。")
+        report.errors.append(f"ECO 预检中止：{exc}")
         report.diffs = {"original_digest_unchanged": directory_digest(orig_dir) == orig_digest_before}
         return report
-
-    sandbox_parent = Path(sandbox_root).resolve()
-    staging_dir = create_sandbox_copy(orig_dir, sandbox_parent, prefix="_staging_")
 
     def _cleanup_staging() -> bool:
         if keep_aborted_staging:
@@ -1277,53 +1010,18 @@ def execute_multipart_transactional_eco(
 
         # 原子前置解析：先全部查齐每个目标位号的立创库器件，任一缺失在动手改第 1 颗前即全量中止！
         resolved_devices: dict[str, dict[str, Any]] = {}
-        expected_lcsc_by_ref: dict[str, Optional[str]] = {}
-        for item in eco_plan_items:
-            ref = item["refdes"]
-            is_primary = item.get("role") == "primary_ic"
-            expected_mpn = (
-                sr_by_ref[ref].candidate_part.strip()
-                if is_primary
-                else str(item.get("to_part") or "").strip()
-            )
-            explicit_lcsc = str(
-                item.get("to_lcsc") or (exp_prim_lcsc_norm if is_primary else "") or ""
-            ).strip().upper() or None
-            trusted_lcsc: Optional[str] = None
-            if expected_mpn:
-                try:
-                    trusted_lcsc = resolve_candidate_lcsc(expected_mpn, explicit_lcsc)
-                except ValueError as exc:
-                    raise LcedaCliError(f"位号 {ref} 目标立创编号与目录不符: {exc}") from exc
-            elif explicit_lcsc:
-                trusted_lcsc = explicit_lcsc
-
-            sku = explicit_lcsc or trusted_lcsc or item.get("target_lcsc_or_name") or expected_mpn
-            if not sku:
-                raise LcedaCliError(f"位号 {ref} 缺少目标立创编号或料号")
-            dev = bridge.lookup_lcsc_device(created_sid, str(sku))
+        for ref, expected in expected_after_parts.items():
+            sku = single_query or expected["lcsc"]
+            dev = bridge.lookup_lcsc_device(created_sid, sku)
             if not dev:
                 raise LcedaCliError(f"系统立创库未检索到位号 {ref} 的目标物料: {sku}")
             resolved_mpn = (dev.get("manufacturerPart") or dev.get("name") or "").strip().upper()
-            if expected_mpn and (not resolved_mpn or resolved_mpn != expected_mpn.upper()):
-                role_lbl = "主器件" if is_primary else "外围器件"
-                raise LcedaCliError(
-                    f"{role_lbl} {ref} 库目标料号 {resolved_mpn} 与签核计划 {expected_mpn.upper()} 不一致"
-                )
+            if resolved_mpn != expected["part"].upper():
+                raise LcedaCliError(f"{ref} 库目标料号 {resolved_mpn} 与签核计划 {expected['part']} 不一致")
             resolved_lcsc = str(dev.get("supplierId") or "").strip().upper()
-            if trusted_lcsc:
-                if not resolved_lcsc or resolved_lcsc != trusted_lcsc.upper():
-                    role_lbl = "主器件" if is_primary else "外围器件"
-                    raise LcedaCliError(
-                        f"{role_lbl} {ref} 库立创编号 {resolved_lcsc or '空'} 与预期可信编号 {trusted_lcsc} 不一致（已拦截错号/空号替换）"
-                    )
-            elif resolved_lcsc and expected_mpn:
-                try:
-                    resolve_candidate_lcsc(expected_mpn, resolved_lcsc)
-                except ValueError as exc:
-                    raise LcedaCliError(f"位号 {ref} 库立创编号归属冲突: {exc}") from exc
+            if resolved_lcsc != expected["lcsc"]:
+                raise LcedaCliError(f"{ref} 库立创编号 {resolved_lcsc or '空'} 与预期可信编号 {expected['lcsc']} 不一致")
             resolved_devices[ref] = dev
-            expected_lcsc_by_ref[ref] = trusted_lcsc or resolved_lcsc or None
 
         drc_ok_all = True
         for step_idx, item in enumerate(eco_plan_items, 1):
@@ -1349,7 +1047,7 @@ def execute_multipart_transactional_eco(
             cli_steps.append({"step": step_idx, "refdes": ref, "role": item.get("role"), "result": step_res})
             if not step_res.get("replaced"):
                 raise LcedaCliError(
-                    f"多物料事务在第 {step_idx}/{len(eco_plan_items)} 步（位号 {ref}）被编辑器拒绝，已触发全事务回滚: {step_res.get('replaceResult')}"
+                    f"ECO 事务在第 {step_idx}/{len(eco_plan_items)} 步（位号 {ref}）被编辑器拒绝，已触发全事务回滚: {step_res.get('replaceResult')}"
                 )
             if (
                 step_res.get("drcAfterErrors", 0) > step_res.get("drcBeforeErrors", 0)
@@ -1393,15 +1091,9 @@ def execute_multipart_transactional_eco(
         if not reopen_ok:
             drc_ok_all = False
 
-        after_snapshot = load_board_snapshot(staging_dir, board_name=before_snapshot.pcb_uuid or board_name)
-        expected_after_parts = {}
-        for item in eco_plan_items:
-            ref = item["refdes"]
-            dev = resolved_devices[ref]
-            expected_after_parts[ref] = {
-                "part": item.get("to_part") or dev.get("manufacturerPart") or dev.get("name"),
-                "lcsc": expected_lcsc_by_ref.get(ref),
-            }
+        # 解析与断言前后均取清单，排除审计读取期间发生延迟落盘。
+        read_manifest = _per_file_sha256(staging_dir)
+        after_snapshot = load_board_snapshot(staging_dir, board_name=before_snapshot.pcb_uuid)
         diff_res = diff_board_snapshots(
             before=before_snapshot,
             after=after_snapshot,
@@ -1434,7 +1126,17 @@ def execute_multipart_transactional_eco(
             and orig_unchanged
         )
         if all_passed:
-            final_sandbox_dir = _promote_staging_dir(staging_dir, orig_dir.name, sandbox_parent)
+            audited_manifest = _per_file_sha256(staging_dir)
+            if audited_manifest != read_manifest:
+                raise RuntimeError("重开审计期间文件发生变化，已中止提升")
+            final_sandbox_dir = _promote_staging_dir(staging_dir, orig_dir.name, sandbox_parent, audited_manifest)
+            try:
+                _verify_delivery(final_sandbox_dir, audited_manifest, before_snapshot, expected_after_parts, report)
+                if directory_digest(orig_dir) != orig_digest_before:
+                    raise RuntimeError("提升过程中原始工程发生变化")
+            except Exception:
+                shutil.rmtree(final_sandbox_dir, ignore_errors=True)
+                raise
             report.sandbox_project_dir = str(final_sandbox_dir)
             report.target_refdes_replaced = replaced_actual
             report.success = True
@@ -1442,8 +1144,10 @@ def execute_multipart_transactional_eco(
             report.diffs = {
                 **diff_res,
                 "post_eco_sync_drifts": post_sync_drifts,
-                "multipart_plan": eco_plan_items,
-                "required_peripheral_refdes": required_peripherals,
+                **({"multipart_plan": eco_plan_items, "required_peripheral_refdes": required_peripherals}
+                   if single_query is None else {}),
+                "audited_manifest": audited_manifest,
+                "expected_after_parts": expected_after_parts,
                 "bom_before": before_snapshot.bom_groups,
                 "bom_after": after_snapshot.bom_groups,
                 "cli_steps": cli_steps,
@@ -1457,12 +1161,12 @@ def execute_multipart_transactional_eco(
             report.target_refdes_replaced = []
             report.success = False
             report.rolled_back = True
-            report.errors.append("多物料 ECO 重开四项硬断言未全部通过，已清理半成品暂存副本并保全原工程。")
+            report.errors.append("ECO 重开四项硬断言未全部通过，已清理半成品暂存副本并保全原工程。")
             report.diffs = {
                 **diff_res,
                 "post_eco_sync_drifts": post_sync_drifts,
-                "multipart_plan": eco_plan_items,
-                "required_peripheral_refdes": required_peripherals,
+                **({"multipart_plan": eco_plan_items, "required_peripheral_refdes": required_peripherals}
+                   if single_query is None else {}),
                 "partial_failure_aborted": True,
                 "completed_before_abort": replaced_actual,
                 "aborted_staging_cleaned": cleaned,
@@ -1483,7 +1187,7 @@ def execute_multipart_transactional_eco(
         report.rolled_back = True
         report.sandbox_project_dir = None
         report.target_refdes_replaced = []
-        report.errors.append(f"多物料 ECO 事务中断并回滚（半成品暂存副本已清理={cleaned}）: {exc}")
+        report.errors.append(f"ECO 事务中断并回滚（半成品暂存副本已清理={cleaned}）: {exc}")
         report.diffs = {
             "partial_failure_aborted": True,
             "completed_before_abort": replaced_actual,

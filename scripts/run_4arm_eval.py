@@ -19,7 +19,7 @@ def main() -> int:
     parser.add_argument("--out-dir", help="可选，保存 4arm_eval_report.json 与 4arm_eval_matrix.md 的目录")
     args = parser.parse_args()
 
-    report = run_4arm_offline_eval(args.repo_root)
+    report = run_4arm_offline_eval(args.repo_root, require_blind_arm_b=True)
     md = render_4arm_comparison_markdown(report)
     print(md)
 
@@ -40,8 +40,7 @@ def main() -> int:
 
     c_ok = report["arm_c"]["total_passed"] == report["arm_c"]["total_cases"]
     d_ok = report["arm_d"]["total_passed"] == report["arm_d"]["total_cases"]
-    blind_dir = Path(args.repo_root).resolve() / "reports" / "eval_4arm" / "arm_b_blind_live"
-    b_ok = bool(report["arm_b"].get("blind_anonymous_verified")) if blind_dir.is_dir() else True
+    b_ok = report["arm_b"].get("blind_anonymous_verified") is True
     return 0 if (c_ok and d_ok and b_ok) else 1
 
 

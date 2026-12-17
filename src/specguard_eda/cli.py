@@ -49,6 +49,7 @@ from specguard_eda.eprj3_parser import draft_conditions_from_snapshot, load_boar
 from specguard_eda.kitting_optimizer import (
     build_inventory_from_pricing_catalog,
     build_kitting_placements_from_compare_report,
+    ldo_baseline_blocks_original,
     optimize_multi_board_kitting,
     optimize_single_board_kitting,
 )
@@ -125,7 +126,8 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
 def cmd_inspect(args: argparse.Namespace) -> int:
     snap = load_board_snapshot(args.project_dir, board_name=args.board)
     contexts = {}
-    for ref in args.refdes or []:
+    for raw_ref in args.refdes or []:
+        ref = raw_ref.strip()
         contexts[ref] = locate_refdes_context(snap, ref).model_dump(mode="json")
 
     drafts = draft_conditions_from_snapshot(snap, args.refdes) if args.draft_conditions and args.refdes else []
@@ -916,7 +918,7 @@ def cmd_kit_optimize(args: argparse.Namespace) -> int:
                     ctx = locate_refdes_context(snap, ref_s) if (snap and ref_s in snap.components) else None
                     env = analyze_ldo_envelope(orig_eval, orig_eval, cond_obj, ctx, require_thermal_check=args.require_thermal_check)
                     ob = env.get("original_baseline") or {}
-                    if "board_provenance" in (ob.get("failed_checks") or []):
+                    if ldo_baseline_blocks_original(ob):
                         prov_blocked.add(ref_s)
                     if ob.get("has_baseline_risk"):
                         br_map[ref_s] = (True, list(ob.get("baseline_risk_notes") or []))
