@@ -1,8 +1,8 @@
 # 【作品展示】SpecGuard-EDA：给嘉立创EDA专业版装上「AI 换料把关员 + 自动改板代驾」
 
 > 话题标签：`#嘉立创EDA AI生态热身赛` ｜ 赛道：**AI Agent 赛道（自选命题）** ｜ 开源协议：**MIT License**
-> 公开 GitHub 仓库：**https://github.com/downsslowly/SpecGuard-EDA** ｜ 正式发布：**[`v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0)**
-> 🎬 **1080p 中文配音演示视频（3分21秒）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4
+> 公开 GitHub 仓库：**https://github.com/downsslowly/SpecGuard-EDA** ｜ 正式发布：**[`v1.1.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.1.0)**（[历史基线 `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0)）
+> 🎬 **1080p 中文配音竞赛演示视频 v1.1（3分09秒，含联合改板与 `#frontier` 实拍）**：https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.1.0/SpecGuard-EDA_Demo_v1.1_1080p.mp4
 
 ---
 
@@ -39,6 +39,7 @@
 - **Case 1 双轨 LDO（16 器件 / 38 焊盘）**：仅把 `U3` 换为 `TLV75533PDBVR (C404027)` 并保留 `U3.4 NC` 标记，`U7` 保留 `TPS7A2033PDBVR (C2862740)`，`v1.0.0` showcase 旧版布线指纹 `5ecc07febdf9`，零旁改，客户端重开 SCH `0/0`、PCB `passed / 0 违规 / 0 飞线`（`docs/assets/case1_sch_before.png` ↔ `case1_sch_after_eco.png`）。
 - **Case 2 双路功率 MOSFET（12 器件 / 28 焊盘）**：历史真机 ECO 仅把 `Q1` (12V) 换为威世 `Si2302CDS (C10488)`，`Q2` (24V) 保留万代原厂 `AO3400A (C20917)`（同时实测拦截华朔同名异厂 `C700953`），布线指纹 `08ab2631ffe3` 零旁改，重开全 0（`docs/assets/case2_pcb_before.png` ↔ `case2_pcb_after_eco.png`）。
 - **Case 3 留出国产微盟 LDO 板（6 器件 / 15 焊盘）**：国产微盟 `ME6211C33M5G-N (C82942)` → `TLV75533PDBVR (C404027)`。因立创库 `-BL`/`-BR` 封装参考轴相差 `90°`（`270°→180°`），通用事务主动安全回滚；预指定旋角专项复验确认 5 个旧接点均落在同编号新铜焊盘内，客户端重开全 0；同步中断故障注入也实证原工程 **5/5 文件 SHA-256 逐字节零改动**（`docs/assets/case3_pcb_before.png` ↔ `case3_pcb_after_eco.png`）。
+- **v1.1.0 新增：Case 1 联合多物料真机 ECO（`U3 + C2` 同事务替换，`U7` 保留）与 Web `#frontier` 实拍**：针对输出电容偏压降额不足的真实场景，支路求解器在 0603 同封装不改走线前提下联算出 `U3→TLV75533PDBVR (C404027)` + `C2→CL10A105KB8NNNC (C15849, 1uF/50V)` 联合方案并二次签核全项 `PASS`；真实 JLCEDA Pro `v4.1.126` 事务一次性替换两颗器件并全新重开验收全 0（SCH `0/0`、PCB `passed / 0 违规 / 0 飞线`、原工程逐字节零改动），完整审计单、拆分立创配单 CSV 与 4800px 改后原理图/PCB 及 7 张 1080p Web 工作台实拍图均归档于 `reports/showcase_joint_eco/` 与 `docs/assets_v2/`。
 
 ---
 
@@ -88,6 +89,6 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
   --datasheets-dir datasheets
 ```
 
-- **正式发布与 1080p 演示视频（3分21秒，含中文配音与字幕）**：[GitHub Release `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 视频直链：[SpecGuard-EDA_Demo_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)
+- **正式发布与 1080p 竞赛演示视频 v1.1（3分09秒，含中文配音与字幕）**：[GitHub Release `v1.1.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.1.0) ｜ 视频直链：[SpecGuard-EDA_Demo_v1.1_1080p.mp4](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.1.0/SpecGuard-EDA_Demo_v1.1_1080p.mp4)（历史基线 [`v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) 同步保留）
 
 欢迎各位硬件工程师与评委体验、提 Issue 和 Star！`#嘉立创EDA AI生态热身赛`

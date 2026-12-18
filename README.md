@@ -2,7 +2,7 @@
 
 [![SpecGuard-EDA CI](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml/badge.svg)](https://github.com/downsslowly/SpecGuard-EDA/actions/workflows/ci.yml)
 
-> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道参赛作品 ｜ [公开仓库](https://github.com/downsslowly/SpecGuard-EDA) ｜ [正式发布 `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0) ｜ 🎬 **[1080p 中文配音演示视频（3分21秒）](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.0.0/SpecGuard-EDA_Demo_1080p.mp4)**
+> `#嘉立创EDA AI生态热身赛` ｜ 嘉立创EDA《AI驱动硬件开发工具生态热身赛》AI Agent 赛道参赛作品 ｜ [公开仓库](https://github.com/downsslowly/SpecGuard-EDA) ｜ [正式发布 `v1.1.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.1.0)（[历史基线 `v1.0.0`](https://github.com/downsslowly/SpecGuard-EDA/releases/tag/v1.0.0)）｜ 🎬 **[1080p 中文配音竞赛演示视频 v1.1（3分09秒）](https://github.com/downsslowly/SpecGuard-EDA/releases/download/v1.1.0/SpecGuard-EDA_Demo_v1.1_1080p.mp4)**
 
 ---
 
@@ -47,6 +47,20 @@
 | 历史真机 ECO 改前 PCB（Case 2 双路功率 MOSFET） | 当时的改后 PCB（仅把 Q1 换为威世 C10488，Q2 保留万代原厂，走线零旁改） |
 | :---: | :---: |
 | ![Case 2 改前 PCB](docs/assets/case2_pcb_before.png) | ![Case 2 改后 PCB](docs/assets/case2_pcb_after_eco.png) |
+
+### v1.1.0 新增实拍：联合多物料真机 ECO（`U3 + C2`）与 Web `#frontier` 前沿联合求解
+
+针对“主芯片本征全过、仅外围输出电容偏压降额不足”的典型量产难题，我们在真实嘉立创EDA专业版 `v4.1.126.e878aa07` 上完成了 **`U3 (TLV75533PDBVR / C404027)` + `C2 (CL10A105KB8NNNC / C15849, 1uF/50V 0603)` 同事务联合改板与全新重开验收**（SCH `0/0`、PCB `passed / 0 违规 / 0 飞线`、原工程逐字节零改动，`U7` 保持原件不动）。完整审计与立创配单 CSV 见 [`reports/showcase_joint_eco/`](reports/showcase_joint_eco/)（[Markdown](reports/showcase_joint_eco/eco_audit_report.md) · [HTML](reports/showcase_joint_eco/eco_audit_report.html) · [拆分 BOM CSV](reports/showcase_joint_eco/split_bom_lcsc.csv) · [4800px 校验清单](docs/assets_v2/joint_visual_evidence.json)）。
+
+| 真机联合 ECO 改后原理图（`U3=TLV75533` + `C2=1uF` + NC 保留，`U7` 不动） | 真机联合 ECO 改后 4800px PCB（`U3+C2` 同步零违规零飞线） |
+| :---: | :---: |
+| ![Case 1 联合 ECO 改后原理图](docs/assets_v2/case1_joint_sch_after_eco.png) | ![Case 1 联合 ECO 改后 PCB](docs/assets_v2/case1_joint_pcb_after_eco.png) |
+
+| Web `#frontier` · 电源支路外围阻容联动求解（`U3+C2` 二次签核 PASS） | Web `#frontier` · 缺料条件齐套优化（`50 → 100` 套，单板 IC 降本 `25%`） |
+| :---: | :---: |
+| ![Web Frontier 支路联动求解](docs/assets_v2/ui_frontier_branch_solve.png) | ![Web Frontier 缺料齐套优化](docs/assets_v2/ui_frontier_kitting.png) |
+
+> 更多真实 1080p 工作台截屏（跨轨高危雷达、85°C 结温热失控拦截、4 厂 5 料比选、45.83% 确定性追问剪枝）均已收录于 [`docs/assets_v2/`](docs/assets_v2/)。
 
 ---
 
@@ -334,8 +348,9 @@ SpecGuard-EDA/
 ├── .github/workflows/ci.yml       # Ubuntu + Windows 双平台自动化 CI（pytest + verify_submission）
 ├── datasheets/                    # 6 家原厂 9 份真实 PDF（TI/Diodes/Richtek/AOS/Vishay/南京微盟）
 ├── cases/                         # 3 套 0-DRC 工业级 .eprj3 演示板、标准工况与离线参考报价快照
-├── docs/                          # 立项方案、演示分镜、参赛发布贴与 12 张 4800px 改前后实拍图
+├── docs/                          # 立项方案、演示分镜、参赛发布贴、12 张 v1.0 4800px 图（assets/）与 v1.1 联合 ECO / Web 截屏（assets_v2/）
 ├── reports/showcase/              # 3 套板真机 ECO 报告、多厂商横评报告、留出复测与故障注入归档
+├── reports/showcase_joint_eco/    # Case 1 真实 JLCEDA Pro v4.1.126 U3+C2 联合多物料 ECO 审计报告与立创拆分 BOM CSV
 ├── reports/benchmark_live/        # 8 厂 11 模型实测日志与 3 厂配对 A/B 消融报告
 ├── reports/eval_4arm/             # 四组对照评测报告（Arm A/B/C/D-Scripted）与 3 厂商严格匿名盲测 Arm B 日志
 ├── scripts/                       # 一键离线验收脚本（verify_submission.py）、评委打分器与导出脚本

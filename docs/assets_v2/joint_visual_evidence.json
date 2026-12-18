@@ -1,0 +1,79 @@
+{
+  "editor_version": "4.1.126.e878aa07",
+  "case": "Case1_Industrial_DualLDO_Board (Joint Multi-Part ECO: U3 + C2, U7 Preserved)",
+  "replaced": [
+    "U3",
+    "C2"
+  ],
+  "preserved": [
+    "U7"
+  ],
+  "delivered_components": {
+    "U3": {
+      "manufacturer_part": "TLV75533PDBVR",
+      "lcsc_part": "C404027",
+      "footprint": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR",
+      "value": null
+    },
+    "C2": {
+      "manufacturer_part": "CL10A105KB8NNNC",
+      "lcsc_part": "C15849",
+      "footprint": "C0603",
+      "value": "1uF"
+    },
+    "U7": {
+      "manufacturer_part": "TPS7A2033PDBVR",
+      "lcsc_part": "C2862740",
+      "footprint": "SOT-23-5_L2.9-W1.6-P0.95-LS2.8-BR",
+      "value": null
+    }
+  },
+  "reopen_native_audit": {
+    "pcbUuid": "99df1900ad300ae3",
+    "schDrcErrors": 0,
+    "schDrcWarnings": 0,
+    "schDrcTotal": 0,
+    "schDrcItems": [],
+    "pcbState": "passed",
+    "pcbTotalCount": 0,
+    "pcbFailedItems": 0,
+    "pcbViolationsCount": 0,
+    "ratlinesTotal": 0
+  },
+  "original_digest_unchanged": true,
+  "images": {
+    "case1_joint_sch_after_eco.png": {
+      "file": "case1_joint_sch_after_eco.png",
+      "width": 4800,
+      "height": 3403,
+      "bytes": 815932,
+      "colors": 6043,
+      "dominant_color_fraction": 0.756128,
+      "sha256": "e899208b225f7c661cf70ad65a1618a610367bec2be894c0b76aa8a8014f7b11",
+      "native_export": {
+        "document": "P1",
+        "uuid": "19b979c167951c0a",
+        "name": "sheet.pdf",
+        "size": 146155,
+        "pdf_sha256": "2e5cedb036f29f818a2c0ecba760957155ec33e22d48b6950796bbe442b3f92e"
+      }
+    },
+    "case1_joint_pcb_after_eco.png": {
+      "file": "case1_joint_pcb_after_eco.png",
+      "width": 4800,
+      "height": 3746,
+      "bytes": 398183,
+      "colors": 256,
+      "dominant_color_fraction": 0.879795,
+      "sha256": "59a9a549ba0ac0afe6dc9833218a8f12f47954e07d3133907bbe096512d81474",
+      "native_export": {
+        "document": "PCB1",
+        "uuid": "99df1900ad300ae3",
+        "name": "board.zip",
+        "size": 71976,
+        "member": "装配图顶层.pdf.pdf",
+        "pdf_sha256": "98d317aa6f96a5283b4464e2b4a4f1a6060817ad0009e8bb9e11ba2b8f4310f9"
+      }
+    }
+  }
+}
