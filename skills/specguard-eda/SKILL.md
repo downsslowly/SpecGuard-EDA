@@ -167,7 +167,7 @@ specguard benchmark --datasheets-dir datasheets --out-dir reports/benchmark_self
 .\.venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-本地 `python -m pytest -q` 实测 715 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
+本地 `python -m pytest -q` 实测 762 项通过，0 失败，0 跳过。4 项作者本机 555 工程 + 1 项官方 `eprj3-example` 工程，共 5 项本地路径扩展测试在全新克隆环境自动跳过。
 
 单料和联合 ECO 均需独立核对可信目录中的 MPN 与立创编号。以重开审计时的逐文件 SHA-256 清单校验最终副本，复读交付工程并检查实装电容身份、并联总量与回流。重新签核后需重新执行本轮 ECO，导出仅保留本轮选择的交付文件。
 

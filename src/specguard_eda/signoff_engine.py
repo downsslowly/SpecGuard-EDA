@@ -703,7 +703,8 @@ def _sources(original, candidate, condition, context):
     if context and context.refdes.strip() != condition.refdes.strip():
         c.gaps["context.refdes"] = "工程上下文与工况位号不一致"
     elif context and context.schematic_component is not None:
-        errors = primary_topology_errors(context, "ldo", original.pinout, candidate.pinout)
+        errors = primary_topology_errors(context, "ldo", original.pinout, candidate.pinout,
+                                         original_part=original.part_number, condition=condition)
         if errors:
             # 支路求解和齐套均把板级证据矛盾视为不可豁免、不可通过换料修复。
             c.check_id = "board_provenance"

@@ -13,9 +13,11 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, TypeVar
 
-from specguard_eda.part_catalog import _parse_cap_nominal_uf, unresolved_cap_values, validate_mlcc_identity
+from specguard_eda.part_catalog import (
+    _parse_cap_nominal_uf, resolve_candidate_lcsc, unresolved_cap_values, validate_mlcc_identity,
+)
 from specguard_eda.models import (
     BoardSnapshot,
     ComponentInstance,
@@ -35,7 +37,12 @@ PCB_ROUTING_TYPES = frozenset({
 NON_BOM_TAGS = frozenset({"特殊器件", "Drawing", "NetFlag", "NetPort"})
 
 
-V3Documents = dict[tuple[str, str], dict[tuple[str, str], tuple[int, Any, Any]]]
+class V3Documents(dict[tuple[str, str], dict[tuple[str, str], tuple[int, Any, Any]]]):
+    """保留原有文档索引，另列最高 ticket 无法唯一裁决的记录。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ticket_conflicts: list[dict[str, Any]] = []
 
 
 def parse_v3_log_file(path: Path) -> V3Documents:
@@ -43,10 +50,9 @@ def parse_v3_log_file(path: Path) -> V3Documents:
 
     返回: {(docType, docUuid): {(recordType, serializedId): (ticket, rawId, body_or_None)}}
     """
-    docs: V3Documents = {}
+    docs = V3Documents()
     deleted_docs: set[tuple[str, str]] = set()
-    # 同一最高 ticket 的并列焊盘记录也必须交给绑定校验，不能由行序裁决。
-    tied_pads: dict[tuple[tuple[str, str], tuple[str, str]], list[tuple[int, Any, Any]]] = {}
+    ties: dict[tuple[tuple[str, str], tuple[str, str]], dict[str, Any]] = {}
     cur_doc: Optional[tuple[str, str]] = None
 
     with path.open("r", encoding="utf-8", errors="replace") as f:
@@ -86,18 +92,29 @@ def parse_v3_log_file(path: Path) -> V3Documents:
             rec_key = (str(rec_type), id_key)
             bucket = docs[cur_doc]
             previous = bucket.get(rec_key)
-            if rec_type in ("PAD_NET", "PAD") and previous and ticket == previous[0] and body is not None and previous[2] is not None:
-                tied_pads.setdefault((cur_doc, rec_key), []).append((ticket, rec_id, body))
-            elif previous is None or ticket >= previous[0]:
-                tied_pads.pop((cur_doc, rec_key), None)
+            if previous is None or ticket > previous[0]:
+                ties.pop((cur_doc, rec_key), None)
                 bucket[rec_key] = (ticket, rec_id, body)
-
-    for (doc, (rt, key)), rows in tied_pads.items():
-        for i, row in enumerate(rows):
-            docs[doc][rt, f"{key}#{i}"] = row
+            elif ticket == previous[0]:
+                variants = ties.setdefault((cur_doc, rec_key), {})
+                for variant in (previous[2], body):
+                    variants[_canonical_json(variant)] = variant
 
     for dd in deleted_docs:
         docs.pop(dd, None)
+    for (doc, key), variants in sorted(ties.items()):
+        if doc not in docs or len(variants) == 1:
+            continue
+        ticket, rid, _ = docs[doc][key]
+        bodies = [variants[k] for k in sorted(variants)]
+        docs.ticket_conflicts.append({
+            "kind": "TICKET_CONFLICT", "doc_type": doc[0], "doc_uuid": doc[1],
+            "record_type": key[0], "id": rid, "ticket": ticket,
+            "has_tombstone": None in bodies, "variants": [_geometry_digest(b) for b in bodies],
+        })
+        # 保留可定位的实体供诊断。歧义焊盘与网络不提供连接证据，交由绑定校验报缺失。
+        representative = next((b for b in bodies if isinstance(b, dict)), None)
+        docs[doc][key] = (ticket, rid, None if key[0] in ("PAD", "PAD_NET") else representative)
     return docs
 
 
@@ -130,6 +147,42 @@ def _identity_texts(meta: dict, *layers: dict) -> list[str]:
 def _component_attrs(body: dict, attrs: dict) -> dict:
     inline = body.get("attrs") if isinstance(body.get("attrs"), dict) else {}
     return {**inline, **{k: v for k, v in attrs.items() if v is not None and v != ""}}
+
+
+def _instance_attrs(recs: dict) -> tuple[dict, dict]:
+    """保留各个独立 ATTR 的显式值，即使同一键另有更靠后的实例属性。"""
+    attrs: dict[str, dict[str, Any]] = {}
+    evidence: dict[str, dict[str, set[str]]] = {}
+    for (rt, _), (_, _, body) in recs.items():
+        if rt != "ATTR" or not isinstance(body, dict) or body.get("parentId") is None:
+            continue
+        pid = str(body["parentId"])
+        key, value = str(body.get("key") or ""), body.get("value")
+        if key in ("Value", "Voltage Rating"):
+            if value is None or not str(value).strip():
+                continue
+            evidence.setdefault(pid, {}).setdefault(key, set()).add(str(value).strip())
+            # 合并字段也固定取值，禁止多条不同 ID 的同名 ATTR 因行序改变快照。
+            value = min(evidence[pid][key])
+        attrs.setdefault(pid, {})[key] = value
+    return attrs, evidence
+
+
+def _value_evidence(inline: dict, attrs: dict, device: dict, evidence: dict) -> dict[str, Any]:
+    def texts(key: str, *layers: dict) -> list[str]:
+        raw = [layer.get(key) for layer in layers]
+        return sorted({str(v).strip() for v in raw if v is not None and str(v).strip()}
+                      | evidence.get(key, set()))
+
+    # Value 只记录实例层的原始证据，PCB 不能用库默认值替代缺失的实例标注。
+    rating = attrs.get("Voltage Rating")
+    if rating is None or not str(rating).strip():
+        rating = device.get("Voltage Rating")
+    return {
+        "raw_values": texts("Value", inline),
+        "voltage_rating": str(rating).strip() if rating is not None else None,
+        "raw_voltage_ratings": texts("Voltage Rating", inline, device),
+    }
 
 
 def _transform_pin(
@@ -174,8 +227,8 @@ def _extract_schematic_page(
     docs: V3Documents,
     schematic_name: str,
     page_name: str,
-) -> tuple[dict[str, ComponentInstance], dict[str, list[str]]]:
-    """解析单个 `.esch2` 图页，返回真实器件实例（按 Refdes）与页面级网络表。"""
+) -> tuple[list[ComponentInstance], dict[str, list[str]]]:
+    """保留图页上的全部器件实例，合并所有目标图页后统一核对位号。"""
     # 1. 索引内嵌 DEVICE、FOOTPRINT、SYMBOL 定义（仅用于继承元数据与引脚几何，绝不计作板上实例）
     device_meta: dict[str, dict[str, Any]] = {}
     symbol_pins: dict[str, list[dict[str, Any]]] = {}
@@ -217,7 +270,7 @@ def _extract_schematic_page(
                 })
             symbol_pins[doc_uuid] = parsed_pins
 
-    components: dict[str, ComponentInstance] = {}
+    components: list[ComponentInstance] = []
     nets: dict[str, list[str]] = {}
 
     # 2. 仅扫描 SCH_PAGE 文档内的板上实例与连线
@@ -225,18 +278,14 @@ def _extract_schematic_page(
         if doc_type != "SCH_PAGE":
             continue
 
-        attrs_by_parent: dict[str, dict[str, Any]] = {}
+        attrs_by_parent, evidence = _instance_attrs(recs)
         raw_comps: dict[str, dict[str, Any]] = {}
         raw_lines: list[dict[str, Any]] = []
 
         for (rt, _), (_, rid, body) in recs.items():
             if body is None:
                 continue
-            if rt == "ATTR" and isinstance(body, dict):
-                pid = body.get("parentId")
-                if pid is not None:
-                    attrs_by_parent.setdefault(str(pid), {})[str(body.get("key") or "")] = body.get("value")
-            elif rt == "COMPONENT" and isinstance(body, dict):
+            if rt == "COMPONENT" and isinstance(body, dict):
                 raw_comps[str(rid)] = body
             elif rt == "LINE" and isinstance(body, dict):
                 raw_lines.append(body)
@@ -368,7 +417,7 @@ def _extract_schematic_page(
             if no_connect_pins:
                 merged_props["_explicit_no_connect_pins"] = no_connect_pins
 
-            components[des] = ComponentInstance(
+            components.append(ComponentInstance(
                 primitive_id=cid,
                 refdes=des,
                 device_name=dev_name,
@@ -376,6 +425,7 @@ def _extract_schematic_page(
                 manufacturer_part=mpn,
                 footprint=fp_name,
                 value=val,
+                **_value_evidence(inline, inst_attrs, d_attrs, evidence.get(cid, {})),
                 schematic_name=schematic_name,
                 page_name=page_name,
                 x=cx,
@@ -385,7 +435,7 @@ def _extract_schematic_page(
                 add_into_bom=add_into_bom,
                 pin_nets=pin_nets,
                 pin_names=pin_names,
-            )
+            ))
 
     return components, nets
 
@@ -456,7 +506,7 @@ def _bind_pad_nets(
 
 def _extract_pcb_file(
     docs: V3Documents,
-) -> tuple[dict[str, PcbComponentSnapshot], int, int, int, str]:
+) -> tuple[list[PcbComponentSnapshot], int, int, int, str]:
     """解析单个 `.epcb2` 文件，提取所有器件的坐标、封装、权威 `pad→net` 映射及布线几何指纹。"""
     device_meta: dict[str, dict[str, Any]] = {}
     footprint_pads: dict[str, list[tuple[str, dict[str, Any]]]] = {}
@@ -477,7 +527,7 @@ def _extract_pcb_file(
                     if title:
                         footprint_titles[doc_uuid] = str(title)
 
-    pcb_comps: dict[str, PcbComponentSnapshot] = {}
+    pcb_comps: list[PcbComponentSnapshot] = []
     track_count = 0
     via_count = 0
     copper_count = 0
@@ -487,7 +537,7 @@ def _extract_pcb_file(
         if doc_type != "PCB":
             continue
 
-        attrs_by_parent: dict[str, dict[str, Any]] = {}
+        attrs_by_parent, evidence = _instance_attrs(recs)
         raw_comps: dict[str, dict[str, Any]] = {}
         pad_nets_by_comp: dict[str, dict[str, list[tuple[str, Optional[str]]]]] = {}
         # 先按几何与电气属性签名，再绑定填充结果。图元 ID 仅用作本文件内的外键。
@@ -499,11 +549,7 @@ def _extract_pcb_file(
         for (rt, id_key), (_, rid, body) in recs.items():
             if body is None:
                 continue
-            if rt == "ATTR" and isinstance(body, dict):
-                pid = body.get("parentId")
-                if pid is not None:
-                    attrs_by_parent.setdefault(str(pid), {})[str(body.get("key") or "")] = body.get("value")
-            elif rt == "COMPONENT" and isinstance(body, dict):
+            if rt == "COMPONENT" and isinstance(body, dict):
                 raw_comps[str(rid)] = body
             elif rt == "PAD_NET":
                 parts = _record_id(rid)
@@ -572,7 +618,7 @@ def _extract_pcb_file(
             physical = footprint_pads.get(fp_uuid, [])
             pads = sorted((pad for _, pad in physical), key=_canonical_json)
             nets, bindings, pad_issues = _bind_pad_nets(physical, pad_nets_by_comp.get(cid, {}))
-            pcb_comps[des] = PcbComponentSnapshot(
+            pcb_comps.append(PcbComponentSnapshot(
                 primitive_id=cid,
                 refdes=des,
                 footprint=fp_name,
@@ -585,15 +631,38 @@ def _extract_pcb_file(
                 layer=str(cbody.get("layerId") or ""),
                 # PCB 的 Value 只取该实例显式证据，禁止以共享 DEVICE 库默认值冒充板上标注。
                 value=str(merged["Value"]).strip() if merged.get("Value") is not None else None,
+                **_value_evidence(inline_attrs, merged, d_attrs, evidence.get(cid, {})),
                 raw_identity_texts=_identity_texts(dmeta, d_attrs, inline_attrs, inst_attrs),
                 pad_nets=nets,
                 pad_net_bindings=bindings,
                 pad_net_integrity_issues=pad_issues,
                 pad_geometries=pads,
                 footprint_pad_digest=_geometry_digest(pads),
-            )
+            ))
 
     return pcb_comps, track_count, via_count, copper_count, _geometry_digest(sorted(routing_canonical))
+
+
+_Instance = TypeVar("_Instance", ComponentInstance, PcbComponentSnapshot)
+
+
+def _index_instances(instances: list[_Instance], side: str, issues: list[dict]) -> dict[str, _Instance]:
+    groups: dict[str, list[_Instance]] = {}
+    for instance in instances:
+        groups.setdefault(instance.refdes, []).append(instance)
+    index = {}
+    for ref, group in groups.items():
+        if len(group) > 1:
+            # 索引仅用于定位与展示。所有实例都参与歧义诊断及快照绑定。
+            group.sort(key=lambda c: (c.primitive_id, _canonical_json(c.model_dump())))
+            issues.append({
+                "kind": "DUPLICATE_REFDES", "side": side, "refdes": ref,
+                "instances": [{"primitive_id": c.primitive_id, "page": getattr(c, "page_name", None),
+                               "mpn": c.manufacturer_part, "lcsc": c.lcsc_part,
+                               "sha256": _geometry_digest(c.model_dump())} for c in group],
+            })
+        index[ref] = group[0]
+    return index
 
 
 def select_pcb(pcbs: list[dict[str, Any]], board_name: Optional[str] = None) -> dict[str, Any]:
@@ -667,7 +736,9 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
     if multi_pcb and (not selected_board_uuid or not target_pages):
         raise ValueError("多 PCB 工程缺少目标 Board 的原理图或图页 UUID 绑定")
 
-    all_components: dict[str, ComponentInstance] = {}
+    sch_instances: list[ComponentInstance] = []
+    duplicate_issues: list[dict[str, Any]] = []
+    ticket_conflicts: list[dict[str, Any]] = []
     all_nets: dict[str, list[str]] = {}
     sch_files_rel: list[str] = []
     seen_pages: set[str] = set()
@@ -692,13 +763,14 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
                 page_name = title or page_name
             sch_files_rel.append(str(esch.relative_to(pdir)))
             comps, page_nets = _extract_schematic_page(docs, sch_folder, page_name)
-            all_components.update(comps)
+            sch_instances.extend(comps)
+            ticket_conflicts.extend(docs.ticket_conflicts)
             for net_name, endpoints in page_nets.items():
                 all_nets.setdefault(net_name, []).extend(endpoints)
     if multi_pcb and seen_pages != set(target_pages):
         raise ValueError("未找到目标 PCB 绑定的全部原理图页源文件")
 
-    all_pcb_comps: dict[str, PcbComponentSnapshot] = {}
+    pcb_instances: list[PcbComponentSnapshot] = []
     pcb_files_rel: list[str] = []
     total_tracks = total_vias = total_copper = 0
     copper_digest = ""
@@ -710,10 +782,13 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
         if pcb_files_rel or sum(kind == "PCB" for kind, _ in docs) != 1:
             raise ValueError(f"PCB 源文件中的文档 UUID 绑定存在歧义（{pcb_uuid}）")
         pcb_files_rel.append(str(epcb.relative_to(pdir)))
-        all_pcb_comps, total_tracks, total_vias, total_copper, copper_digest = _extract_pcb_file(docs)
+        pcb_instances, total_tracks, total_vias, total_copper, copper_digest = _extract_pcb_file(docs)
+        ticket_conflicts.extend(docs.ticket_conflicts)
     if pcb_uuid and not pcb_files_rel:
         raise ValueError(f"未找到索引指定的 PCB 源文件（{pcb_uuid}）")
 
+    all_components = _index_instances(sch_instances, "SCH", duplicate_issues)
+    all_pcb_comps = _index_instances(pcb_instances, "PCB", duplicate_issues)
     # 去重并排序网络端点
     all_nets = {k: sorted(set(v)) for k, v in sorted(all_nets.items())}
 
@@ -741,6 +816,8 @@ def load_board_snapshot(project_dir: str | Path, board_name: Optional[str] = Non
         pcb_files=pcb_files_rel,
         components=all_components,
         pcb_components=all_pcb_comps,
+        duplicate_refdes_issues=sorted(duplicate_issues, key=_canonical_json),
+        ticket_conflicts=sorted(ticket_conflicts, key=_canonical_json),
         bom_groups=bom_groups,
         nets=all_nets,
         pcb_track_count=total_tracks,
@@ -769,12 +846,33 @@ def analyze_component_net_integrity(
 
 def component_identity(comp: ComponentInstance, pcb: Optional[PcbComponentSnapshot]) -> dict[str, Any]:
     """SCH 字段沿用原接口，PCB 字段独立保存，不跨侧补齐。"""
-    fields = ("lcsc_part", "manufacturer_part", "device_name", "footprint", "value")
-    return {
+    fields = ("lcsc_part", "manufacturer_part", "device_name", "footprint", "value",
+              "raw_values", "voltage_rating", "raw_voltage_ratings")
+    identity = {
         **{key: getattr(comp, key) for key in fields},
         **{f"pcb_{key}": getattr(pcb, key, None) for key in fields},
         "pcb_component_present": pcb is not None,
     }
+    rating = comp.properties.get("Voltage Rating")
+    if rating is not None and str(rating).strip():
+        identity["raw_voltage_ratings"] = sorted({*comp.raw_voltage_ratings, str(rating).strip()})
+    return identity
+
+
+def primary_lcsc_errors(
+    comp: ComponentInstance, pcb: Optional[PcbComponentSnapshot], original_part: str,
+) -> list[str]:
+    """任一侧声明的立创编号都必须与本次核验的主料相容。"""
+    errors = []
+    for side, instance in (("SCH", comp), ("PCB", pcb)):
+        if not instance or not instance.lcsc_part:
+            continue
+        for part in dict.fromkeys((original_part, instance.manufacturer_part or original_part)):
+            try:
+                resolve_candidate_lcsc(part, instance.lcsc_part)
+            except ValueError as exc:
+                errors.append(f"{comp.refdes} {side} 原件 {part}/{instance.lcsc_part} 目录冲突，{exc}")
+    return errors
 
 
 def embedded_lcsc_errors(
@@ -805,15 +903,53 @@ def installed_rail_caps(ctx: RefdesContext) -> list[dict[str, Any]]:
     ]
 
 
+def cap_rail_voltage(cap: dict, ctx: RefdesContext, condition: OperatingCondition) -> Optional[float]:
+    nets = {n for field in ("shared_nets", "sch_nets", "pcb_nets") for n in cap.get(field) or []}
+    vin = condition.vin_max_v if condition.vin_max_v is not None else condition.vin_min_v
+    rails = ((ctx.supply_net, vin), (ctx.output_net, condition.vout_expected_v))
+    return max((v for net, v in rails if v is not None and net in nets), default=None)
+
+
 _LDO_PINS = {"IN", "VIN", "VDD", "VCC", "OUT", "VOUT", "GND", "VSS", "GROUND", "EN", "ENABLE", "CE", "SHDN"}
 _MOS_PINS = {"G", "GATE", "S", "SOURCE", "D", "DRAIN"}
 _NC_PINS = {"NC", "N/C", "DNC"}
 
 
-def primary_topology_errors(ctx: RefdesContext, category: str, *pinouts: dict[str, str]) -> list[str]:
+def _ldo_net_errors(ctx: RefdesContext) -> list[str]:
+    errors = []
+    vin, vout, gnd, en = ctx.supply_net, ctx.output_net, ctx.gnd_net, ctx.en_net
+    if vin and vin == vout:
+        errors.append(f"{ctx.refdes} VIN/VOUT 短接至同网 {vin}")
+    for pin, net in (("VIN", vin), ("VOUT", vout)):
+        if net and net == gnd:
+            errors.append(f"{ctx.refdes} {pin} 短接地网 {gnd}")
+    # 现有 LDO 工况均要求核验开启时的输出和使能高电平，缺值不代表要求关断。
+    if en and en == gnd:
+        errors.append(f"{ctx.refdes} EN 直接接地 {gnd}，无法开启")
+    elif en and en != vin:
+        peers = [n for n in ctx.associated_neighbors if en in n.get("shared_nets", [])]
+        if peers and not any(
+            n.get("add_into_bom", True) and not n.get("net_conflict")
+            and (not ctx.board_has_pcb or n.get("pcb_component_present"))
+            and (not n["refdes"].upper().startswith("R") or set(n.get("sch_nets", [])) - {en, gnd})
+            for n in peers
+        ):
+            errors.append(f"{ctx.refdes} EN 网络 {en} 无有效实装上拉或驱动，关联位号 "
+                          f"{sorted(n['refdes'] for n in peers)} 可能为 DNP、缺失 PCB 组件或断路")
+    return errors
+
+
+def primary_topology_errors(
+    ctx: RefdesContext, category: str, *pinouts: dict[str, str],
+    original_part: Optional[str] = None, condition: Optional[OperatingCondition] = None,
+) -> list[str]:
     """逐脚核实符号和手册所声明的必连端子。双侧同为空不能证明已连接。"""
     comp, pcb = ctx.schematic_component, ctx.pcb_component
-    errors = []
+    errors = primary_lcsc_errors(comp, pcb, original_part or comp.manufacturer_part or comp.device_name)
+    for issue in ctx.duplicate_refdes_issues:
+        errors.append(f"{issue['side']} 重复位号 {issue['refdes']}，无法唯一定位器件")
+    for issue in ctx.ticket_conflicts:
+        errors.append(f"{issue['record_type']} {issue['id']} 最高 ticket {issue['ticket']} 存在冲突")
     if not comp.add_into_bom:
         errors.append(f"板上主位号 {ctx.refdes} 已设为不入 BOM (Add into BOM=no / DNP)，禁止替换签核与放行")
     if not ctx.has_board_topology:
@@ -838,6 +974,7 @@ def primary_topology_errors(ctx: RefdesContext, category: str, *pinouts: dict[st
                    for pin, name in pins.items()]
     names = {name for _, name in definitions}
     if category == "ldo":
+        errors.extend(_ldo_net_errors(ctx))
         required = _LDO_PINS
         missing = [name for name in ("supply_net", "output_net", "gnd_net") if not getattr(ctx, name)]
     elif category == "mosfet":
@@ -873,7 +1010,8 @@ def primary_topology_errors(ctx: RefdesContext, category: str, *pinouts: dict[st
             errors.append(f"支路电容 {ref} 原理图与 PCB 网络缺失或冲突：{cap.get('net_integrity_issues')}")
         if cap.get("pad_net_integrity_issues"):
             errors.append(f"支路电容 {ref} 焊盘绑定异常：{cap['pad_net_integrity_issues']}")
-        for issue in [*validate_mlcc_identity(cap), *cap.get("embedded_lcsc_errors", [])]:
+        rail_v = cap_rail_voltage(cap, ctx, condition) if category == "ldo" and condition else None
+        for issue in [*validate_mlcc_identity(cap, rail_v=rail_v), *cap.get("embedded_lcsc_errors", [])]:
             errors.append(f"支路电容 {ref} 物料身份冲突：{issue}")
     return errors
 
@@ -1006,6 +1144,8 @@ def locate_refdes_context(snapshot: BoardSnapshot, refdes: str, *,
         schematic_component=comp,
         pcb_component=pcomp,
         board_has_pcb=board_has_pcb,
+        duplicate_refdes_issues=snapshot.duplicate_refdes_issues,
+        ticket_conflicts=snapshot.ticket_conflicts,
         pad_net_integrity_issues=pad_issues,
         sch_pin_nets=comp.pin_nets,
         pcb_pad_nets=pcomp.pad_nets if pcomp else {},
@@ -1365,7 +1505,13 @@ def diff_board_snapshots(
         return _norm_id(text)
 
     bom_checks: list[dict[str, Any]] = []
-    bom_ok = True
+    ambiguities = [
+        {"scope": side, "reason": issue["kind"], **issue}
+        for side, board in (("BEFORE", before), ("AFTER", after))
+        for issue in (*board.duplicate_refdes_issues, *board.ticket_conflicts)
+    ]
+    bom_ok = not ambiguities
+    bom_checks.extend({"ok": False, "expected": "UNAMBIGUOUS", **issue} for issue in ambiguities)
     for r in replaced_refdes:
         b_c = before.components.get(r)
         a_c = after.components.get(r)
@@ -1509,7 +1655,7 @@ def diff_board_snapshots(
             bom_ok = False
 
     # 2. 焊盘/引脚→网络等价审计（覆盖全部 PCB 焊盘与目标位号原理图引脚，严防改后 SCH 改网/缺脚或 SCH/PCB 失步）
-    pad_net_mismatches: list[dict[str, Any]] = []
+    pad_net_mismatches = list(ambiguities)
     for side, board in (("BEFORE", before), ("AFTER", after)):
         if board.pcb_files or board.pcb_components:
             for ref in sorted(board.components.keys() - board.pcb_components.keys()):
@@ -1549,68 +1695,32 @@ def diff_board_snapshots(
     pad_net_ok = len(pad_net_mismatches) == 0
 
     # 3. 非目标器件布局与布线零旁改审计
-    collateral_drifts: list[dict[str, Any]] = []
-    # 检查非目标原理图器件与 PCB 器件的坐标、角度、层、封装、料号
-    for r in sorted(set(before.components.keys()) | set(after.components.keys())):
-        if r in replaced_set:
-            continue
-        bc = before.components.get(r)
-        ac = after.components.get(r)
+    collateral_drifts = list(ambiguities)
+    # 原始实例标注和耐压也属于实装物料证据，不能被相同的合并值掩盖。
+    def material(c):
+        return (c.device_name, c.manufacturer_part, c.lcsc_part, c.footprint,
+                c.value, c.raw_values, c.voltage_rating, c.raw_voltage_ratings)
+
+    def sch_state(c):
+        return (*material(c), c.add_into_bom, c.x, c.y, c.rotation, c.pin_nets)
+
+    def pcb_state(c):
+        return (c.x, c.y, c.rotation, c.layer, *material(c))
+
+    for r in sorted((before.components.keys() | after.components.keys()) - replaced_set):
+        bc, ac = before.components.get(r), after.components.get(r)
         if bc is None or ac is None:
             collateral_drifts.append({"scope": "SCH", "refdes": r, "reason": "非目标位号意外增删"})
-        elif (
-            bc.device_name,
-            bc.manufacturer_part,
-            bc.lcsc_part,
-            bc.footprint,
-            bc.value,
-            bc.add_into_bom,
-            bc.x,
-            bc.y,
-            bc.rotation,
-            bc.pin_nets,
-        ) != (
-            ac.device_name,
-            ac.manufacturer_part,
-            ac.lcsc_part,
-            ac.footprint,
-            ac.value,
-            ac.add_into_bom,
-            ac.x,
-            ac.y,
-            ac.rotation,
-            ac.pin_nets,
-        ):
-            collateral_drifts.append({
-                "scope": "SCH",
-                "refdes": r,
-                "before": (
-                    bc.device_name, bc.manufacturer_part, bc.lcsc_part,
-                    bc.footprint, bc.value, bc.add_into_bom,
-                    bc.x, bc.y, bc.rotation, bc.pin_nets,
-                ),
-                "after": (
-                    ac.device_name, ac.manufacturer_part, ac.lcsc_part,
-                    ac.footprint, ac.value, ac.add_into_bom,
-                    ac.x, ac.y, ac.rotation, ac.pin_nets,
-                ),
-            })
+        elif sch_state(bc) != sch_state(ac):
+            collateral_drifts.append({"scope": "SCH", "refdes": r, "before": sch_state(bc), "after": sch_state(ac)})
 
     for r in all_pcb_refs:
         if r in replaced_set:
             continue
-        bp = before.pcb_components.get(r)
-        ap = after.pcb_components.get(r)
-        if bp and ap:
-            if (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part, bp.value) != (
-                ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part, ap.value
-            ):
-                collateral_drifts.append({
-                    "scope": "PCB_COMPONENT",
-                    "refdes": r,
-                    "before": (bp.x, bp.y, bp.rotation, bp.layer, bp.footprint, bp.device_name, bp.manufacturer_part, bp.lcsc_part, bp.value),
-                    "after": (ap.x, ap.y, ap.rotation, ap.layer, ap.footprint, ap.device_name, ap.manufacturer_part, ap.lcsc_part, ap.value),
-                })
+        bp, ap = before.pcb_components.get(r), after.pcb_components.get(r)
+        if bp and ap and pcb_state(bp) != pcb_state(ap):
+            collateral_drifts.append({"scope": "PCB_COMPONENT", "refdes": r,
+                                      "before": pcb_state(bp), "after": pcb_state(ap)})
 
     # 目标位号在 PCB 上的坐标与层也不应漂移（同封装原地替换）
     for r in replaced_set:

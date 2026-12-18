@@ -230,10 +230,10 @@ _CAP_TOKEN = re.compile(
     r"|(?P<code>[1-9][0-9][0-7])", re.I,
 )
 _CAP_MODIFIER = re.compile(
-    r"(?P<voltage>[1-9][0-9]*(?:\.[0-9]+)?\s*V)"
+    r"(?P<voltage>(?:[1-9][0-9]*(?:\.[0-9]+)?|0\.[0-9]+)\s*V)"
     r"|(?P<dielectric>X5R|X7R|C0G|NP0|Y5V)"
     r"|(?P<tolerance>±?\s*(?:5|10|20)%|[JKM])"
-    r"|(?P<package>0201|0402|0603|0805|1206)"
+    r"|(?P<package>0201|0402|0603|0805|1206|1210)"
     r"|(?P<temperature>(?:85|125)\s*°?C)", re.I,
 )
 
@@ -247,26 +247,20 @@ def _eia_uf(code: str) -> float:
     return int(code[:2]) * 10 ** int(code[2]) / 1e6
 
 
-def _parse_cap_nominal_uf(cap_info: Any) -> Optional[float]:
-    """只接受无歧义的容值。显式 Value 未定时，严禁回退到库料号。"""
-    if isinstance(cap_info, str):
-        cap_info = {"value": cap_info}
-    if not isinstance(cap_info, dict):
-        return None
-    raw = cap_info.get("value")
-    value = str(raw).strip() if raw is not None else ""
-    if not value:
-        cl = _CL_MPN.fullmatch(_cap_mpn(cap_info))
-        return _eia_uf(cl[2]) if cl else None
+def _parse_cap_value(value: str) -> Optional[tuple[float, dict[str, str]]]:
+    """整串解析，容值与修饰必须来自同一份无歧义的标注。"""
     nominal = None
-    modifiers = set()
-    rest = value
+    modifiers = {}
+    rest = value.strip()
     while rest:
         mod = _CAP_MODIFIER.match(rest)
         if mod:
             if mod.lastgroup in modifiers:
                 return None
-            modifiers.add(mod.lastgroup)
+            modifier = "".join(mod[0].upper().split())
+            if mod.lastgroup == "voltage" and not 0 < float(modifier[:-1]) < math.inf:
+                return None
+            modifiers[mod.lastgroup] = modifier
             rest = rest[mod.end():]
         else:
             token = _CAP_TOKEN.match(rest)
@@ -286,59 +280,88 @@ def _parse_cap_nominal_uf(cap_info: Any) -> Optional[float]:
         if rest and not rest[0].isspace() and rest[0].upper() not in "±JKM":
             return None
         rest = rest.lstrip()
-    return nominal
+    return (nominal, modifiers) if nominal is not None else None
+
+
+def _parse_cap_nominal_uf(cap_info: Any) -> Optional[float]:
+    """只接受无歧义的容值。显式 Value 未定时，严禁回退到库料号。"""
+    if isinstance(cap_info, str):
+        cap_info = {"value": cap_info}
+    if not isinstance(cap_info, dict):
+        return None
+    raw = cap_info.get("value")
+    if raw is None or not str(raw).strip():
+        cl = _CL_MPN.fullmatch(_cap_mpn(cap_info))
+        return _eia_uf(cl[2]) if cl else None
+    parsed = _parse_cap_value(str(raw))
+    return parsed[0] if parsed else None
+
+
+def _cap_texts(cap: dict, key: str, raw_key: str) -> set[str]:
+    return {str(v).strip() for v in (cap.get(key), *(cap.get(raw_key) or []))
+            if v is not None and str(v).strip()}
 
 
 def unresolved_cap_values(cap: dict[str, Any]) -> list[str]:
     """只核对显式标注。PCB 未标明 Value 时不得补用库的默认值。"""
-    return [key for key in ("value", "pcb_value")
-            if cap.get(key) not in (None, "") and _parse_cap_nominal_uf(str(cap[key])) is None]
-
-
-def _match_mlcc(cap: dict[str, Any], catalog: Optional[list[dict[str, Any]]]) -> tuple[Optional[dict], list[str]]:
-    entries = DEFAULT_MLCC_CATALOG if catalog is None else catalog
-    code = str(cap.get("lcsc_part") or "").strip().upper()
-    mpn = _cap_mpn(cap)
-    cl = _CL_MPN.fullmatch(mpn)
-    fp = normalize_smd_footprint(cap.get("footprint"))
-    value = _parse_cap_nominal_uf(cap)
-    sizes = {fp} if fp in _CL_SIZE.values() else set()
-    values = {value} if value is not None else set()
-    if cl:
-        if cl[1] in _CL_SIZE:
-            sizes.add(_CL_SIZE[cl[1]])
-        values.add(_eia_uf(cl[2]))
-
-    match = None
-    issues = []
-    for entry in entries:
-        eid = str(entry.get("lcsc") or "").strip().upper()
-        part = str(entry.get("part_number") or "").strip().upper()
-        if not ((code and code == eid) or (mpn and mpn == part)):
-            continue
-        match = entry
-        if (code and eid and code != eid) or (mpn and part and mpn != part):
-            issues.append(f"{mpn}/{code} 与目录 {part}/{eid} 不一致")
-        size = normalize_smd_footprint(entry.get("footprint"))
-        if size in _CL_SIZE.values():
-            sizes.add(size)
-        if entry.get("nominal_uf") is not None:
-            values.add(float(entry["nominal_uf"]))
-    if len(sizes) > 1:
-        issues.append(f"封装尺寸冲突 {sorted(sizes)}")
-    if len(values) > 1:
-        issues.append(f"标称容值冲突 {sorted(values)} uF")
-    return match, issues
+    return [prefix + "value" for prefix in ("", "pcb_")
+            if any(_parse_cap_value(v) is None
+                   for v in _cap_texts(cap, prefix + "value", prefix + "raw_values"))]
 
 
 def _match_board_mlcc(
-    cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]],
+    cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]], *, rail_v: Optional[float] = None,
 ) -> tuple[Optional[dict], list[str]]:
-    match, issues = _match_mlcc(cap_info, catalog)
+    """合并两侧所有可验证的物料证据，任一矛盾均不能再借用目录曲线。"""
+    entries = DEFAULT_MLCC_CATALOG if catalog is None else catalog
     pcb = {k[4:]: v for k, v in cap_info.items() if k.startswith("pcb_")}
-    if not pcb:
-        return match, issues
-    issues.extend(f"PCB {msg}" for msg in _match_mlcc(pcb, catalog)[1])
+    issues = []
+    sizes, values, ratings = set(), set(), set()
+    match = None
+    for side, cap in (("SCH", cap_info), ("PCB", pcb)):
+        if not cap:
+            continue
+        code = str(cap.get("lcsc_part") or "").strip().upper()
+        mpn = _cap_mpn(cap)
+        fp = normalize_smd_footprint(cap.get("footprint"))
+        if fp in _CL_SIZE.values():
+            sizes.add(fp)
+        cl = _CL_MPN.fullmatch(mpn)
+        if cl:
+            if cl[1] in _CL_SIZE:
+                sizes.add(_CL_SIZE[cl[1]])
+            values.add(_eia_uf(cl[2]))
+        for text in _cap_texts(cap, "value", "raw_values"):
+            parsed = _parse_cap_value(text)
+            if parsed:
+                nominal, modifiers = parsed
+                values.add(nominal)
+                if "package" in modifiers:
+                    sizes.add(modifiers["package"])
+                if "voltage" in modifiers:
+                    ratings.add(float(modifiers["voltage"][:-1]))
+        for text in sorted(_cap_texts(cap, "voltage_rating", "raw_voltage_ratings")):
+            rating = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*(?:V(?:DC)?)?", text, re.I)
+            if rating and math.isfinite(float(rating[1])):
+                ratings.add(float(rating[1]))
+            else:
+                issues.append(f"{side} Voltage Rating 无法确认 {text}")
+        for entry in entries:
+            eid = str(entry.get("lcsc") or "").strip().upper()
+            part = str(entry.get("part_number") or "").strip().upper()
+            if not ((code and code == eid) or (mpn and mpn == part)):
+                continue
+            if side == "SCH":
+                match = entry
+            if (code and eid and code != eid) or (mpn and part and mpn != part):
+                issues.append(f"{side} {mpn}/{code} 与目录 {part}/{eid} 不一致")
+            size = normalize_smd_footprint(entry.get("footprint"))
+            if size in _CL_SIZE.values():
+                sizes.add(size)
+            if entry.get("nominal_uf") is not None:
+                values.add(float(entry["nominal_uf"]))
+            if entry.get("rated_voltage_v") is not None:
+                ratings.add(float(entry["rated_voltage_v"]))
     for field in ("lcsc_part", "manufacturer_part", "device_name", "footprint"):
         sch_text = str(cap_info.get(field) or "").strip().upper()
         pcb_text = str(pcb.get(field) or "").strip().upper()
@@ -348,17 +371,22 @@ def _match_board_mlcc(
             sch_text, pcb_text = map(normalize_smd_footprint, (sch_text, pcb_text))
         if sch_text != pcb_text:
             issues.append(f"SCH/PCB {field} 冲突 {sch_text} / {pcb_text}")
-    sch_value, pcb_value = _parse_cap_nominal_uf(cap_info), _parse_cap_nominal_uf(pcb)
-    if sch_value is not None and pcb_value is not None and sch_value != pcb_value:
-        issues.append(f"SCH/PCB 标称容值冲突 {sch_value:g} / {pcb_value:g} uF")
+    if len(sizes) > 1:
+        issues.append(f"封装尺寸冲突 {sorted(sizes)}")
+    if len(values) > 1:
+        issues.append(f"标称容值冲突 {sorted(values)} uF")
+    if len(ratings) > 1:
+        issues.append(f"额定耐压冲突 {sorted(ratings)} V")
+    if ratings and rail_v is not None and min(ratings) < rail_v:
+        issues.append(f"耐压 {min(ratings):g} V 低于电源轨 {rail_v:g} V")
     return match, issues
 
 
 def validate_mlcc_identity(
-    cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]] = None,
+    cap_info: dict[str, Any], catalog: Optional[list[dict[str, Any]]] = None, *, rail_v: Optional[float] = None,
 ) -> list[str]:
     """列出器件身份的确定矛盾。未知容值由签核引擎转人工复核。"""
-    return _match_board_mlcc(cap_info, catalog)[1]
+    return _match_board_mlcc(cap_info, catalog, rail_v=rail_v)[1]
 
 
 def lookup_mlcc_catalog_entry(

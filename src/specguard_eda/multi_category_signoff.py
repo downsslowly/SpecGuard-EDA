@@ -145,13 +145,14 @@ def _ambient_limit(sheet: DeviceSpecSheet, key: str, ambient: float | None) -> t
 
 
 def _check_board_context(context: Optional[RefdesContext], refdes: str, category: str,
-                         *pinouts: dict[str, str]) -> list[CheckItemResult]:
+                         original: DeviceSpecSheet, candidate: DeviceSpecSheet) -> list[CheckItemResult]:
     if context is None:
         return []
     if context.refdes.strip() != refdes.strip():
         errors = ["工程上下文与工况位号不一致"]
     else:
-        errors = primary_topology_errors(context, category, *pinouts)
+        errors = primary_topology_errors(context, category, original.pinout, candidate.pinout,
+                                         original_part=original.part_number)
     return [CheckItemResult(
         check_id="board_provenance", title="板上原件入 BOM 与网络核验",
         status=SignOffStatus.REJECT, reason="。".join(errors),
@@ -167,7 +168,7 @@ def evaluate_mosfet_substitution(
     """功率 MOSFET（N/P 沟道）逐位号确定性三态签核引擎（7 项独立约束）。"""
     checks: list[CheckItemResult] = []
     checks.append(_check_package_and_pinout(original, candidate))
-    checks.extend(_check_board_context(context, condition.refdes, "mosfet", original.pinout, candidate.pinout))
+    checks.extend(_check_board_context(context, condition.refdes, "mosfet", original, candidate))
     identity_gaps = [f"{role}.part_number" for role, spec in (("original", original), ("candidate", candidate))
                      if not spec.part_number.strip() or "part_number" in spec.missing_fields]
     if identity_gaps:
@@ -501,7 +502,7 @@ def evaluate_generic_substitution(
 ) -> RefdesSignOffResult:
     """任意 IC 品类通用确定性三态签核引擎（DC-DC / 运放 / 电平转换 / TVS / 比较器等）。"""
     checks: list[CheckItemResult] = [_check_package_and_pinout(original, candidate)]
-    checks.extend(_check_board_context(context, condition.refdes, "generic", original.pinout, candidate.pinout))
+    checks.extend(_check_board_context(context, condition.refdes, "generic", original, candidate))
 
     for role, sheet in (("original", original), ("candidate", candidate)):
         for key in ("pinout", "package_pin_count"):

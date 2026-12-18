@@ -628,7 +628,11 @@ def test_case3_heldout_microne_me6211_board_independent_generalization():
     assert next(c for c in res_rej.checks if c.check_id == "vin_rec_max").margin == -0.25
 
     # 4. 反向评估：将仅提供典型压差的 ME6211C33M5G-N 作为候选料 -> 必然触发 MANUAL_REVIEW（绝不将典型值当保证上限）
-    res_typ_only = evaluate_ldo_substitution(tlv, me_sheet, cond_pass, ctx)
+    # 实板仍装有微盟 C82942，反向假设的 TLV 原件与它不符。将板级拒绝与纯手册缺证分别验证。
+    bound_reverse = evaluate_ldo_substitution(tlv, me_sheet, cond_pass, ctx)
+    assert bound_reverse.status == SignOffStatus.REJECT
+    assert any(c.check_id == "board_provenance" and "C82942" in c.reason for c in bound_reverse.checks)
+    res_typ_only = evaluate_ldo_substitution(tlv, me_sheet, cond_pass)
     assert res_typ_only.status == SignOffStatus.MANUAL_REVIEW
     drop_ck = next(c for c in res_typ_only.checks if c.check_id == "dropout")
     assert "candidate.dropout_v.guaranteed_max" in drop_ck.missing_evidence

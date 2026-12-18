@@ -520,6 +520,24 @@ _BLIND_RESPONSE_SHA256 = {
     "Google__gemini-4-carbon.json": "3c65b58f71627bd2c9e014e54e83d56b485b3e090e2aaf7e3ba63cabe90ea112",
     "OpenAI__gpt-6.3-astra.json": "02e6821b8d0a82ae54f8cee5be260fc7ae97fb41f0ef44265db7d7c1348945fb",
 }
+# 来源随原文一并冻结，禁止把待核验清单自身当作来源基线。
+_BLIND_ORIGINS = {
+    "Anthropic__claude-sonnet-5-5.json": {
+        "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-anthropic-sonnet55",
+        "provider_instance_id": "claudeAgent",
+        "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · Anthropic claude-sonnet-5-5 (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-anthropic-sonnet55)"
+    },
+    "Google__gemini-4-carbon.json": {
+        "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-google-gemini4-carbon",
+        "provider_instance_id": "antigravity",
+        "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · Google gemini-4-carbon (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-google-gemini4-carbon)"
+    },
+    "OpenAI__gpt-6.3-astra.json": {
+        "thread_id": "thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-openai-gpt63-astra",
+        "provider_instance_id": "codex_c4a49420",
+        "thread_link": "[Arm B Blind Zero-Cross-Hint v2 · OpenAI gpt-6.3-astra (No Tools)](t3-thread://v2/f336f7c8-0ccc-4b84-9292-09674686833e/thread:delegated-task:command%3Amcp%3A93553a9e-b6da-4255-9df1-bf88020fc8c2%3Adelegate-task%3Aarm-b-blind-anon-v2-openai-gpt63-astra)"
+    }
+}
 _BLIND_CASE_IDS = tuple(f"eval_case_{i:02d}" for i in range(1, 9))
 
 
@@ -587,9 +605,9 @@ def _validate_blind_model(fname: str, data: dict, thread: Any, prompt_sha: str, 
         # v2 清单线程继承顶层哈希；若另有逐线程哈希，也必须与原文一致。
         if (origin == "archive" or "prompt_sha256" in info) and info.get("prompt_sha256") != prompt_sha:
             errors.append(f"{fname} {origin} prompt_sha256 与提示词不一致")
-    for key in ("thread_id", "provider_instance_id", "thread_link"):
-        if not thread.get(key) or thread[key] != data.get(key):
-            errors.append(f"{fname} threads.{key} 与模型归档不一致")
+        for key, expected in _BLIND_ORIGINS[fname].items():
+            if info.get(key) != expected:
+                errors.append(f"{fname} {origin}.{key} 与冻结的来源元数据不一致")
     if data.get("mode") != "arm_b_blind_anonymous_open_book_no_tools" or data.get("can_execute_verified_eprj3_eco") is not False:
         errors.append(f"{fname} 不符合匿名无工具实验协议")
     if data.get("raw_unedited") is not True:

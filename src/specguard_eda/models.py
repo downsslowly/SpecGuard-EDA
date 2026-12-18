@@ -257,6 +257,9 @@ class ComponentInstance(BaseModel):
     manufacturer_part: Optional[str] = None
     footprint: Optional[str] = None
     value: Optional[str] = None
+    raw_values: list[str] = Field(default_factory=list)
+    voltage_rating: Optional[str] = None
+    raw_voltage_ratings: list[str] = Field(default_factory=list)
     schematic_name: Optional[str] = None
     page_name: Optional[str] = None
     x: Optional[float] = None
@@ -278,6 +281,9 @@ class PcbComponentSnapshot(BaseModel):
     manufacturer_part: Optional[str] = None
     lcsc_part: Optional[str] = None
     value: Optional[str] = None
+    raw_values: list[str] = Field(default_factory=list)
+    voltage_rating: Optional[str] = None
+    raw_voltage_ratings: list[str] = Field(default_factory=list)
     raw_identity_texts: list[str] = Field(default_factory=list)
     x: Optional[float] = None
     y: Optional[float] = None
@@ -303,6 +309,8 @@ class BoardSnapshot(BaseModel):
     pcb_files: list[str] = Field(default_factory=list)
     components: dict[str, ComponentInstance] = Field(default_factory=dict)
     pcb_components: dict[str, PcbComponentSnapshot] = Field(default_factory=dict)
+    duplicate_refdes_issues: list[dict[str, Any]] = Field(default_factory=list)
+    ticket_conflicts: list[dict[str, Any]] = Field(default_factory=list)
     bom_groups: dict[str, list[str]] = Field(default_factory=dict)
     nets: dict[str, list[str]] = Field(default_factory=dict)
     pcb_track_count: int = 0
@@ -319,6 +327,8 @@ class RefdesContext(BaseModel):
     schematic_component: ComponentInstance
     pcb_component: Optional[PcbComponentSnapshot] = None
     board_has_pcb: bool = False
+    duplicate_refdes_issues: list[dict[str, Any]] = Field(default_factory=list)
+    ticket_conflicts: list[dict[str, Any]] = Field(default_factory=list)
     pad_net_integrity_issues: list[dict[str, Any]] = Field(default_factory=list)
     sch_pin_nets: dict[str, str] = Field(default_factory=dict)
     pcb_pad_nets: dict[str, str] = Field(default_factory=dict)

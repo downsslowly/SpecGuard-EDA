@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Callable, NamedTuple, Optional
 
 from openai import OpenAI
@@ -1616,28 +1617,51 @@ class SpecGuardToolSession:
         out_dir = self._check_path_allowed(args["out_dir"])
         if out_dir is None:
             raise ValueError("导出目录不能为空")
-        # 只清理指定目录下的受管文件。签核失败、关选项或渲染中断均不能留下上一批结果。
-        locked_files = []
-        for name in ("signoff_report.md", "eco_order.md", "signoff_audit.html", "split_bom_lcsc.csv", "agent_trace.json"):
-            path = out_dir / name
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                locked_files.append(str(path))
-        if locked_files:
-            return {
-                "ok": False, "locked_stale_files": locked_files,
-                "error": "旧批次文件被占用或无权删除，已停止导出，请解除占用后重试。" + "、".join(locked_files),
-            }
+        for key in ("include_markdown", "include_html", "include_bom_csv", "include_trace"):
+            if key in args and type(args[key]) is not bool:
+                raise ValueError(f"{key} 必须为布尔值")
+        for key in ("board_name", "candidate_lcsc"):
+            if key in args and (not isinstance(args[key], str) or not args[key].strip()):
+                raise ValueError(f"{key} 必须为非空字符串")
+        if "project_dir" in args and not self._check_path_allowed(args["project_dir"]):
+            raise ValueError("工程目录不能为空")
+        pricing = None
+        if args.get("pricing_path") is not None:
+            pricing_path = self._check_path_allowed(args["pricing_path"])
+            if pricing_path is None:
+                raise ValueError("报价文件路径不能为空")
+            pricing = load_pricing_catalog(pricing_path)
+
+        filenames = {
+            "signoff_markdown": "signoff_report.md", "eco_markdown": "eco_order.md",
+            "audit_html": "signoff_audit.html", "split_bom_csv": "split_bom_lcsc.csv",
+            "agent_trace_json": "agent_trace.json",
+        }
+
+        def clear_managed_files() -> dict[str, Any] | None:
+            locked_files = []
+            for name in filenames.values():
+                path = out_dir / name
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    locked_files.append(str(path))
+            if locked_files:
+                return {
+                    "ok": False, "locked_stale_files": locked_files,
+                    "error": "旧批次文件被占用或无权删除，已停止导出，请解除占用后重试。" + "、".join(locked_files),
+                }
+            return None
+
         if self._last_signoff_failed:
-            return {
+            # 失效批次必须撤销旧交付，不能退回到上一次 PASS。
+            return clear_managed_files() or {
                 "ok": False,
                 "error": "最近一次签核失败或未完成，已拒绝回退导出陈旧历史签核结果；请修复参数并重新签核后再导出。",
             }
         results = self.last_signoff_results
         if not results or not self.last_signoff_batch_id:
             return {"ok": False, "error": "当前会话尚无有效签核批次，请先完成签核再导出交付包"}
-        out_dir.mkdir(parents=True, exist_ok=True)
 
         inferred_project = (
             str(self._last_signoff_keys[0].project_path)
@@ -1663,49 +1687,28 @@ class SpecGuardToolSession:
             else None
         )
 
-        written: dict[str, str] = {}
+        pending: dict[str, str] = {}
         bom_stats: Optional[dict[str, Any]] = None
-
-        if bool(args.get("include_markdown", True)):
-            md_path = out_dir / "signoff_report.md"
-            md_path.write_text(render_signoff_markdown(results, project_dir=project_dir), encoding="utf-8")
-            written["signoff_markdown"] = str(md_path)
-            eco_md_path = out_dir / "eco_order.md"
-            if eco_obj is not None:
-                eco_md_path.write_text(render_eco_order_markdown(eco_obj), encoding="utf-8")
-                written["eco_markdown"] = str(eco_md_path)
-
-        if bool(args.get("include_html", True)):
-            html_path = out_dir / "signoff_audit.html"
-            html_path.write_text(render_audit_html(results, eco_report=eco_obj), encoding="utf-8")
-            written["audit_html"] = str(html_path)
-
-        want_bom = args.get("include_bom_csv")
-        if want_bom is None:
-            want_bom = bool(project_dir)
-        if want_bom:
+        cand_parts = {r.candidate_part for r in results}
+        cand_part = next(iter(cand_parts)) if len(cand_parts) == 1 else None
+        cand_lcsc = args.get("candidate_lcsc")
+        if cand_part:
+            cand_lcsc = resolve_candidate_lcsc(cand_part, cand_lcsc)
+        elif cand_lcsc:
+            raise ValueError("含多个候选料号的批次无法共用单个立创编号")
+        want_bom = args.get("include_bom_csv", bool(project_dir))
+        if want_bom or "project_dir" in args or "board_name" in args:
             if not project_dir:
                 return {"ok": False, "error": "导出立创全板拆分 BOM CSV 需要提供 project_dir（或在签核时绑定工程）"}
             self._check_path_allowed(project_dir)
             snap = load_board_snapshot(project_dir, board_name=board_selector)
-            pricing = None
-            if args.get("pricing_path"):
-                self._check_path_allowed(args["pricing_path"])
-                pricing = load_pricing_catalog(args["pricing_path"])
-            cand_parts = {r.candidate_part for r in results}
-            cand_part = next(iter(cand_parts)) if len(cand_parts) == 1 else None
-            cand_lcsc = args.get("candidate_lcsc")
-            if not cand_lcsc and cand_part:
-                cand_lcsc = resolve_candidate_lcsc(cand_part, None)
+        if want_bom:
             if eco_obj and eco_obj.success and eco_obj.sandbox_project_dir:
                 self._check_path_allowed(eco_obj.sandbox_project_dir)
-            csv_text = render_lcsc_bom_csv(
+            pending["split_bom_csv"] = render_lcsc_bom_csv(
                 snap, results, candidate_lcsc=cand_lcsc, candidate_part=cand_part,
                 eco_report=eco_obj, pricing_catalog=pricing,
             )
-            csv_path = out_dir / "split_bom_lcsc.csv"
-            csv_path.write_bytes(csv_text.encode("utf-8"))
-            written["split_bom_csv"] = str(csv_path)
             bom_stats = {
                 "board_name": snap.board_name,
                 "delivered_parts": eco_obj.diffs.get("delivered_parts", {}) if eco_obj and eco_obj.success else {},
@@ -1715,8 +1718,13 @@ class SpecGuardToolSession:
                 "candidate_lcsc": cand_lcsc,
             }
 
-        if bool(args.get("include_trace", True)):
-            trace_path = out_dir / "agent_trace.json"
+        if args.get("include_markdown", True):
+            pending["signoff_markdown"] = render_signoff_markdown(results, project_dir=project_dir)
+            if eco_obj is not None:
+                pending["eco_markdown"] = render_eco_order_markdown(eco_obj)
+        if args.get("include_html", True):
+            pending["audit_html"] = render_audit_html(results, eco_report=eco_obj)
+        if args.get("include_trace", True):
             _prior_batch_tools = {
                 "run_ldo_signoff",
                 "run_mosfet_signoff",
@@ -1746,8 +1754,27 @@ class SpecGuardToolSession:
                 "batch_tool_trace": list(self.tool_trace[split_idx:]),
                 "tool_trace": scoped_trace,
             }
-            trace_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
-            written["agent_trace_json"] = str(trace_path)
+            pending["agent_trace_json"] = json.dumps(bundle, ensure_ascii=False, indent=2)
+
+        # 先把完整批次写入同一文件系统的临时目录。参数、渲染或暂存失败均不触碰旧包。
+        out_dir.mkdir(parents=True, exist_ok=True)
+        written = {}
+        with TemporaryDirectory(dir=out_dir, prefix=".sg-") as tmp:
+            for key, content in pending.items():
+                (Path(tmp) / filenames[key]).write_bytes(content.encode("utf-8"))
+            locked = clear_managed_files()
+            if locked:
+                return locked
+            try:
+                for key in pending:
+                    dest = out_dir / filenames[key]
+                    (Path(tmp) / filenames[key]).replace(dest)
+                    written[key] = str(dest)
+            except OSError:
+                locked = clear_managed_files()
+                if locked:
+                    return locked
+                raise
 
         return {
             "ok": True,

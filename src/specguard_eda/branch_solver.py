@@ -31,6 +31,7 @@ from specguard_eda.envelope_analyzer import analyze_ldo_envelope
 from specguard_eda.eprj3_parser import (
     _parse_cap_nominal_uf,
     _parse_voltage_from_net,
+    cap_rail_voltage,
     locate_refdes_context,
     primary_topology_errors,
 )
@@ -174,7 +175,7 @@ def extract_power_branch(snapshot: BoardSnapshot, refdes: str) -> dict[str, Any]
             n_ref = nb["refdes"]
             if not n_ref.upper().startswith("R") or en_net not in nb.get("shared_nets", []):
                 continue
-            if nb["net_conflict"]:
+            if not nb["add_into_bom"] or nb["net_conflict"]:
                 continue
             r_nets = list(nb["sch_nets"])
             peer_nets = [n for n in r_nets if n != en_net]
@@ -381,6 +382,7 @@ def _find_output_cap_upgrades(
             "to_lcsc": best.get("lcsc"),
             "to_value": f"{best['nominal_uf']:g}uF/{best['rated_voltage_v']:g}V/{best.get('dielectric', 'X5R')}",
             "new_cap_nominal_uf": float(best["nominal_uf"]),
+            "new_cap_rated_voltage_v": float(best["rated_voltage_v"]),
             "new_cap_effective_uf_at_vout": best_eff,
             "new_total_cout_nominal_uf": new_total_nom,
             "new_total_cout_effective_uf": new_total_eff,
@@ -469,6 +471,7 @@ def _find_input_cap_upgrades(
             "to_lcsc": best.get("lcsc"),
             "to_value": f"{best['nominal_uf']:g}uF/{best['rated_voltage_v']:g}V/{best.get('dielectric', 'X5R')}",
             "new_cap_nominal_uf": float(best["nominal_uf"]),
+            "new_cap_rated_voltage_v": float(best["rated_voltage_v"]),
             "new_cap_effective_uf_at_vin": best_eff,
             "new_total_cin_nominal_uf": new_total_nom,
             "new_total_cin_effective_uf": new_total_eff,
@@ -730,13 +733,18 @@ def solve_ldo_branch_substitution(
         for v in (condition.cout_nominal_uf, condition.cout_effective_uf, installed_cout)
     )
     # 原始实板优先于求解时假设的外围组合；无实板时也要核对明确给出的支路身份。
-    placed_caps = (ctx.associated_caps if ctx is not None else [*(branch or {}).get("input_caps", []), *b_out_caps])
+    if ctx is not None:
+        cap_rails = [(cap, cap_rail_voltage(cap, ctx, condition)) for cap in ctx.associated_caps]
+    else:
+        vin = condition.vin_max_v if condition.vin_max_v is not None else condition.vin_min_v
+        cap_rails = [(cap, vin) for cap in (branch or {}).get("input_caps", [])]
+        cap_rails.extend((cap, condition.vout_expected_v) for cap in b_out_caps)
     cap_errors = [
-        f"{cap['refdes']}：{issue}" for cap in placed_caps if cap.get("add_into_bom", True)
-        for issue in validate_mlcc_identity(cap, mlcc_cat)
+        f"{cap['refdes']}：{issue}" for cap, rail in cap_rails if cap.get("add_into_bom", True)
+        for issue in validate_mlcc_identity(cap, mlcc_cat, rail_v=rail)
     ]
     topology_errors = (branch or {}).get("topology_errors", []) if ctx is None else []
-    cap_gaps = {f"board.{cap['refdes']}.{key}" for cap in placed_caps if cap.get("add_into_bom", True)
+    cap_gaps = {f"board.{cap['refdes']}.{key}" for cap, _ in cap_rails if cap.get("add_into_bom", True)
                 for key in unresolved_cap_values(cap)}
     if cap_errors or topology_errors or over_cout_max:
         direct_signoff.status = SignOffStatus.REJECT
@@ -1015,6 +1023,8 @@ def solve_ldo_branch_substitution(
                                 continue
                             identity = {
                                 "value": f"{change['new_cap_nominal_uf']:g}uF",
+                                "voltage_rating": f"{change['new_cap_rated_voltage_v']:g}V",
+                                "raw_values": [], "raw_voltage_ratings": [],
                                 "manufacturer_part": change["to_part"],
                                 "device_name": change["to_part"],
                                 "lcsc_part": change.get("to_lcsc"),

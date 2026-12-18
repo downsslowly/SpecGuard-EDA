@@ -22,9 +22,9 @@ from typing import Any, Optional
 
 from specguard_eda.cli_bridge import LcedaCliBridge, LcedaCliError
 from specguard_eda.eprj3_parser import (
-    analyze_component_net_integrity, component_identity, diff_board_snapshots, embedded_lcsc_errors,
+    _canonical_json, analyze_component_net_integrity, component_identity, diff_board_snapshots, embedded_lcsc_errors,
     load_board_snapshot, locate_refdes_context,
-    primary_topology_errors, verify_orthogonal_pad_equivalence,
+    primary_lcsc_errors, primary_topology_errors, verify_orthogonal_pad_equivalence,
 )
 from specguard_eda.models import (
     BoardSnapshot,
@@ -140,15 +140,19 @@ def snapshot_fingerprint(snapshot: BoardSnapshot) -> str:
         "board_name": snapshot.board_name,
         "pcb_uuid": snapshot.pcb_uuid,
         "pcb_routing_digest": snapshot.pcb_routing_digest,
+        "duplicate_refdes_issues": sorted(snapshot.duplicate_refdes_issues, key=_canonical_json),
+        "ticket_conflicts": sorted(snapshot.ticket_conflicts, key=_canonical_json),
         "components": [
             (ref, comp.manufacturer_part, comp.device_name, comp.lcsc_part, comp.footprint, comp.value,
+             comp.raw_values, comp.voltage_rating, comp.raw_voltage_ratings, comp.properties.get("Voltage Rating"),
              comp.add_into_bom, comp.pin_names, comp.pin_nets, comp.properties.get("Manufacturer"),
              comp.properties.get("_raw_identity_texts"), comp.properties.get("_explicit_no_connect_pins"))
             for ref, comp in sorted(snapshot.components.items())
         ],
         "pcb_components": [
             (ref, pc.device_name, pc.manufacturer_part, pc.lcsc_part, pc.footprint, pc.layer, pc.x, pc.y, pc.rotation,
-             pc.value, pc.raw_identity_texts, pc.pad_nets, pc.footprint_pad_digest, pc.pad_geometries,
+             pc.value, pc.raw_values, pc.voltage_rating, pc.raw_voltage_ratings,
+             pc.raw_identity_texts, pc.pad_nets, pc.footprint_pad_digest, pc.pad_geometries,
              pc.pad_net_bindings, pc.pad_net_integrity_issues)
             for ref, pc in sorted(snapshot.pcb_components.items())
         ],
@@ -219,6 +223,10 @@ def check_signoff_board_provenance(
                 "datasheet_part": sr.original_part,
             })
         placed = comp.manufacturer_part or comp.device_name
+        conflicts = primary_lcsc_errors(comp, snapshot.pcb_components.get(sr.refdes), sr.original_part)
+        if conflicts:
+            mismatches.append({"refdes": sr.refdes, "kind": "ORIGINAL_LCSC_MISMATCH",
+                               "board_mpn": placed, "datasheet_part": sr.original_part, "issues": conflicts})
         if placed.strip().casefold() != sr.original_part.strip().casefold():
             mismatches.append({"refdes": sr.refdes, "kind": "ORIGINAL_MPN_MISMATCH",
                                "board_mpn": placed, "datasheet_part": sr.original_part})
@@ -234,7 +242,11 @@ def apply_board_provenance_gate(snapshot: BoardSnapshot, results: list[RefdesSig
             f" / 手册 {m.get('datasheet_part', '?')} {m.get('datasheet_manufacturer', '')}" for m in mismatches
         )
         for result in results:
-            if not any(c.check_id == "board_provenance" for c in result.checks):
+            board_check = next((c for c in result.checks if c.check_id == "board_provenance"), None)
+            if board_check is not None:
+                result.checks.remove(board_check)
+                result.checks.insert(0, board_check)
+            else:
                 result.checks.insert(0, CheckItemResult(
                     check_id="board_provenance", title="板上原件与所选手册溯源一致",
                     status=SignOffStatus.REJECT, reason=reason,
@@ -246,7 +258,7 @@ def apply_board_provenance_gate(snapshot: BoardSnapshot, results: list[RefdesSig
 
 def check_pending_sch_pcb_sync_drift(snapshot: BoardSnapshot) -> list[dict[str, Any]]:
     """预检原理图与 PCB 之间是否已存在未同步的脏差异（防止 `importChanges(force=true)` 误带无关改动）。"""
-    drifts: list[dict[str, Any]] = []
+    drifts = [*snapshot.duplicate_refdes_issues, *snapshot.ticket_conflicts]
     if not snapshot.pcb_components and not snapshot.pcb_files:
         return drifts
 
@@ -409,14 +421,14 @@ def _cleanup_paths(paths: list[Path]) -> list[Path]:
     """只处理本次事务创建的目录，逐项重试并按实际残留路径报告结果。"""
     residual = []
     for path in dict.fromkeys(paths):
-        formal = "_eco_" in path.name and not path.name.startswith(("_staging_", "_promote_tmp_", "_ABORTED_LOCKED_"))
+        formal = "_eco_" in path.name and not path.name.startswith(("_staging_", "_promote_tmp_"))
         for attempt in range(3):
             if not path.exists():
                 break
             if formal:
                 # 先撤离正式命名空间。若锁也禁止改名，按原路径删除并重试。
                 try:
-                    path = path.rename(path.with_name(f"_ABORTED_LOCKED_{uuid4().hex}_{path.name}"))
+                    path = path.rename(path.with_name(f"_abrt_{uuid4().hex[:8]}"))
                     formal = False
                 except OSError:
                     pass
@@ -561,7 +573,8 @@ def _verify_delivery(
             raise RuntimeError(f"交付副本 {sr.refdes} 缺少匹配位号的 PASS 签核")
         ctx = locate_refdes_context(final, sr.refdes)
         category = _result_category(sr, ctx)
-        errors = primary_topology_errors(ctx, category, sr.board_pinout)
+        errors = primary_topology_errors(ctx, category, sr.board_pinout,
+                                         original_part=sr.candidate_part, condition=sr.condition)
         # 原工程指纹已在预检绑定。此处复核新板的候选器件及厂商，不能沿用原件的身份。
         delivered = sr.model_copy(update={
             "original_part": sr.candidate_part, "original_manufacturer": sr.candidate_manufacturer,
@@ -1050,7 +1063,8 @@ def _execute_staged_eco(
             if primary:
                 ctx = locate_refdes_context(before_snapshot, ref)
                 sr = sr_by_ref[ref]
-                errors = primary_topology_errors(ctx, _result_category(sr, ctx), sr.board_pinout)
+                errors = primary_topology_errors(ctx, _result_category(sr, ctx), sr.board_pinout,
+                                                 original_part=sr.original_part, condition=sr.condition)
                 if errors:
                     raise ValueError("，".join(errors))
             expected_after_parts[ref] = {"part": part, "lcsc": code}
@@ -1229,6 +1243,12 @@ def _execute_staged_eco(
             original_digest_unchanged=orig_unchanged,
         )
         _verify_delivery(final_sandbox_dir, audited_manifest, before_snapshot, expected_after_parts, report)
+        # 交付重读可能与编辑器延迟落盘重叠。成功前同时封闭源工程及交付清单的复核窗口。
+        report.diffs["original_digest_unchanged"] = False
+        if directory_digest(orig_dir) != orig_digest_before:
+            raise RuntimeError("交付终检期间原始工程 SHA-256 摘要发生变化")
+        _verify_manifest(final_sandbox_dir, audited_manifest)
+        report.diffs["original_digest_unchanged"] = True
         report.success = True
         return report
     except Exception as exc:
@@ -1249,8 +1269,14 @@ def _execute_staged_eco(
         if not keep_aborted_staging:
             paths.append(staging_dir)
         _report_cleanup(report, paths, retained=staging_dir if keep_aborted_staging else None)
+        report.diffs.pop("delivered_parts", None)
         try:
-            report.diffs["original_digest_unchanged"] = directory_digest(orig_dir) == orig_digest_before
+            unchanged = directory_digest(orig_dir) == orig_digest_before
+            if report.diffs.get("original_digest_unchanged") is False:
+                # 终检未通过时保留失败状态，同时单独记录清理后源工程的实测结果。
+                report.diffs["source_digest_matches_after_rollback"] = unchanged
+            else:
+                report.diffs["original_digest_unchanged"] = unchanged
         except OSError as digest_error:
             report.diffs["original_digest_unchanged"] = False
             report.errors.append(f"无法复核原始工程摘要，{digest_error}")
